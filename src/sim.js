@@ -68,7 +68,8 @@
     };
     for (const w of level.walls || []) {
       sim.walls.push(Object.assign({ kind: 'solid', mu: 0.5, e: 0.25, q: 0, heat: 0, cap: 30 }, w,
-        w.kind === 'ice' ? { mu: w.mu != null ? w.mu : 0.2, e: w.e != null ? w.e : 0.2 } : {}));
+        w.kind === 'ice' ? { mu: w.mu != null ? w.mu : 0.2, e: w.e != null ? w.e : 0.2 } : {},
+        w.filter ? { filter: Object.assign({}, w.filter) } : {}));      // doors can be re-polarized: never share the level's data
     }
     for (const z of level.zones || []) sim.zones.push(Object.assign({}, z));
     for (const w of level.wells || []) sim.wells.push(Object.assign({}, w));

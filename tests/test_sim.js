@@ -221,7 +221,10 @@ console.log('membranes, force fields, freezing and loss feedback');
 }
 
 // ------------------------------------------------------------------ bots
+let CUR = 0;
+const Y = (y) => levels[CUR].mapY(y);          // level designs are written in uncompressed coordinates
 function botRun(li, script, maxSecs) {
+  CUR = li;
   const sim = S.createSim(levels[li], 42 + li);
   const ctx = { ph: 0, i: 0 };
   const n = Math.round((maxSecs || 120) / DT);
@@ -233,7 +236,8 @@ function steer(s, x, y, slow) {
   s.input.x = dx / d * m; s.input.y = dy / d * m; return d;
 }
 function follow(s, c, pts, tol) {          // returns true once every waypoint has been reached
-  const [x, y] = pts[Math.min(c.i, pts.length - 1)];
+  let [x, y0] = pts[Math.min(c.i, pts.length - 1)], y = Y(y0);
+  while (y > s.cy + 60 && c.i < pts.length - 1) { c.i++; [x, y0] = pts[c.i]; y = Y(y0); }   // never fly back down for a waypoint behind us
   if (steer(s, x, y) < (tol || 45)) c.i++;
   return c.i >= pts.length;
 }
@@ -251,7 +255,7 @@ function climb(li, script, maxSecs) { return botRun(li, (s, t, c) => { s.input.p
 const tail = (x) => [[x, TOP]];
 {
   const r = climb(0, (s, t, c) => {
-    if (s.cy < 1250 && s.state === 'N') pick(s, 'P');
+    if (s.cy < Y(1250) && s.state === 'N') pick(s, 'P');
     follow(s, c, [[150, 2000], [150, 1880], [490, 1760], [490, 1600], [150, 1450], [150, 1300], [320, 1120], [320, 1000], [490, 800], [490, 640], [320, 400]].concat(tail(320)), 40);
   });
   ok(r.sim.status === 'won', 'level 1: ' + report('Ascent: zigzag and the Plus membrane', r));
@@ -261,7 +265,7 @@ const tail = (x) => [[x, TOP]];
     const inFurnace = s.zones.some((z) => z.kind === 'hot' && s.cx > z.x && s.cx < z.x + z.w && s.cy > z.y && s.cy < z.y + z.h);
     if (c.ph === 0) { if (follow(s, c, [[320, 2450], [320, 2200], [320, 1900], [320, 1700]], 40)) next(c); }
     else if (c.ph === 1) {
-      steer(s, 320, 1700, 40);
+      steer(s, 320, Y(1700), 40);
       if (s.T >= 44 && s.state === 'N') pick(s, 'P');
       if (s.T >= 44 && s.state === 'P') pick(s, 'H');
       if (s.state === 'H' && s.T >= 52) next(c);
@@ -272,7 +276,7 @@ const tail = (x) => [[x, TOP]];
 {
   const r = climb(2, (s, t, c) => {
     if (c.ph === 0) { if (follow(s, c, [[320, 2100], [320, 1900]], 40)) next(c); }
-    else if (c.ph === 1) { if (s.cy < 1830 && s.state === 'P') pick(s, 'N'); if (follow(s, c, [[320, 1700], [320, 1560]], 40)) next(c); }
+    else if (c.ph === 1) { if (s.cy < Y(1830) && s.state === 'P') pick(s, 'N'); if (follow(s, c, [[320, 1700], [320, 1560]], 40)) next(c); }
     else { if (s.state === 'N') pick(s, 'M'); follow(s, c, [[320, 1300], [320, 1100], [320, 900]].concat(tail(320)), 45); }
   });
   ok(r.sim.status === 'won', 'level 3: ' + report('Ionizer: forced Plus, step down, then Minus', r));
@@ -305,7 +309,7 @@ function crossfireBot(neutral) {
   const r = climb(5, (s, t, c) => {
     if (c.ph === 0) { if (follow(s, c, [[320, 2200], [320, 1950], [320, 1650]], 40)) next(c); }
     else if (c.ph === 1) {
-      steer(s, 320, 1650, 40);
+      steer(s, 320, Y(1650), 40);
       if (s.T >= 44 && s.state === 'N') pick(s, 'P');
       if (s.T >= 44 && s.state === 'P') pick(s, 'H');
       if (s.state === 'H' && s.T >= 56) next(c);
@@ -317,7 +321,7 @@ function crossfireBot(neutral) {
   const r = climb(6, (s, t, c) => {
     if (c.ph === 0) { if (s.state === 'N') pick(s, 'M'); if (follow(s, c, [[320, 3150], [320, 2850], [320, 2700]], 40)) next(c); }
     else if (c.ph === 1) { if (s.state === 'M') pick(s, 'D'); if (follow(s, c, [[320, 2350], [320, 2100], [320, 1700]], 40)) next(c); }
-    else if (c.ph === 2) { steer(s, 320, 1700, 40); if (s.T >= 44 && s.state === 'D') pick(s, 'H'); if (s.state === 'H' && s.T >= 54) next(c); }
+    else if (c.ph === 2) { steer(s, 320, Y(1700), 40); if (s.T >= 44 && s.state === 'D') pick(s, 'H'); if (s.state === 'H' && s.T >= 54) next(c); }
     else follow(s, c, [[320, 1450], [320, 1300]].concat(tail(320)), 40);
   });
   ok(r.sim.status === 'won', 'level 7: ' + report('Chain: Minus, Dense, Hot', r));
@@ -343,11 +347,11 @@ function crossfireBot(neutral) {
     if (bars.length) {
       const mem = bars.find((w) => w.filter), solid = bars.filter((w) => !w.filter).sort((a, b) => a.x - b.x);
       gx = mem ? mem.x + mem.w / 2 : (solid[0].x + solid[0].w + solid[1].x) / 2;
-      const near = s.cy - ahead < 260, f = mem && mem.filter.kind, want = near && f === 'plus' ? 'P' : near && f === 'minus' ? 'M' : 'N';
+      const near = s.cy - ahead < 170, f = mem && mem.filter.kind, want = near && f === 'plus' ? 'P' : near && f === 'minus' ? 'M' : 'N';
       if (want !== s.state) { if (s.state !== 'N') pick(s, 'N'); else pick(s, want); }
     }
-    const nearGap = bars.length && s.cy - ahead < 180;
-    steer(s, nearGap ? gx : (s.cx + gx) / 2, ahead ? (nearGap ? ahead - 60 : s.cy - 80) : TOP, 0);
+    const nearGap = bars.length && s.cy - ahead < 120;
+    steer(s, nearGap ? gx : (s.cx + gx) / 2, ahead ? (nearGap ? ahead - 50 : s.cy - 60) : TOP, 0);
   });
   ok(r.sim.status === 'won', 'level 9: ' + report('Shutters: moving gaps, doors and a charged bar', r));
 }
@@ -365,6 +369,11 @@ function crossfireBot(neutral) {
     steer(s, 320, d ? (s.cy - d.y < 200 && d.filter.kind !== (s.state === 'M' ? 'minus' : s.state === 'P' ? 'plus' : 'x') ? d.y + 150 : d.y - 100) : TOP, 0);
   });
   ok(r.sim.status === 'won', 'level 10: ' + report('Catalyst: re-polarize the doors with ejected particles', r));
+}
+
+{
+  const r = climb(9, (s, t, c) => { follow(s, c, [[320, 2300], [320, 1700], [320, 1300], [320, 900], [320, 400], [320, TOP]], 40); }, 90);
+  ok(r.sim.status !== 'won', 'level 10 cannot be passed without shooting the doors (' + r.sim.status + ', t=' + r.sim.t.toFixed(1) + ', state ' + r.sim.state + ', ' + r.sim.toasts.map((t) => t.text).slice(-3).join(' / ') + ')');
 }
 
 console.log('transitions are required, and the clock is real');
@@ -470,12 +479,13 @@ console.log('scrolling, bolts, turrets, motes and sieves');
 {
   // sieves: only the right circles fit the holes (sieve geometry mirrors levels.js)
   function through(li, state, T, secs) {
+    CUR = li;
     const lv = levels[li];
     const holes = li === 1 ? lv.walls : lv.walls;
-    const sim = S.createSim(Object.assign({}, lv, { scroll: 0, start: { x: 320, y: 1620, mass: 22 } }), 60);
+    const sim = S.createSim(Object.assign({}, lv, { scroll: 0, start: { x: 320, y: Y(1620), mass: 22 } }), 60);
     if (state !== 'N') S.applyState(sim, state);
     const ys = lv.walls.filter((w) => w.filter && w.filter.kind === 'fits').map((w) => w.y);
-    const y0 = li === 1 ? 1500 : 1500;
+    const y0 = Y(1500);
     run(sim, secs, (s) => { if (T) s.T = T; s.input.x = (320 - s.cx) * 0.01; s.input.y = -1; });
     return { n: sim.parts.length, pass: sim.parts.filter((p) => p.y < y0 - 5).length };
   }

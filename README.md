@@ -10,7 +10,11 @@ Open `index.html` in a browser (no build step, no server needed), or serve the f
 |---|---|
 | WASD / arrows | move |
 | 1 2 3 | change to one of the states shown on the buttons (the graph in the corner shows where you can go) |
-| Space, or mouse click | eject a particle toward the cursor |
+| Space | eject a particle along your aim (scrolling levels: aim starts straight up) |
+| Q / E | rotate the aim left / right (scrolling levels) |
+| mouse click / tap | eject toward the pointer |
+| Shift (or X) / Z (or Ctrl) | pull the swarm together / let it spread |
+| M | relax / challenge (scroll speed) |
 | R | restart the level |
 | N / Enter | next level after finishing |
 | `[` and `]` | previous / next level |

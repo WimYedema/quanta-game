@@ -26,7 +26,7 @@
   const joy = { id: null, ox: 0, oy: 0, x: 0, y: 0, active: false };
   const mouse = { x: 0, y: 0, has: false };
   let relax = false; try { relax = localStorage.getItem('quanta.relax') === '1'; } catch (err) { /* ignore */ }
-  let pullHold = 0;
+  let pullHold = 0, aimAngle = 0;          // aim angle: radians clockwise from straight up (scrolling levels)
   let lastDir = { x: 1, y: 0 };
 
   function bestKey(i) { return 'quanta.best.' + i; }
@@ -36,7 +36,7 @@
   function startLevel(i) {
     levelIndex = (i + levels.length) % levels.length;
     sim = S.createSim(levels[levelIndex], (Math.random() * 1e9) | 0);
-    updateScale(); sim.view = H / scale; sim.scrollScale = relax ? 0.5 : 1;
+    updateScale(); sim.view = H / scale; sim.scrollScale = relax ? 0.5 : 1; aimAngle = 0;
     cam.x = sim.scroll ? sim.level.size.w / 2 : sim.cx; cam.y = sim.scroll ? sim.bottom - sim.view / 2 : sim.cy; uiKey = ''; shake = 0; sim.best = readBest(levelIndex);
     try { history.replaceState(null, '', '?level=' + (levelIndex + 1)); } catch (e) { /* file:// */ }
   }
@@ -71,8 +71,8 @@
   window.addEventListener('blur', () => keys.clear());
 
   function aimVec() {
+    if (sim.scroll) return { x: Math.sin(aimAngle), y: -Math.cos(aimAngle) };   // the aim follows Q / E, not the pointer
     if (mouse.has) { const w = worldFromScreen(mouse.x, mouse.y); return { x: w.x - sim.cx, y: w.y - sim.cy }; }
-    if (sim.scroll) return { x: 0, y: -1 };                     // like a shoot-em-up: straight ahead unless you aim with the pointer
     return { x: sim.input.x || lastDir.x, y: sim.input.y || lastDir.y };
   }
 
@@ -99,7 +99,7 @@
     if (joy.active) { const dx = joy.x - joy.ox, dy = joy.y - joy.oy, d = Math.hypot(dx, dy); if (d > 8) { const m = Math.min(1, d / 60); x = dx / d * m; y = dy / d * m; } }
     const l = Math.hypot(x, y); if (l > 1) { x /= l; y /= l; }
     sim.input.x = x; sim.input.y = y;
-    sim.input.pull = Math.max(-1, Math.min(1, ((keys.has('shift') || keys.has('e') || pullHold > 0) ? 1 : 0) - ((keys.has('q') || pullHold < 0) ? 1 : 0)));
+    sim.input.pull = Math.max(-1, Math.min(1, ((keys.has('shift') || keys.has('x') || pullHold > 0) ? 1 : 0) - ((keys.has('z') || keys.has('control') || pullHold < 0) ? 1 : 0)));
     if (l > 0.2) lastDir = { x: x / l, y: y / l };
   }
 
@@ -416,6 +416,7 @@
   let prev = performance.now(), acc = 0;
   function frame(now) {
     const dt = Math.min(0.1, (now - prev) / 1000); prev = now; acc += dt;
+    if (sim.scroll) { aimAngle += ((keys.has('e') ? 1 : 0) - (keys.has('q') ? 1 : 0)) * 2.4 * dt; aimAngle = Math.max(-1.3, Math.min(1.3, aimAngle)); }
     readInput();
     sim.view = H / scale;
     while (acc >= 1 / 60) { S.step(sim, 1 / 60); acc -= 1 / 60; }

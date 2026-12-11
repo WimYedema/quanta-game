@@ -126,7 +126,7 @@ The world scrolls upward (28–34 px/s). The bottom edge sweeps up and removes a
 
 **Staggered transitions.** A transition spreads through the swarm one particle after another, in random order. The time depends on heat: about 0.6 s when cold, 0.17 s at heat 90 (Dense, as a target, is 1.5x slower). Not-yet-changed particles are drawn in the old colour and doors judge each particle by its current charge. Mass regroups at once. Switching again before the change has finished is allowed and costs nothing: waiting particles just retarget. (An earlier version threw them out of the swarm; that was self-destructive and not derived from the rules, so it was removed.) Level idea: hot sections where fast switching is possible. Forced changes (fields, overheating, decay) are instant.
 
-**Aiming.** In scrolling levels eject fires straight up (shoot-em-up style) unless the pointer is used; a dotted line shows which particle will leave and where it goes.
+**Aiming.** In scrolling levels Space ejects along an aim that starts straight up and is rotated with Q / E (the pointer is ignored, so it is always predictable; clicking or tapping still fires toward the point). A dotted line shows which particle will leave and where it goes.
 
 **Real impacts.** A bolt that hits the swarm knocks a real particle out the far side along the bolt's direction. An absorbed bolt keeps half its mass for you and sends half out; a damaging hit knocks out half of the lost mass (the other half is gone). Knocked-out particles are ordinary ejected particles: recapture them (opposite charge needs a swap), or let the sweep edge have them.
 
@@ -139,6 +139,8 @@ The world scrolls upward (28–34 px/s). The bottom edge sweeps up and removes a
 - *Chargeable walls:* a hit adds the particle's charge to the wall.
 - *Ion bolts* (`to: state`) push you into a state when they hit, if the graph allows it; *heat bolts* add heat. Neither damages you.
 - Level 10, *Catalyst*: a field holds you in Minus, the door wants Plus; eject a Minus particle at it (straight up) so it lets you through. Next: the opposite.
+
+**Compression.** Playtest: it plays better frantic than puzzly, so the vertical distances between challenges in the scrolling levels are compressed to 62% at load (thickness and sieve geometry unchanged; a field still ends at its door). The head start stays at about 8 s. Level data is written in the old, spacious coordinates; `level.mapY` converts.
 
 **Set trajectories.** Any drifter can carry a `track`: a sine sweep or a looping polyline. The track is a soft spring, so charge forces, wells and your ejected particles push the enemy off it and it drifts back. Players learn the pattern and can then exploit it, for example herding a hunter into a wall or another enemy.
 

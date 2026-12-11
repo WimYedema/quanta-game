@@ -21,7 +21,7 @@
   function box(w, h) {
     return [
       { x: -40, y: -40, w: w + 80, h: 40 }, { x: -40, y: h, w: w + 80, h: 40 },
-      { x: -40, y: 0, w: 40, h: h }, { x: w, y: 0, w: 40, h: h },
+      { x: -40, y: 0, w: 40, h: h, side: true }, { x: w, y: 0, w: 40, h: h, side: true },
     ];
   }
   // a horizontal wall across the whole width with gaps; a gap may carry a membrane filter
@@ -49,9 +49,9 @@
     holes = holes.slice().sort((a, b) => a.x - b.x);
     const gw = (h) => 2 * h.r + 0.5, out = [];
     for (const [a, b, ex] of [[0, 10, 0], [10, 20, 4], [20, 30, 10]]) {
-      out.push(...row(y + a, holes.map((h) => ({ x0: h.x - (gw(h) + ex) / 2, x1: h.x + (gw(h) + ex) / 2 })), { h: b - a }));
+      out.push(...row(y + a, holes.map((h) => ({ x0: h.x - (gw(h) + ex) / 2, x1: h.x + (gw(h) + ex) / 2 })), { h: b - a }).map((w) => Object.assign(w, { grp: y })));
     }
-    for (const h of holes) out.push({ x: h.x - gw(h) / 2, y, w: gw(h), h: 10, kind: 'membrane', hidden: true, filter: { kind: 'fits', value: h.r } });
+    for (const h of holes) out.push({ x: h.x - gw(h) / 2, y, w: gw(h), h: 10, kind: 'membrane', hidden: true, filter: { kind: 'fits', value: h.r }, grp: y });
     return out;
   }
   const tiny = (xs) => xs.map((x) => ({ x, r: 5 }));
@@ -174,7 +174,7 @@
       walls: box(W, 2800).concat(
         movingRow(2150, 320, 200, 150, 5, 0),
         movingRow(1750, 320, 220, 140, 6, 1.5, { kind: 'plus' }),
-        [{ x: 280, y: 1370, w: 80, h: 28, q: 6, track: { kind: 'sine', amp: 230, period: 4.5, phase: 0 } }, { x: 280, y: 1330, w: 80, h: 28, q: -6, track: { kind: 'sine', amp: 230, period: 4.5, phase: 3.14 } }],
+        [{ x: 280, y: 1370, grp: 1330, w: 80, h: 28, q: 6, track: { kind: 'sine', amp: 230, period: 4.5, phase: 0 } }, { x: 280, y: 1330, grp: 1330, w: 80, h: 28, q: -6, track: { kind: 'sine', amp: 230, period: 4.5, phase: 3.14 } }],
         movingRow(1000, 320, 220, 140, 6, 3, { kind: 'minus' }),
         movingRow(600, 320, 200, 150, 4.5, 1)),
       zones: [goalTop],
@@ -182,19 +182,18 @@
     },
     {
       name: '10 · Catalyst',
-      hint: 'You can change what you hit. The fields hold you in one state, and the door wants the other. Eject a particle (Space, it goes straight up) at the door: its charge decides which polarity the door lets through. Ion turrets push you into a state when they hit.',
+      hint: 'A field holds you in one state right up to the door, and the door wants the other. Eject a particle (Space, Q/E rotate your aim) at the door: its charge sets which polarity the door lets through.',
       states: ['N', 'P', 'M'], scroll: 52,
       size: { w: W, h: 3000 },
       start: { x: 320, y: 2600, mass: 24 },
       walls: box(W, 3000).concat(
-        row(1850, [{ x0: 140, x1: 500, filter: { kind: 'plus' }, shootable: true }]),
-        row(1050, [{ x0: 140, x1: 500, filter: { kind: 'minus' }, shootable: true }])),
+        row(1850, [{ x0: 100, x1: 540, filter: { kind: 'plus' }, shootable: true }]),
+        row(1050, [{ x0: 100, x1: 540, filter: { kind: 'minus' }, shootable: true }])),
       zones: [
-        { kind: 'force', to: 'M', x: 0, y: 2250, w: W, h: 400, msg: 'The field holds you in Minus' },
-        { kind: 'force', to: 'P', x: 0, y: 1450, w: W, h: 250, msg: 'The field holds you in Plus' },
+        { kind: 'force', to: 'M', x: 0, y: 1880, w: W, h: 420, msg: 'The field holds you in Minus' },
+        { kind: 'force', to: 'P', x: 0, y: 1080, w: W, h: 380, msg: 'The field holds you in Plus' },
         goalTop],
-      objs: [turret(28, 2000, 3, { to: 'N', rate: 2.2, speed: 260 }), turret(612, 650, -3, { to: 'P', rate: 2.2, speed: 260 })]
-        .concat(motes([[320, 2450], [320, 2150], [320, 1950], [320, 1650], [320, 1300], [320, 900], [320, 450]])),
+      objs: motes([[320, 2450], [320, 2150], [320, 1700], [320, 1500], [320, 1300], [320, 900], [320, 450]]),
     },
     {
       name: '11 · Playground',
@@ -225,6 +224,27 @@
       ].concat(motes([[300, 400], [300, 1000], [700, 250], [700, 1150], [1200, 700], [1500, 300], [1500, 1100], [1850, 250], [1850, 1150], [2100, 700]])),
     },
   ];
+
+  // Challenges sit closer together: the vertical distances between features of scrolling levels are compressed.
+  // Thickness stays the same, sieve layers move together, and zones keep their edges (a field still ends at its door).
+  const TIGHT = 0.62;
+  levels.forEach((L) => {
+    L.rawH = L.size.h;
+    if (!L.scroll) { L.mapY = (y) => y; L.unmapY = (y) => y; return; }
+    const k = L.tight || TIGHT, f = (y) => (y < 120 ? y : 120 + (y - 120) * k), H0 = L.size.h, PAD = 180, H1 = Math.round(f(H0)) + PAD;
+    L.mapY = f; L.unmapY = (y) => (y < 120 ? y : 120 + (y - 120) / k);
+    for (const w of L.walls) {
+      if (w.side) { w.h = H1; continue; }
+      const g = w.grp != null ? w.grp : w.y; w.y = f(g) + (w.y - g) + (g >= H0 ? PAD : 0); if (w.row != null) w.row = w.y;
+    }
+    for (const z of L.zones) {
+      if (z.kind === 'goal') continue;
+      const y0 = f(z.y), y1 = f(z.y + z.h), min = z.kind === 'hot' ? 170 : 150;
+      z.y = y0; z.h = Math.max(min, y1 - y0);
+    }
+    for (const o of L.objs) o.y = f(o.y);
+    L.start.y = f(L.start.y); L.size.h = H1;
+  });
 
   if (typeof module !== 'undefined' && module.exports) module.exports = levels; else root.Quanta = Object.assign(root.Quanta || {}, { levels });
 })(typeof window !== 'undefined' ? window : globalThis);
