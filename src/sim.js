@@ -10,14 +10,15 @@
 
   const CFG = {
     R0: 6,                 // radius of a unit-mass particle (area ~ mass)
-    ACCEL: 520,            // input acceleration, px/s^2
+    ACCEL: 700,            // input acceleration, px/s^2
     DRAG: 1.8,             // swarm velocity damping, 1/s
     OBJ_DRAG: 0.35,        // free-object damping, 1/s
     COH_LOCAL: 5, COH_GLOBAL: 0.5, COH_R: 70,   // swarm cohesion
     K: 300000, D0: 24, RANGE: 300,              // Coulomb-like force
     MAX_ACC: 700, MAX_OBJ_ACC: 400,
+    M_SOFT: 26,            // swarm mass above which the swarm gets sluggish
     V_MERGE: 150,          // max closing speed for two bodies to merge
-    V_HARD: 340,           // impact speed that damages a particle
+    V_HARD: 380,           // impact speed that damages a particle
     V_EJECT: 480,          // speed of an expelled particle (relative)
     HEAT_K: 0.0003,        // joules of lost kinetic energy -> temperature per swarm mass
     LEAK: 0.12,            // temperature leak to surroundings, 1/s
@@ -86,7 +87,7 @@
       rock:    { m: 30, q: 0 },
       shot:    { m: 1, q: 0 },
       bolt:    { m: 0.5, q: 1, r: 4 },
-      turret:  { m: 200, q: 3, r: 16, rate: 1.6, speed: 170, fixed: true },
+      turret:  { m: 200, q: 3, r: 16, rate: 1.6, speed: 300, fixed: true },
     }[kind] || {};
     const o = Object.assign({ id: sim.nextId++, vx: 0, vy: 0, ax: 0, ay: 0, heat: 0, age: 0, owner: null }, defaults, spec);
     if (!o.r) o.r = rad(o.m);
@@ -326,13 +327,15 @@
 
   function substep(sim, h) {
     updateStats(sim);
-    if (sim.scroll) sim.bottom = Math.max(sim.view, sim.bottom - sim.scroll * h);
+    if (sim.scroll) sim.bottom = Math.max(sim.view, sim.bottom - sim.scroll * (sim.scrollScale || 1) * h);
     const P = sim.parts, O = sim.objs, st = STATES[sim.state], inp = sim.input;
     if (!P.length) return;
     const R2 = CFG.COH_R * CFG.COH_R;
 
     // --- accelerations on the swarm
-    for (const p of P) { p.ax = inp.x * CFG.ACCEL * st.accel; p.ay = inp.y * CFG.ACCEL * st.accel; }
+    // a fat swarm is a sluggish swarm: acceleration falls off with mass above M_SOFT
+    const sluggish = Math.min(1, Math.sqrt(CFG.M_SOFT / Math.max(1, sim.M)));
+    for (const p of P) { p.ax = inp.x * CFG.ACCEL * st.accel * sluggish; p.ay = inp.y * CFG.ACCEL * st.accel * sluggish; }
     for (let i = 0; i < P.length; i++) {
       const a = P[i]; let sx = a.x, sy = a.y, c = 1;
       for (let j = 0; j < P.length; j++) {
@@ -647,10 +650,15 @@
       o.cool -= dt;
       if (o.cool > 0) continue;
       o.cool = o.rate;
-      const dx = sim.cx - o.x, dy = sim.cy - o.y, base = Math.atan2(dy, dx), n = o.fan || 1, sp = o.speed || 170;
+      // alpha bolts are uncharged and fast (charge cannot deflect or absorb them); 'alt' turrets alternate polarity
+      const sp = (o.speed || 300) * (o.alpha ? 1.4 : 1), tt = Math.hypot(sim.cx - o.x, sim.cy - o.y) / sp;
+      let avx = 0, avy = 0; for (const p of sim.parts) { avx += p.vx; avy += p.vy; } avx /= Math.max(1, sim.parts.length); avy /= Math.max(1, sim.parts.length);
+      const dx = sim.cx + avx * tt * 0.7 - o.x, dy = sim.cy + avy * tt * 0.7 - o.y, base = Math.atan2(dy, dx), n = o.fan || 1;
+      o.flip = o.alt ? !o.flip : false;
+      const bq = o.alpha ? 0 : (o.q > 0 ? 1 : -1) * (o.flip ? -1 : 1);
       for (let k = 0; k < n; k++) {
         const a = base + (k - (n - 1) / 2) * 0.28;
-        addObj(sim, { kind: 'bolt', owner: 'enemy', q: o.q > 0 ? 1 : -1, x: o.x + Math.cos(a) * (o.r + 6), y: o.y + Math.sin(a) * (o.r + 6), vx: Math.cos(a) * sp, vy: Math.sin(a) * sp });
+        addObj(sim, { kind: 'bolt', owner: 'enemy', q: bq, x: o.x + Math.cos(a) * (o.r + 6), y: o.y + Math.sin(a) * (o.r + 6), vx: Math.cos(a) * sp, vy: Math.sin(a) * sp });
       }
     }
 

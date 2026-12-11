@@ -120,6 +120,8 @@ The world scrolls upward (28–34 px/s). The bottom edge sweeps up and removes a
 
 **Bolts and turrets.** Turrets are fixed, charged (q = ±3) and fire polarity bolts at the swarm. A bolt of opposite polarity is absorbed as mass, the same polarity deflects it, and a Neutral swarm takes the hit (a particle loses the bolt's mass). Shots can neutralise a turret, which then falls silent. Turrets and rocks bounce.
 
+**Playtest round 2.** Scroll and movement were too slow (scroll now 44–54 px/s, acceleration 700). Absorbing bolts made mass free, so a fat swarm now gets sluggish above mass 26. Turrets lead their target, some alternate polarity, and *alpha* bolts are uncharged and fast: charge cannot deflect or absorb them, so you have to dodge. **Relax / Challenge** (key M) halves the sweep speed, in the spirit of Smash Hit's modes. Level 8, *Alternator*, chains Plus-only and Minus-only doors that must be crossed through Neutral, to make state changes the main verb. Open: traits as independent axes (charge x heat x mass) instead of one fixed state graph.
+
 **Set trajectories.** Any drifter can carry a `track`: a sine sweep or a looping polyline. The track is a soft spring, so charge forces, wells and your ejected particles push the enemy off it and it drifts back. Players learn the pattern and can then exploit it, for example herding a hunter into a wall or another enemy.
 
 ## Levels in the prototype

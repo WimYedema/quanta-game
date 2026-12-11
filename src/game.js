@@ -25,6 +25,7 @@
   const keys = new Set();
   const joy = { id: null, ox: 0, oy: 0, x: 0, y: 0, active: false };
   const mouse = { x: 0, y: 0, has: false };
+  let relax = false; try { relax = localStorage.getItem('quanta.relax') === '1'; } catch (err) { /* ignore */ }
   let lastDir = { x: 1, y: 0 };
 
   function bestKey(i) { return 'quanta.best.' + i; }
@@ -34,7 +35,7 @@
   function startLevel(i) {
     levelIndex = (i + levels.length) % levels.length;
     sim = S.createSim(levels[levelIndex], (Math.random() * 1e9) | 0);
-    updateScale(); sim.view = H / scale;
+    updateScale(); sim.view = H / scale; sim.scrollScale = relax ? 0.5 : 1;
     cam.x = sim.scroll ? sim.level.size.w / 2 : sim.cx; cam.y = sim.scroll ? sim.bottom - sim.view / 2 : sim.cy; uiKey = ''; shake = 0; sim.best = readBest(levelIndex);
     try { history.replaceState(null, '', '?level=' + (levelIndex + 1)); } catch (e) { /* file:// */ }
   }
@@ -59,6 +60,7 @@
     if (k === '1' || k === '2' || k === '3') S.transition(sim, parseInt(k, 10) - 1);
     else if (k === ' ') { e.preventDefault(); doEject(aimVec().x, aimVec().y); }
     else if (k === 'r') startLevel(levelIndex);
+    else if (k === 'm') { relax = !relax; try { localStorage.setItem('quanta.relax', relax ? '1' : '0'); } catch (err) { /* ignore */ } sim.scrollScale = relax ? 0.5 : 1; }
     else if (k === 'n' || k === 'enter') advance();
     else if (k === ']') startLevel(levelIndex + 1);
     else if (k === '[') startLevel(levelIndex - 1);
@@ -220,8 +222,8 @@
         ctx.lineWidth = 2.5; ctx.strokeStyle = c; ctx.stroke(); ctx.lineWidth = 1;
         glyph(o, o.q, o.r * 1.1);
       } else if (o.kind === 'bolt') {
-        const c = o.q > 0 ? '#ff6a55' : '#4aa3ff';
-        ctx.save(); ctx.globalCompositeOperation = 'lighter'; ctx.fillStyle = c; ctx.globalAlpha = 0.45;
+        const c = o.q > 0 ? '#ff6a55' : o.q < 0 ? '#4aa3ff' : '#f4f4ff';
+        ctx.save(); ctx.globalCompositeOperation = 'lighter'; ctx.fillStyle = c; ctx.globalAlpha = o.q ? 0.45 : 0.7;
         ctx.beginPath(); ctx.arc(o.x, o.y, o.r * 3, 0, 6.2832); ctx.fill(); ctx.restore();
         ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.arc(o.x, o.y, o.r * 0.8, 0, 6.2832); ctx.fill();
       } else if (o.kind === 'turret') {
@@ -317,6 +319,7 @@
     const st = STATES[sim.state], L = sim.level;
     ctx.font = '600 15px system-ui'; ctx.fillStyle = '#dbe4f5'; ctx.fillText(L.name, 16, 26);
     ctx.font = '13px system-ui'; ctx.fillStyle = '#9aa7ba'; ctx.fillText(sim.t.toFixed(0) + ' s' + (sim.best ? ' · best ' + sim.best.toFixed(0) + ' s' : ''), 204, 26);
+    if (sim.scroll) { ctx.font = '12px system-ui'; ctx.fillStyle = relax ? '#7fe0b0' : '#ffb347'; ctx.fillText(relax ? 'RELAX · M for challenge' : 'CHALLENGE · M for relax', 204, 46); }
     ctx.font = '13px system-ui'; ctx.fillStyle = st.color; ctx.fillText(st.name + ' · ' + sim.parts.length + ' particles', 16, 46);
     // mass bar
     const need = L.needMass || 0, mx = Math.max(30, need * 1.3, L.start.mass * 1.5);

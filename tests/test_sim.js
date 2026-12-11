@@ -103,7 +103,7 @@ console.log('collision rules');
 {
   // hard impact costs mass
   const sim = S.createSim(blank({ walls: [{ x: 1100, y: 800, w: 40, h: 400 }] }), 10);
-  sim.parts = [{ id: 904, x: 1060, y: 1000, vx: 450, vy: 0, m: 1, q: 0, ax: 0, ay: 0 }];
+  sim.parts = [{ id: 904, x: 1060, y: 1000, vx: 560, vy: 0, m: 1, q: 0, ax: 0, ay: 0 }];
   for (let i = 0; i < 6; i++) sim.parts.push({ id: 910 + i, x: 600, y: 1000 + i * 15, vx: 0, vy: 0, m: 1, q: 0, ax: 0, ay: 0 });
   run(sim, 0.2);
   ok(sim.lost > 0, 'impact above the hard limit damages the particle');
@@ -206,13 +206,13 @@ console.log('membranes, force fields, freezing and loss feedback');
   a = S.createSim(lvl({ freezeMin: 15, zones: [{ kind: 'hot', x: 900, y: 900, w: 200, h: 200, temp: 70 }] }), 32); run(a, 60);
   ok(a.M > 19.5, 'a furnace keeps a freezing swarm alive (' + a.M.toFixed(1) + ')');
   a = S.createSim(lvl({ freezeMin: 15, walls: [{ x: 0, y: 1060, w: 2000, h: 100 }] }), 33);
-  run(a, 60, (s, t) => { s.input.x = Math.sin(t * 0.8); s.input.y = 1; });
+  run(a, 60, (s, t) => { s.input.x = 0.5 * Math.sin(t * 0.8); s.input.y = 0.5; });
   ok(a.M > 17, 'scraping walls keeps a freezing swarm warm enough (' + a.M.toFixed(1) + ', T=' + a.T.toFixed(0) + ')');
 }
 {
   // a hard impact pops visibly
   const sim = S.createSim(blank({ walls: [{ x: 1100, y: 800, w: 40, h: 400 }] }), 34);
-  sim.parts = [{ id: 1, x: 1060, y: 1000, vx: 450, vy: 0, m: 1, q: 0, ax: 0, ay: 0 }];
+  sim.parts = [{ id: 1, x: 1060, y: 1000, vx: 560, vy: 0, m: 1, q: 0, ax: 0, ay: 0 }];
   for (let i = 0; i < 6; i++) sim.parts.push({ id: 2 + i, x: 600, y: 1000 + i * 15, vx: 0, vy: 0, m: 1, q: 0, ax: 0, ay: 0 });
   let ring = false, text = false, flash = 0;
   run(sim, 0.3, (s) => { if (s.fx.some((f) => f.ring)) ring = true; if (s.fx.some((f) => f.text)) text = true; flash = Math.max(flash, s.lossFlash || 0); });
@@ -319,6 +319,17 @@ function crossfireBot(neutral) {
   ok(r.sim.status === 'won', 'level 7: ' + report('Chain: Minus, Dense, Hot', r));
 }
 
+{
+  // Alternator: pick the polarity of the next door, passing through Neutral between doors
+  const r = climb(7, (s, t, c) => {
+    const door = s.walls.filter((w) => w.filter && w.filter.kind !== 'fits' && w.y < s.cy + 60).sort((a, b) => b.y - a.y)[0];
+    const near = door && s.cy - door.y < 220, want = !door ? 'N' : near ? (door.filter.kind === 'plus' ? 'P' : 'M') : 'N';
+    if (want !== s.state) { if (s.state !== 'N') pick(s, 'N'); else pick(s, want); }
+    follow(s, c, [[320, 2400], [320, 2100], [320, 1800], [320, 1500], [320, 1200], [320, 900], [320, 600], [320, 300]].concat(tail(320)), 50);
+  });
+  ok(r.sim.status === 'won', 'level 8: ' + report('Alternator: Plus, Minus, Plus... through Neutral', r));
+}
+
 console.log('transitions are required, and the clock is real');
 {
   const routes = {
@@ -334,7 +345,7 @@ console.log('transitions are required, and the clock is real');
     if (li === 0) ok(r.sim.toasts.some((t) => /Only Plus particles pass/.test(t.text)), 'and the door tells you what it wants');
   }
   // the clock is real: idle swarms are swept off the bottom after about 12 s (330 px head start at 28-34 px/s)
-  for (let li = 0; li < 7; li++) {
+  for (let li = 0; li < 8; li++) {
     const r = botRun(li, () => {}, 300);
     ok(r.sim.status === 'dead' && r.sim.t > 6 && r.sim.t < 30, 'level ' + (li + 1) + ': an idle swarm is swept away, but not instantly (' + r.sim.t.toFixed(0) + ' s)');
   }

@@ -57,9 +57,9 @@
     {
       name: '1 · Ascent',
       hint: 'The world scrolls: the bottom edge sweeps up and takes anything it touches. Move with arrows / WASD. Grey motes are drawn to you. The shimmering door only lets Plus particles through: press 1.',
-      states: ['N', 'P'], scroll: 28,
+      states: ['N', 'P'], scroll: 48,
       size: { w: W, h: 2400 },
-      start: { x: 320, y: 2070, mass: 20 },
+      start: { x: 320, y: 1920, mass: 20 },
       walls: box(W, 2400).concat(
         row(1950, [{ x0: 40, x1: 260 }]), row(1650, [{ x0: 380, x1: 600 }]), row(1350, [{ x0: 40, x1: 260 }]),
         row(1050, [{ x0: 200, x1: 440, filter: { kind: 'plus' } }]), row(700, [{ x0: 380, x1: 600 }])),
@@ -69,9 +69,9 @@
     {
       name: '2 · Sieve',
       hint: 'Real holes. Normal circles fit the medium holes, Hot circles are tiny and fit everywhere, Dense fits nowhere. Warm up in the furnace and excite to Hot (Neutral → Plus → Hot) to use the many tiny holes, or squeeze through the two medium ones. Hot does not last.',
-      states: ['N', 'P', 'M', 'D', 'H'], scroll: 30,
+      states: ['N', 'P', 'M', 'D', 'H'], scroll: 51,
       size: { w: W, h: 3000 },
-      start: { x: 320, y: 2670, mass: 22 },
+      start: { x: 320, y: 2520, mass: 22 },
       walls: box(W, 3000).concat(
         sieve(2300, medium([80, 200, 320, 440, 560])),
         sieve(1500, tiny([140, 200, 260, 320, 380, 440, 500]).concat(medium([40, 600])))),
@@ -81,9 +81,9 @@
     {
       name: '3 · Ionizer',
       hint: 'The field forces you into Plus, and the first door refuses Plus. You have a moment after leaving the field: step down the graph. The second door wants Minus.',
-      states: ['N', 'P', 'M'], scroll: 30,
+      states: ['N', 'P', 'M'], scroll: 51,
       size: { w: W, h: 2600 },
-      start: { x: 320, y: 2330, mass: 20 },
+      start: { x: 320, y: 2180, mass: 20 },
       walls: box(W, 2600).concat(
         row(1650, [{ x0: 160, x1: 480, filter: { kind: 'plus', mode: 'block' } }]),
         row(1150, [{ x0: 160, x1: 480, filter: { kind: 'minus' } }])),
@@ -92,24 +92,24 @@
     },
     {
       name: '4 · Crossfire',
-      hint: 'Turrets fire charged bolts. Opposite charge absorbs them as mass; the same charge deflects them; Neutral takes the hit. Red turrets are Plus, blue turrets are Minus: pick the opposite.',
-      states: ['N', 'P', 'M'], scroll: 32,
+      hint: 'Turrets fire charged bolts: opposite charge absorbs them (and makes you heavier and slower), the same charge deflects them. Flashing turrets alternate polarity. White alpha bolts are uncharged: only dodge them.',
+      states: ['N', 'P', 'M'], scroll: 54,
       size: { w: W, h: 3000 },
-      start: { x: 320, y: 2670, mass: 20 },
+      start: { x: 320, y: 2520, mass: 20 },
       walls: box(W, 3000),
       zones: [goalTop],
       objs: [
         turret(28, 2250, -3), turret(612, 2000, -3),
-        turret(28, 1450, 3), turret(612, 1200, 3), turret(612, 1650, 3),
-        turret(28, 700, 3), turret(612, 450, -3),
+        turret(28, 1500, 3, { alt: true }), turret(612, 1250, 3, { alt: true }), turret(612, 1700, 3),
+        turret(28, 900, 3, { alpha: true, rate: 1.3 }), turret(612, 700, -3, { alpha: true, rate: 1.3 }), turret(320, 450, 3, { alt: true, rate: 1.2 }),
       ].concat(motes([[320, 2550], [320, 2350], [320, 2100], [320, 1800], [320, 1500], [320, 1000], [320, 800], [320, 500]])),
     },
     {
       name: '5 · Heavy',
       hint: 'Charged drifters sweep down the screen. They swallow anything lighter, but Dense is heavier than they are: slow down and it eats them instead. The exit only passes heavy particles.',
-      states: ['N', 'P', 'M', 'D'], scroll: 30,
+      states: ['N', 'P', 'M', 'D'], scroll: 51,
       size: { w: W, h: 3000 },
-      start: { x: 320, y: 2670, mass: 18 },
+      start: { x: 320, y: 2520, mass: 18 },
       walls: box(W, 3000).concat(row(700, [{ x0: 160, x1: 480, filter: { kind: 'heavy', value: 2.5 } }])),
       zones: [goalTop],
       objs: [
@@ -123,9 +123,9 @@
     {
       name: '6 · Excitation',
       hint: 'Cold, and ice blocks the way: only Hot particles melt it. Warm up in the furnace, then Neutral → Plus → Hot. Hot decays quickly, so be close to the ice before it does.',
-      states: ['N', 'P', 'M', 'D', 'H'], scroll: 26,
+      states: ['N', 'P', 'M', 'D', 'H'], scroll: 44,
       size: { w: W, h: 2600 },
-      start: { x: 320, y: 2330, mass: 20 },
+      start: { x: 320, y: 2180, mass: 20 },
       startT: 45, leakScale: 0.6, freezeMin: 15,
       walls: box(W, 2600).concat(iceRow(1450, 30)),
       zones: [{ kind: 'hot', x: 100, y: 1500, w: 440, h: 200, temp: 75 }, { kind: 'hot', x: 100, y: 700, w: 440, h: 200, temp: 75 }, goalTop],
@@ -134,9 +134,9 @@
     {
       name: '7 · Chain',
       hint: 'Three gates: Minus only, then heavy only, then a sieve of tiny holes. Follow the graph: Minus → Dense → Hot. The furnace is your only way to get hot enough, and Hot does not last.',
-      states: ['N', 'P', 'M', 'D', 'H'], scroll: 30,
+      states: ['N', 'P', 'M', 'D', 'H'], scroll: 51,
       size: { w: W, h: 3600 },
-      start: { x: 320, y: 3270, mass: 22 },
+      start: { x: 320, y: 3120, mass: 22 },
       startT: 45, leakScale: 0.6, freezeMin: 15,
       walls: box(W, 3600).concat(
         row(2950, [{ x0: 160, x1: 480, filter: { kind: 'minus' } }]),
@@ -146,7 +146,20 @@
       objs: motes([[320, 3100], [320, 2800], [200, 2650], [440, 2650], [320, 2300], [320, 1750], [320, 1200], [320, 800]]),
     },
     {
-      name: '8 · Playground',
+      name: '8 · Alternator',
+      hint: 'Doors alternate: Plus only, Minus only, Plus only... Plus and Minus are not neighbours on the graph: go through Neutral in the gaps between doors.',
+      states: ['N', 'P', 'M'], scroll: 48,
+      size: { w: W, h: 3000 },
+      start: { x: 320, y: 2520, mass: 20 },
+      walls: box(W, 3000).concat(
+        row(2300, [{ x0: 120, x1: 520, filter: { kind: 'plus' } }]), row(1960, [{ x0: 120, x1: 520, filter: { kind: 'minus' } }]),
+        row(1620, [{ x0: 120, x1: 520, filter: { kind: 'plus' } }]), row(1280, [{ x0: 120, x1: 520, filter: { kind: 'minus' } }]),
+        row(940, [{ x0: 120, x1: 520, filter: { kind: 'plus' } }]), row(600, [{ x0: 120, x1: 520, filter: { kind: 'minus' } }])),
+      zones: [goalTop],
+      objs: motes([[320, 2500], [320, 2130], [320, 1790], [320, 1450], [320, 1110], [320, 770], [320, 400]]),
+    },
+    {
+      name: '9 · Playground',
       hint: 'Free roaming, no scrolling: wells, charged walls, drifters, rocks, ice, furnaces, fields and membranes. Eject a particle with Space or click. Try feeding a drifter until it goes neutral.',
       states: ['N', 'P', 'M', 'D', 'H'],
       size: { w: 2400, h: 1400 },
