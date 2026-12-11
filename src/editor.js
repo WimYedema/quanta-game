@@ -6,6 +6,7 @@
   const KEY = 'quanta.custom';
   const side = document.getElementById('side'), cv = document.getElementById('cv'), ctx = cv.getContext('2d'), statusEl = document.getElementById('status');
 
+  let note = '';
   let specs = [];
   try { specs = JSON.parse(localStorage.getItem(KEY) || '[]'); } catch (e) { specs = []; }
   if (!specs.length) specs = [starter()];
@@ -17,7 +18,7 @@
     return sp;
   }
   const spec = () => specs[cur];
-  function save() { try { localStorage.setItem(KEY, JSON.stringify(specs)); statusEl.textContent = 'saved in this browser'; } catch (e) { statusEl.textContent = 'could not save (storage unavailable)'; } draw(); }
+  function save() { try { localStorage.setItem(KEY, JSON.stringify(specs)); note = 'saved'; } catch (e) { note = 'could not save (storage unavailable)'; } draw(); }
 
   // ------------------------------------------------------------ sidebar
   const el = (tag, props, kids) => { const e = document.createElement(tag); Object.assign(e, props || {}); for (const k of kids || []) e.append(k); return e; };
@@ -68,7 +69,7 @@
     const ta = el('textarea', { id: 'io', value: io || JSON.stringify(sp) });
     side.append(ta, el('div', { className: 'row' }, [
       el('button', { textContent: 'Show this level as text', onclick: () => { io = JSON.stringify(spec()); ta.value = io; } }),
-      el('button', { textContent: 'Import text as new level', onclick: () => { try { const o = JSON.parse(ta.value); if (!o || !Array.isArray(o.items)) throw new Error('not a level'); specs.push(o); cur = specs.length - 1; sel = -1; io = ''; save(); fit(); renderSide(); } catch (e) { statusEl.textContent = 'could not read that: ' + e.message; } } })]));
+      el('button', { textContent: 'Import text as new level', onclick: () => { try { const o = JSON.parse(ta.value); if (!o || !Array.isArray(o.items)) throw new Error('not a level'); specs.push(o); cur = specs.length - 1; sel = -1; io = ''; save(); fit(); renderSide(); } catch (e) { note = 'could not read that: ' + e.message; draw(); } } })]));
     side.append(el('p', { style: 'color:#7f93bb', textContent: 'Levels are stored in this browser. Copy the text to keep a backup or to send a level to someone.' }));
   }
 
@@ -108,7 +109,7 @@
     const it = spec().items[sel];
     if (it && it.y != null) { ctx.strokeStyle = '#ffd36b'; ctx.setLineDash([4, 4]); ctx.beginPath(); ctx.moveTo(X(-20), Y(it.y)); ctx.lineTo(X(660), Y(it.y)); ctx.stroke(); ctx.setLineDash([]); if (it.x != null) { ctx.beginPath(); ctx.arc(X(it.x), Y(it.y), 14 * sc, 0, 6.3); ctx.stroke(); } }
     const secs = Math.round((H - L.start.y + L.start.y - 120) / L.scroll);
-    statusEl.textContent = (statusEl.textContent.startsWith('saved') || !statusEl.textContent ? '' : statusEl.textContent + ' · ') + 'length ' + H + ' px · about ' + secs + ' s to fly · ' + L.walls.length + ' walls, ' + L.objs.length + ' objects';
+    statusEl.textContent = (note ? note + ' · ' : '') + 'length ' + H + ' px · about ' + secs + ' s to fly · ' + L.walls.length + ' walls, ' + L.objs.length + ' objects';
   }
   function place(e) {
     const it = spec().items[sel]; if (!it) return;
@@ -120,7 +121,7 @@
   cv.addEventListener('pointerdown', (e) => { dragging = true; cv.setPointerCapture(e.pointerId); place(e); });
   cv.addEventListener('pointermove', (e) => { if (dragging) place(e); });
   cv.addEventListener('pointerup', () => { if (dragging) { dragging = false; save(); renderSide(); } });
-  cv.addEventListener('wheel', (e) => { e.preventDefault(); scrollY += e.deltaY / sc; draw(); }, { passive: false });
+  cv.addEventListener('wheel', (e) => { e.preventDefault(); note = ''; scrollY += e.deltaY / sc; draw(); }, { passive: false });
   window.addEventListener('resize', resize);
   renderSide(); resize(); fit(); draw();
 })();
