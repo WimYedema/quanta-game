@@ -108,7 +108,7 @@
     ctx.strokeStyle = '#c9a0ff'; ctx.setLineDash([6, 5]); ctx.beginPath(); ctx.moveTo(X(0), Y(H)); ctx.lineTo(X(640), Y(H)); ctx.stroke(); ctx.setLineDash([]);
     ctx.fillStyle = '#c9a0ff'; ctx.fillText('sweep edge starts here', X(0) + 6, Y(H) - 5);
     const it = spec().items[sel];
-    if (it && it.y != null) { ctx.strokeStyle = '#ffd36b'; ctx.setLineDash([4, 4]); ctx.beginPath(); ctx.moveTo(X(-20), Y(it.y)); ctx.lineTo(X(660), Y(it.y)); ctx.stroke(); ctx.setLineDash([]); if (it.x != null) { ctx.beginPath(); ctx.arc(X(it.x), Y(it.y), 14 * sc, 0, 6.3); ctx.stroke(); } }
+    if (it && it.y != null) { ctx.strokeStyle = '#ffd36b'; ctx.setLineDash([4, 4]); ctx.beginPath(); ctx.moveTo(X(-20), Y(it.y)); ctx.lineTo(X(660), Y(it.y)); ctx.stroke(); ctx.setLineDash([]); if (it.type === 'vwall') ctx.strokeRect(X(it.x - it.w / 2), Y(it.y), it.w * sc, it.h * sc); else if (it.type === 'zone') ctx.strokeRect(X(it.x || 0), Y(it.y), (it.w == null ? 640 : it.w) * sc, it.h * sc); else if (it.type === 'row' && (it.sx0 > 0 || it.sx1 < 640)) { ctx.strokeRect(X(it.sx0 || 0), Y(it.y), ((it.sx1 == null ? 640 : it.sx1) - (it.sx0 || 0)) * sc, 30 * sc); } else if (it.x != null) { ctx.beginPath(); ctx.arc(X(it.x), Y(it.y), 14 * sc, 0, 6.3); ctx.stroke(); } }
     ghost();
     const secs = Math.round((H - L.start.y + L.start.y - 120) / L.scroll);
     statusEl.textContent = (note ? note + ' · ' : '') + 'length ' + H + ' px · about ' + secs + ' s to fly · ' + L.walls.length + ' walls, ' + L.objs.length + ' objects';
@@ -127,6 +127,8 @@
     }
     for (let i = items.length - 1; i >= 0; i--) {
       const it = items[i], t = it.type;
+      if (t === 'vwall') { if (x >= it.x - it.w / 2 - tol && x <= it.x + it.w / 2 + tol && y >= it.y - tol && y <= it.y + it.h + tol) return near(y, it.y + it.h, 8 / sc) ? { i, mode: 'height', cursor: 'ns-resize' } : { i, mode: 'xy', cursor: 'move' }; continue; }
+      if (t === 'row' && (x < (it.sx0 || 0) - tol || x > (it.sx1 == null ? 640 : it.sx1) + tol)) continue;
       if (t === 'row' || t === 'sieve' || t === 'movingrow' || t === 'ice') {
         const hh = t === 'sieve' ? 30 : 30; if (y < it.y - tol || y > it.y + hh + tol) continue;
         if (t === 'row') for (const [k0, k1] of [['x0', 'x1'], ['x0b', 'x1b']]) {
@@ -147,7 +149,13 @@
     }
     for (let i = items.length - 1; i >= 0; i--) {
       const it = items[i];
-      if (it.type === 'zone' && y >= it.y - tol && y <= it.y + it.h + tol) return near(y, it.y + it.h, 8 / sc) ? { i, mode: 'height', cursor: 'ns-resize' } : { i, mode: 'y', cursor: 'ns-resize' };
+      if (it.type !== 'zone') continue;
+      const zx = it.x || 0, zw = it.w == null ? 640 : it.w;
+      if (y < it.y - tol || y > it.y + it.h + tol || x < zx - tol || x > zx + zw + tol) continue;
+      if (near(y, it.y + it.h, 8 / sc)) return { i, mode: 'height', cursor: 'ns-resize' };
+      if (near(x, zx, 8 / sc)) return { i, mode: 'zl', cursor: 'ew-resize' };
+      if (near(x, zx + zw, 8 / sc)) return { i, mode: 'zr', cursor: 'ew-resize' };
+      return { i, mode: 'zmove', cursor: 'move' };
     }
     return null;
   }
@@ -155,6 +163,9 @@
   function dragTo(e) {
     const w = toWorld(e), it = spec().items[drag.i], d = drag;
     if (d.mode === 'y') it.y = Math.max(0, SNAP(w.y - d.oy));
+    else if (d.mode === 'zmove') { const zw = it.w == null ? 640 : it.w; it.x = Math.max(0, Math.min(640 - zw, SNAP(w.x - d.ox))); it.y = Math.max(0, SNAP(w.y - d.oy)); }
+    else if (d.mode === 'zl') { const r = (it.x || 0) + (it.w == null ? 640 : it.w), nx = Math.max(0, Math.min(r - 40, SNAP(w.x))); it.x = nx; it.w = r - nx; }
+    else if (d.mode === 'zr') { it.w = Math.max(40, Math.min(640 - (it.x || 0), SNAP(w.x) - (it.x || 0))); }
     else if (d.mode === 'xy') { it.x = clampX(SNAP(w.x - d.ox)); it.y = Math.max(0, SNAP(w.y - d.oy)); }
     else if (d.mode === 'height') it.h = Math.max(60, SNAP(w.y - it.y));
     else if (d.mode === 'center') it.center = clampX(SNAP(w.x - d.ox));

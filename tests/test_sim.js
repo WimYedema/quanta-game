@@ -487,5 +487,26 @@ console.log('scrolling, bolts, turrets, motes and sieves');
   levels.pop();
 }
 
+
+// ---- editor: tunnels (vertical walls, partial rows, side-by-side zones) ----------------------
+{
+  const B = require('../src/builder.js');
+  const sp = B.newSpec(); sp.length = 1600; sp.states = ['N', 'P', 'M'];
+  const it = (t, o) => Object.assign(B.defaults(t), o);
+  sp.items.push(it('row', { y: 1300, x0: 100, x1: 540 }),
+    it('vwall', { x: 320, y: 900, h: 400 }),
+    it('zone', { kind: 'force', to: 'P', x: 0, w: 320, y: 900, h: 400 }), it('zone', { kind: 'force', to: 'M', x: 320, w: 320, y: 900, h: 400 }),
+    it('row', { y: 800, x0: 0, x1: 640, sx0: 0, sx1: 300 }));
+  const L = B.compile(sp);
+  const vw = L.walls.find((w) => w.h === 400 && w.w === 30);
+  ok(vw && vw.x === 305, 'vertical wall is centred on x');
+  const zs = L.zones.filter((z) => z.kind === 'force');
+  ok(zs.length === 2 && zs[0].w === 320 && zs[1].x === 320, 'zones keep their own x and width');
+  ok(L.walls.filter((w) => w.y === 800).every((w) => w.x + w.w <= 300.01), 'row clipped to its span');
+  const s = S.createSim(L);
+  for (let i = 0; i < 60 * 6; i++) S.step(s, DT, { x: -0.5, y: 0 });
+  ok(s.parts.every((p) => Number.isFinite(p.x)), 'tunnel level simulates');
+}
+
 console.log(failed ? '\n' + failed + ' test(s) FAILED' : '\nall tests passed');
 process.exit(failed ? 1 : 0);

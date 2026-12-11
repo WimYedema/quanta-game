@@ -61,7 +61,11 @@
     row: { label: 'Wall row with gap(s)', fields: [
       { k: 'y', l: 'y', t: 'num', d: 1000 }, { k: 'x0', l: 'gap from x', t: 'num', d: 200 }, { k: 'x1', l: 'gap to x', t: 'num', d: 440 },
       { k: 'filter', l: 'gap is', t: 'sel', d: 'none', o: FILTER_OPTIONS }, { k: 'shootable', l: 'door can be re-polarized by shots', t: 'bool', d: false },
+      { k: 'sx0', l: 'wall spans from x', t: 'num', d: 0 }, { k: 'sx1', l: 'wall spans to x', t: 'num', d: 640 },
       { k: 'x0b', l: '2nd gap from x (0 = none)', t: 'num', d: 0 }, { k: 'x1b', l: '2nd gap to x', t: 'num', d: 0 }, { k: 'filterb', l: '2nd gap is', t: 'sel', d: 'none', o: FILTER_OPTIONS }] },
+    vwall: { label: 'Vertical wall (tunnel side)', fields: [
+      { k: 'x', l: 'x', t: 'num', d: 320 }, { k: 'y', l: 'y (top)', t: 'num', d: 1000 }, { k: 'h', l: 'height', t: 'num', d: 400 }, { k: 'w', l: 'thickness', t: 'num', d: 30 },
+      { k: 'filter', l: 'wall is', t: 'sel', d: 'none', o: [['none', 'solid'], ['plus', 'door: Plus only'], ['minus', 'door: Minus only'], ['heavy', 'door: heavy only'], ['tiny', 'door: tiny only']] }] },
     sieve: { label: 'Sieve (real holes)', fields: [
       { k: 'y', l: 'y', t: 'num', d: 1000 }, { k: 'holes', l: 'holes', t: 'sel', d: 'medium', o: [['medium', 'medium (Neutral fits)'], ['tiny', 'tiny (Hot fits)'], ['both', 'tiny in the middle, medium at the edges']] },
       { k: 'x0', l: 'from x', t: 'num', d: 56 }, { k: 'x1', l: 'to x', t: 'num', d: 596 }, { k: 'pitch', l: 'spacing', t: 'num', d: 36 }] },
@@ -70,7 +74,7 @@
       { k: 'period', l: 'period (s)', t: 'num', d: 5 }, { k: 'phase', l: 'phase', t: 'num', d: 0 }, { k: 'filter', l: 'gap is', t: 'sel', d: 'none', o: FILTER_OPTIONS }] },
     ice: { label: 'Ice wall', fields: [{ k: 'y', l: 'y', t: 'num', d: 1000 }, { k: 'cap', l: 'toughness', t: 'num', d: 90 }] },
     zone: { label: 'Zone (furnace / cold / field)', fields: [
-      { k: 'y', l: 'y (top)', t: 'num', d: 1000 }, { k: 'h', l: 'height', t: 'num', d: 300 },
+      { k: 'y', l: 'y (top)', t: 'num', d: 1000 }, { k: 'h', l: 'height', t: 'num', d: 300 }, { k: 'x', l: 'from x', t: 'num', d: 0 }, { k: 'w', l: 'width', t: 'num', d: 640 },
       { k: 'kind', l: 'kind', t: 'sel', d: 'hot', o: [['hot', 'furnace'], ['cold', 'cold'], ['force', 'field (forces a state)']] },
       { k: 'to', l: 'field forces', t: 'sel', d: 'P', o: [['P', 'Plus'], ['M', 'Minus'], ['N', 'Neutral'], ['D', 'Dense'], ['H', 'Hot']] }] },
     turret: { label: 'Turret', fields: [
@@ -84,7 +88,7 @@
   };
   const SETTINGS = [
     { k: 'name', l: 'name', t: 'text', d: 'My level' }, { k: 'hint', l: 'hint (shown at the start)', t: 'area', d: '' },
-    { k: 'length', l: 'length (px)', t: 'num', d: 2000 }, { k: 'scroll', l: 'scroll speed (px/s)', t: 'num', d: 60 }, { k: 'head', l: 'head start (px)', t: 'num', d: 480 },
+    { k: 'length', l: 'length (px)', t: 'num', d: 2000 }, { k: 'scroll', l: 'scroll speed (px/s)', t: 'num', d: 60 }, { k: 'head', l: 'head start (px)', t: 'num', d: 480 }, { k: 'startX', l: 'start x', t: 'num', d: 320 },
     { k: 'startMass', l: 'start mass', t: 'num', d: 22 }, { k: 'startT', l: 'start heat', t: 'num', d: 0 }, { k: 'freezeMin', l: 'freezing below (0 = off)', t: 'num', d: 0 }, { k: 'leakScale', l: 'heat leak scale', t: 'num', d: 1 },
   ];
   const defaults = (type) => { const o = { type }; for (const f of ITEMS[type].fields) o[f.k] = f.d; return o; };
@@ -105,7 +109,14 @@
         if (num(v.x1b, 0) - num(v.x0b, 0) > 4) add(num(v.x0b, 0), num(v.x1b, 0), v.filterb);
         gaps.sort((a, b) => a.x0 - b.x0);
         for (let i = 1; i < gaps.length; i++) if (gaps[i].x0 < gaps[i - 1].x1) gaps[i].x0 = gaps[i - 1].x1;
-        walls.push(...row(y, gaps.filter((g) => g.x1 - g.x0 > 4)));
+        const sx0 = Math.max(0, num(v.sx0, 0)), sx1 = Math.min(W, num(v.sx1, W));
+        for (const wl of row(y, gaps.filter((g) => g.x1 - g.x0 > 4))) {          // a row may span only part of the width (tunnel mouths)
+          const a = Math.max(wl.x, sx0), b = Math.min(wl.x + wl.w, sx1);
+          if (b - a > 1) walls.push(Object.assign(wl, { x: a, w: b - a }));
+        }
+      } else if (it.type === 'vwall') {
+        const x = num(v.x, 320), w = Math.max(8, num(v.w, 30)), h = Math.max(20, num(v.h, 400)), f = FILTERS[v.filter];
+        walls.push(f ? { x: x - w / 2, y, w, h, kind: 'membrane', filter: Object.assign({}, f) } : { x: x - w / 2, y, w, h });
       } else if (it.type === 'sieve') {
         const pitch = Math.max(20, num(v.pitch, 36)), xs = [];
         for (let x = num(v.x0, 56); x <= num(v.x1, 596) + 0.1; x += pitch) xs.push(Math.round(x));
@@ -118,7 +129,7 @@
       } else if (it.type === 'ice') {
         walls.push(...iceRow(y, num(v.cap, 90)));
       } else if (it.type === 'zone') {
-        const z = { kind: v.kind, x: 0, y, w: W, h: Math.max(60, num(v.h, 300)) };
+        const zx = Math.max(0, Math.min(W - 40, num(v.x, 0))), z = { kind: v.kind, x: zx, y, w: Math.max(40, Math.min(W - zx, num(v.w, W))), h: Math.max(60, num(v.h, 300)) };
         if (v.kind === 'force') z.to = v.to; if (v.kind === 'hot') z.temp = 75; if (v.kind === 'cold') z.temp = 0;
         zones.push(z);
       } else if (it.type === 'turret') {
@@ -137,7 +148,7 @@
     const states = STATES_ALL.filter((s) => s === 'N' || (spec.states || []).includes(s));
     const L = {
       name: String(spec.name || 'Custom level'), hint: String(spec.hint || ''), states, scroll: Math.max(10, num(spec.scroll, 60)), custom: true,
-      size: { w: W, h: H }, start: { x: 320, y: H - Math.max(150, num(spec.head, 480)), mass: Math.max(6, num(spec.startMass, 22)) },
+      size: { w: W, h: H }, start: { x: Math.max(40, Math.min(W - 40, num(spec.startX, 320))), y: H - Math.max(150, num(spec.head, 480)), mass: Math.max(6, num(spec.startMass, 22)) },
       walls, zones, objs, mapY: (y) => y, unmapY: (y) => y, rawH: H,
     };
     if (num(spec.startT, 0) > 0) L.startT = num(spec.startT, 0);
