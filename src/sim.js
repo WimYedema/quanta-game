@@ -533,10 +533,25 @@
     if (released > 0) { sim.T = Math.min(150, sim.T + 2.5 * released); spark(sim, big.x, big.y, '#fff3b0', Math.min(12, 3 + Math.round(released * 3))); }
   }
 
+  // collider picture: a bolt that hits the swarm leaves a track through it and one of our particles shoots out the far side
+  function impactTrace(sim, o) {
+    if (sim.fx.length > 380) return;
+    const sp = Math.hypot(o.vx, o.vy) || 1, dx = o.vx / sp, dy = o.vy / sp;
+    let tmax = 0;
+    for (const q of sim.parts) {
+      const rx = q.x - o.x, ry = q.y - o.y, t = rx * dx + ry * dy, lat = Math.abs(rx * dy - ry * dx);
+      if (lat < rad(q.m) + 2 && t + rad(q.m) > tmax) tmax = t + rad(q.m);
+    }
+    const ex = o.x + dx * tmax, ey = o.y + dy * tmax, bc = o.q > 0 ? '#ff6a55' : o.q < 0 ? '#4aa3ff' : '#f4f4ff', sc = STATES[sim.state].color;
+    sim.fx.push({ track: true, x: o.x, y: o.y, x1: ex, y1: ey, vx: 0, vy: 0, life: 0.3, max: 0.3, color: bc });
+    sim.fx.push({ streak: true, x: ex, y: ey, vx: dx * 420, vy: dy * 420, life: 0.55, max: 0.55, color: sc });
+    spark(sim, o.x, o.y, bc, 4); spark(sim, ex, ey, sc, 5);
+  }
   function contactPO(sim, p, o) {
     const dx = p.x - o.x, dy = p.y - o.y, rp = rad(p.m), rr = rp + o.r;
     const d2 = dx * dx + dy * dy; if (d2 >= rr * rr) return;
     if (o.kind === 'bolt') {
+      impactTrace(sim, o);
       if (p.q * o.q < 0) { mergeInto(sim, p, o, true); return; }              // opposite polarity: absorbed as mass
       const loss = Math.min(p.m, o.m);                                        // otherwise it hurts
       p.m -= loss; p.q *= p.m / (p.m + loss); o.dead = true; sim.lost += loss;

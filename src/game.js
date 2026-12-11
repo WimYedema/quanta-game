@@ -271,6 +271,8 @@
     for (const f of sim.fx) {
       const k = Math.max(0, f.life / f.max); ctx.globalAlpha = k;
       if (f.ring) { ctx.strokeStyle = f.color; ctx.lineWidth = 2.5; ctx.beginPath(); ctx.arc(f.x, f.y, f.r0 + (f.r1 - f.r0) * (1 - k), 0, 6.2832); ctx.stroke(); ctx.lineWidth = 1; }
+      else if (f.track) { ctx.strokeStyle = f.color; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(f.x, f.y); ctx.lineTo(f.x1, f.y1); ctx.stroke(); ctx.lineWidth = 1; }
+      else if (f.streak) { ctx.strokeStyle = f.color; ctx.lineWidth = 3; ctx.beginPath(); ctx.moveTo(f.x - f.vx * 0.09, f.y - f.vy * 0.09); ctx.lineTo(f.x, f.y); ctx.stroke(); ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.arc(f.x, f.y, 2.2, 0, 6.2832); ctx.fill(); ctx.lineWidth = 1; }
       else if (!f.text) { ctx.fillStyle = f.color; ctx.fillRect(f.x - 1.5, f.y - 1.5, 3, 3); }
     }
     ctx.restore();
