@@ -30,10 +30,17 @@
     let x = 0;
     for (const g of gaps) {
       if (g.x0 > x) out.push({ x, y, w: g.x0 - x, h, kind });
-      if (g.filter) out.push({ x: g.x0, y, w: g.x1 - g.x0, h, kind: 'membrane', filter: g.filter });
+      if (g.filter) out.push({ x: g.x0, y, w: g.x1 - g.x0, h, kind: 'membrane', filter: g.filter, shootable: g.shootable });
       x = g.x1;
     }
     if (x < W) out.push({ x, y, w: W - x, h, kind });
+    return out;
+  }
+  // a row whose gap slides sideways: two bars (and an optional membrane in the gap) that share one track
+  function movingRow(y, c0, gap, amp, period, phase, filter) {
+    const tr = { kind: 'sine', amp, period, phase }, out = [];
+    out.push({ x: c0 - gap / 2 - 700, y, w: 700, h: 30, track: tr, row: y }, { x: c0 + gap / 2, y, w: 700, h: 30, track: tr, row: y });
+    if (filter) out.push({ x: c0 - gap / 2, y, w: gap, h: 30, kind: 'membrane', filter, track: tr, row: y });
     return out;
   }
   const iceRow = (y, cap) => [{ x: 0, y, w: W, h: 30, kind: 'ice', cap }];
@@ -71,7 +78,7 @@
       hint: 'Real holes. Normal circles fit the medium holes, Hot circles are tiny and fit everywhere, Dense fits nowhere. Warm up in the furnace and excite to Hot (Neutral → Plus → Hot) to use the many tiny holes, or squeeze through the two medium ones. Hot does not last.',
       states: ['N', 'P', 'M', 'D', 'H'], scroll: 64,
       size: { w: W, h: 3000 },
-      start: { x: 320, y: 2520, mass: 22 },
+      start: { x: 320, y: 2400, mass: 22 },
       walls: box(W, 3000).concat(
         sieve(2300, medium([80, 200, 320, 440, 560])),
         sieve(1500, tiny([140, 200, 260, 320, 380, 440, 500]).concat(medium([40, 600])))),
@@ -159,7 +166,38 @@
       objs: motes([[320, 2500], [320, 2130], [320, 1790], [320, 1450], [320, 1110], [320, 770], [320, 400]]),
     },
     {
-      name: '9 · Playground',
+      name: '9 · Shutters',
+      hint: 'Walls move, and they carry their traits with them: a sliding gap, a sliding Plus-only door, a charged bar sweeping across, and a sliding Minus-only door. Time your switches (heat makes them faster).',
+      states: ['N', 'P', 'M'], scroll: 56,
+      size: { w: W, h: 2800 },
+      start: { x: 320, y: 2400, mass: 22 },
+      walls: box(W, 2800).concat(
+        movingRow(2150, 320, 200, 150, 5, 0),
+        movingRow(1750, 320, 220, 140, 6, 1.5, { kind: 'plus' }),
+        [{ x: 280, y: 1370, w: 80, h: 28, q: 6, track: { kind: 'sine', amp: 230, period: 4.5, phase: 0 } }, { x: 280, y: 1330, w: 80, h: 28, q: -6, track: { kind: 'sine', amp: 230, period: 4.5, phase: 3.14 } }],
+        movingRow(1000, 320, 220, 140, 6, 3, { kind: 'minus' }),
+        movingRow(600, 320, 200, 150, 4.5, 1)),
+      zones: [goalTop],
+      objs: motes([[320, 2400], [320, 2050], [320, 1650], [320, 1450], [320, 1250], [320, 900], [320, 500]]),
+    },
+    {
+      name: '10 · Catalyst',
+      hint: 'You can change what you hit. The fields hold you in one state, and the door wants the other. Eject a particle (Space, it goes straight up) at the door: its charge decides which polarity the door lets through. Ion turrets push you into a state when they hit.',
+      states: ['N', 'P', 'M'], scroll: 52,
+      size: { w: W, h: 3000 },
+      start: { x: 320, y: 2600, mass: 24 },
+      walls: box(W, 3000).concat(
+        row(1850, [{ x0: 140, x1: 500, filter: { kind: 'plus' }, shootable: true }]),
+        row(1050, [{ x0: 140, x1: 500, filter: { kind: 'minus' }, shootable: true }])),
+      zones: [
+        { kind: 'force', to: 'M', x: 0, y: 2250, w: W, h: 400, msg: 'The field holds you in Minus' },
+        { kind: 'force', to: 'P', x: 0, y: 1450, w: W, h: 250, msg: 'The field holds you in Plus' },
+        goalTop],
+      objs: [turret(28, 2000, 3, { to: 'N', rate: 2.2, speed: 260 }), turret(612, 650, -3, { to: 'P', rate: 2.2, speed: 260 })]
+        .concat(motes([[320, 2450], [320, 2150], [320, 1950], [320, 1650], [320, 1300], [320, 900], [320, 450]])),
+    },
+    {
+      name: '11 · Playground',
       hint: 'Free roaming, no scrolling: wells, charged walls, drifters, rocks, ice, furnaces, fields and membranes. Eject a particle with Space or click. Try feeding a drifter until it goes neutral.',
       states: ['N', 'P', 'M', 'D', 'H'],
       size: { w: 2400, h: 1400 },

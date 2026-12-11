@@ -17,6 +17,8 @@
     K: 300000, D0: 24, RANGE: 300,              // Coulomb-like force
     MAX_ACC: 1100, MAX_OBJ_ACC: 400,
     RAMP: 0.6,             // seconds over which a transition spreads through the swarm
+    COH_BASE: 0.35, COH_MAX: 6,   // default cohesion is loose; Pull tightens, Spread loosens
+    SPREAD_GAP: 9, SPREAD_K: 600,   // air kept between neighbours by default
     M_SOFT: 26,            // swarm mass above which the swarm gets sluggish
     V_MERGE: 150,          // max closing speed for two bodies to merge
     V_HARD: 380,           // impact speed that damages a particle
@@ -104,6 +106,7 @@
     const k = o.track;
     if (k.kind === 'sine') {
       const w = 6.2832 / k.period, ph = k.phase || 0;
+      if (k.axis === 'y') return { x: o.x0, y: o.y0 + k.amp * Math.sin(w * t + ph), vx: 0, vy: k.amp * w * Math.cos(w * t + ph) };
       return { x: o.x0 + k.amp * Math.sin(w * t + ph), y: o.y0 + (k.vy || 0) * t, vx: k.amp * w * Math.cos(w * t + ph), vy: k.vy || 0 };
     }
     // polyline relative to the start, walked at constant speed, optionally looping
@@ -137,6 +140,15 @@
   function passes(w, q, m) { const f = w.filter; return f.mode === 'block' ? !matches(f, q, m) : matches(f, q, m); }
   const FILTER_NAMES = { plus: 'Plus', minus: 'Minus', charged: 'charged', heavy: 'heavy', tiny: 'tiny', fits: 'small enough' };
   function describeFilter(f) { return f.mode === 'block' ? FILTER_NAMES[f.kind] + ' particles cannot enter here' : 'Only ' + FILTER_NAMES[f.kind] + ' particles pass here'; }
+  // an ejected particle changes the state of what it hits: its charge decides
+  function reactWall(sim, w, o) {
+    o.dead = true; w.flash = 1; spark(sim, o.x, o.y, o.q > 0 ? '#ff6a55' : o.q < 0 ? '#4aa3ff' : '#cdd6e4', 6);
+    if (w.shootable && w.filter && Math.abs(o.q) > 0.2) {
+      const k = o.q > 0 ? 'plus' : 'minus';
+      if (w.filter.kind !== k) { w.filter.kind = k; w.filter.mode = 'pass'; w.warned = false; toast(sim, 'The door is now ' + (o.q > 0 ? 'Plus' : 'Minus') + '-only'); }
+    }
+    if (w.chargeable) w.q = Math.max(-8, Math.min(8, w.q + o.q * 4));
+  }
   function blocked(sim, w, impact) {
     if (impact < 15) return;
     w.flash = 1;
@@ -333,7 +345,13 @@
     }
     // visual effects always run
     sim.lossFlash = Math.max(0, (sim.lossFlash || 0) - dt * 1.6);
-    for (const w of sim.walls) if (w.flash > 0) w.flash = Math.max(0, w.flash - dt * 3);
+    for (const w of sim.walls) {
+      if (w.flash > 0) w.flash = Math.max(0, w.flash - dt * 3);
+      if (w.track) {                                            // moving walls follow their track exactly and carry their traits with them
+        if (w.x0 === undefined) { w.x0 = w.x; w.y0 = w.y; }
+        const tg = trackTarget(w, sim.t); w.x = tg.x; w.y = tg.y; w.vx = tg.vx; w.vy = tg.vy;
+      }
+    }
     for (const f of sim.fx) { if (!f.ring) { f.x += f.vx * dt; f.y += f.vy * dt; if (!f.text) { f.vx *= 0.96; f.vy *= 0.96; } } f.life -= dt; }
     sim.fx = sim.fx.filter((f) => f.life > 0);
   }
@@ -345,7 +363,8 @@
     if (!P.length) return;
     const R2 = CFG.COH_R * CFG.COH_R;
     // pull > 0 squeezes the swarm together (to pass narrow gates), pull < 0 lets it spread out
-    const pull = Math.max(-1, Math.min(1, inp.pull || 0)), coh = pull > 0 ? 1 + pull * 5 : 1 + pull * 0.85;
+    const spreadK = CFG.SPREAD_K * (inp.pull > 0 ? Math.max(0, 1 - inp.pull * 1.3) : 1 - (inp.pull || 0) * 1.5);
+    const pull = Math.max(-1, Math.min(1, inp.pull || 0)), coh = pull > 0 ? CFG.COH_BASE + (CFG.COH_MAX - CFG.COH_BASE) * pull : CFG.COH_BASE * (1 + pull * 0.9);
 
     for (const p of P) if (p.tq != null && sim.t >= p.tq) { p.q = p.qd * p.m; p.tq = null; p.oc = null; spark(sim, p.x, p.y, STATES[sim.state].color, 2); }
     // --- accelerations on the swarm
@@ -357,7 +376,11 @@
       for (let j = 0; j < P.length; j++) {
         if (i === j) continue;
         const b = P[j], dx = b.x - a.x, dy = b.y - a.y;
-        if (dx * dx + dy * dy < R2) { sx += b.x; sy += b.y; c++; }
+        const d2 = dx * dx + dy * dy;
+        if (d2 < R2) { sx += b.x; sy += b.y; c++; }
+        // loose by default: neighbours keep some air between them; Pull squeezes it out, Spread adds more
+        const gap = rad(a.m) + rad(b.m) + CFG.SPREAD_GAP;
+        if (d2 < gap * gap && spreadK > 0) { const d = Math.sqrt(d2) || 1e-3, f = spreadK * (gap - d) / gap; a.ax -= f * dx / d; a.ay -= f * dy / d; }
       }
       a.ax += coh * (CFG.COH_LOCAL * (sx / c - a.x) + CFG.COH_GLOBAL * (sim.cx - a.x));
       a.ay += coh * (CFG.COH_LOCAL * (sy / c - a.y) + CFG.COH_GLOBAL * (sim.cy - a.y));
@@ -454,6 +477,7 @@
     for (const o of O) for (const w of sim.walls) {
       if (w.dead) continue;
       if (o.fixed) continue;
+      if (o.kind === 'shot' && (w.shootable || w.chargeable) && wallHit(o.x, o.y, o.r, w)) { reactWall(sim, w, o); continue; }
       if (w.filter && o.kind !== 'bolt' && passes(w, o.q, o.m)) continue;
       const hit = wallHit(o.x, o.y, o.r, w); if (!hit) continue;
       if (o.kind === 'bolt') { o.dead = true; spark(sim, o.x, o.y, o.q > 0 ? '#ff6a55' : '#4aa3ff', 2); continue; }
@@ -510,8 +534,10 @@
   // bounce a body off an immovable wall; returns the heat (lost kinetic energy) and impact speed
   function bounce(c, hit, w, mass, eOverride) {
     c.x += hit.nx * hit.pen; c.y += hit.ny * hit.pen;
+    const wvx = w.vx || 0, wvy = w.vy || 0;                    // moving walls: work in the wall's frame
+    c.vx -= wvx; c.vy -= wvy;
     const vn = c.vx * hit.nx + c.vy * hit.ny;
-    if (vn >= 0) return { heat: 0, impact: 0 };
+    if (vn >= 0) { c.vx += wvx; c.vy += wvy; return { heat: 0, impact: 0 }; }
     const ke0 = 0.5 * mass * (c.vx * c.vx + c.vy * c.vy);
     const e = -vn < 25 ? 0 : (eOverride != null ? eOverride : w.e);
     c.vx -= (1 + e) * vn * hit.nx; c.vy -= (1 + e) * vn * hit.ny;
@@ -519,6 +545,7 @@
     const maxdv = w.mu * (1 + e) * (-vn), dv = clamp(vt, -maxdv, maxdv);
     c.vx -= dv * tx; c.vy -= dv * ty;
     const ke1 = 0.5 * mass * (c.vx * c.vx + c.vy * c.vy);
+    c.vx += wvx; c.vy += wvy;
     return { heat: Math.max(0, ke0 - ke1), impact: -vn };
   }
 
@@ -571,11 +598,21 @@
     const dx = p.x - o.x, dy = p.y - o.y, rp = rad(p.m), rr = rp + o.r;
     const d2 = dx * dx + dy * dy; if (d2 >= rr * rr) return;
     if (o.kind === 'bolt') {
+      if (o.to || o.heat) {                                                   // special bolts change you instead of hurting you
+        o.dead = true; spark(sim, o.x, o.y, o.to ? STATES[o.to].color : '#ffb347', 8);
+        if (o.heat) sim.T += o.heat;
+        if (o.to && o.to !== sim.state) {
+          const idx = availableEdges(sim).indexOf(o.to);
+          if (idx >= 0 && !heldBy(sim)) { transition(sim, idx, true); toast(sim, 'Struck: you become ' + STATES[o.to].name); }
+          else toast(sim, 'The strike cannot push you there from ' + STATES[sim.state].name);
+        }
+        return;
+      }
       const tr = impactTrace(sim, o), dens = p.m > 0 ? p.q / p.m : 0;
       if (p.q * o.q < 0) {                                                    // opposite polarity: absorbed as mass...
         mergeInto(sim, p, o, true);
         const km = o.m * 0.5;                                                 // ...but half of it goes straight through and out
-        if (p.m > km + 0.3) { p.m -= km; p.q -= dens * km; knock(sim, tr, km, dens); }
+        if (p.m > km + 0.3) { p.m -= km; knock(sim, tr, km, 0); }          // (the bolt's charge was cancelled on absorption, so the knocked particle is neutral)
         return;
       }
       const loss = Math.min(p.m, o.m);                                        // otherwise it hurts
@@ -701,7 +738,7 @@
       const bq = o.alpha ? 0 : (o.q > 0 ? 1 : -1) * (o.flip ? -1 : 1);
       for (let k = 0; k < n; k++) {
         const a = base + (k - (n - 1) / 2) * 0.28;
-        addObj(sim, { kind: 'bolt', owner: 'enemy', q: bq, x: o.x + Math.cos(a) * (o.r + 6), y: o.y + Math.sin(a) * (o.r + 6), vx: Math.cos(a) * sp, vy: Math.sin(a) * sp });
+        addObj(sim, { kind: 'bolt', owner: 'enemy', to: o.to, heat: o.boltHeat, q: bq, x: o.x + Math.cos(a) * (o.r + 6), y: o.y + Math.sin(a) * (o.r + 6), vx: Math.cos(a) * sp, vy: Math.sin(a) * sp });
       }
     }
 

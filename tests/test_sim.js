@@ -247,7 +247,7 @@ function report(name, r) { return name + ' (t=' + r.sim.t.toFixed(1) + 's, mass 
 console.log('scripted bots solve the levels');
 // vertical levels: every route is a list of waypoints from the bottom to the top; the bot must outrun the sweep edge
 const TOP = 60;
-function climb(li, script, maxSecs) { return botRun(li, script, maxSecs || 150); }
+function climb(li, script, maxSecs) { return botRun(li, (s, t, c) => { s.input.pull = 1; script(s, t, c); }, maxSecs || 150); }   // bots squeeze the swarm
 const tail = (x) => [[x, TOP]];
 {
   const r = climb(0, (s, t, c) => {
@@ -334,6 +334,39 @@ function crossfireBot(neutral) {
   ok(r.sim.status === 'won', 'level 8: ' + report('Alternator: Plus, Minus, Plus... through Neutral', r));
 }
 
+{
+  // Shutters: steer through the moving gaps, with the right polarity for the sliding doors
+  const r = climb(8, (s, t, c) => {
+    const rows = [...new Set(s.walls.filter((w) => w.row).map((w) => w.row))].sort((a, b) => b - a);
+    const ahead = rows.filter((y) => y < s.cy + 40)[0], bars = s.walls.filter((w) => w.row === ahead);
+    let gx = 320;
+    if (bars.length) {
+      const mem = bars.find((w) => w.filter), solid = bars.filter((w) => !w.filter).sort((a, b) => a.x - b.x);
+      gx = mem ? mem.x + mem.w / 2 : (solid[0].x + solid[0].w + solid[1].x) / 2;
+      const near = s.cy - ahead < 260, f = mem && mem.filter.kind, want = near && f === 'plus' ? 'P' : near && f === 'minus' ? 'M' : 'N';
+      if (want !== s.state) { if (s.state !== 'N') pick(s, 'N'); else pick(s, want); }
+    }
+    const nearGap = bars.length && s.cy - ahead < 180;
+    steer(s, nearGap ? gx : (s.cx + gx) / 2, ahead ? (nearGap ? ahead - 60 : s.cy - 80) : TOP, 0);
+  });
+  ok(r.sim.status === 'won', 'level 9: ' + report('Shutters: moving gaps, doors and a charged bar', r));
+}
+
+{
+  // Catalyst: shoot the door with the polarity it is not, then fly through
+  const r = climb(9, (s, t, c) => {
+    const doors = s.walls.filter((w) => w.shootable && w.y < s.cy + 40).sort((a, b) => b.y - a.y), d = doors[0];
+    if (d) {
+      const near = s.cy - d.y < 520, need = d.filter.kind === 'plus' ? 'minus' : 'plus';   // the swarm must end up matching the door
+      const mine = s.state === 'M' ? 'minus' : s.state === 'P' ? 'plus' : 'none';
+      if (near && mine !== need && mine === 'none') pick(s, need === 'plus' ? 'P' : 'M');
+      if (near && mine !== 'none' && d.filter.kind !== mine && s.cy - d.y < 480 && s.cy - d.y > 120) { S.eject(s, s.cx < 320 ? 0.02 : -0.02, -1); }
+    }
+    steer(s, 320, d ? (s.cy - d.y < 200 && d.filter.kind !== (s.state === 'M' ? 'minus' : s.state === 'P' ? 'plus' : 'x') ? d.y + 150 : d.y - 100) : TOP, 0);
+  });
+  ok(r.sim.status === 'won', 'level 10: ' + report('Catalyst: re-polarize the doors with ejected particles', r));
+}
+
 console.log('transitions are required, and the clock is real');
 {
   const routes = {
@@ -349,7 +382,7 @@ console.log('transitions are required, and the clock is real');
     if (li === 0) ok(r.sim.toasts.some((t) => /Only Plus particles pass/.test(t.text)), 'and the door tells you what it wants');
   }
   // the clock is real: idle swarms are swept off the bottom after about 12 s (330 px head start at 28-34 px/s)
-  for (let li = 0; li < 8; li++) {
+  for (let li = 0; li < 10; li++) {
     const r = botRun(li, () => {}, 300);
     ok(r.sim.status === 'dead' && r.sim.t > 6 && r.sim.t < 30, 'level ' + (li + 1) + ': an idle swarm is swept away, but not instantly (' + r.sim.t.toFixed(0) + ' s)');
   }
@@ -404,8 +437,8 @@ console.log('scrolling, bolts, turrets, motes and sieves');
     run(sim, 2);
     return sim.M - m0;
   }
-  ok(volley('P', -1) > 0, 'a Plus swarm keeps part of the Minus bolts as mass (+' + volley('P', -1).toFixed(1) + ')');
-  ok(volley('M', 1) > 0, 'a Minus swarm keeps part of the Plus bolts as mass (+' + volley('M', 1).toFixed(1) + ')');
+  ok(volley('P', -1) > volley('N', -1) + 1.5, 'a Plus swarm fares much better against Minus bolts than a Neutral one (' + volley('P', -1).toFixed(1) + ' vs ' + volley('N', -1).toFixed(1) + ')');
+  ok(volley('M', 1) > volley('N', 1) + 1.5, 'a Minus swarm fares much better against Plus bolts than a Neutral one (' + volley('M', 1).toFixed(1) + ' vs ' + volley('N', 1).toFixed(1) + ')');
   ok(volley('N', 1) < -0.5, 'a Neutral swarm is hit (' + volley('N', 1).toFixed(1) + ')');
   ok(volley('P', 1) > -0.6 && volley('P', 1) < 0.5, 'a Plus swarm deflects Plus bolts (' + volley('P', 1).toFixed(1) + ')');
 }

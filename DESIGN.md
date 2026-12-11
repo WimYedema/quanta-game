@@ -130,6 +130,16 @@ The world scrolls upward (28–34 px/s). The bottom edge sweeps up and removes a
 
 **Real impacts.** A bolt that hits the swarm knocks a real particle out the far side along the bolt's direction. An absorbed bolt keeps half its mass for you and sends half out; a damaging hit knocks out half of the lost mass (the other half is gone). Knocked-out particles are ordinary ejected particles: recapture them (opposite charge needs a swap), or let the sweep edge have them.
 
+**Loose by default.** Neighbouring particles keep a little air between them (swarm of 22: about 86 px across). Pull squeezes it to about 44 px so you can fit narrow gates; Spread opens it to about 160 px.
+
+**Moving walls with traits.** A wall can carry a `track` (sine or path), exactly like enemies. Bars, doors (membranes) and charged bars move on their own and bounce things in their own frame, so they push particles along. Level 9, *Shutters*, has a sliding gap, sliding Plus-only and Minus-only doors and a charged bar sweeping across.
+
+**Changing things, and being changed.** The world now changes you and you change it:
+- *Shootable doors:* an ejected particle that hits one sets its polarity to the particle's charge (a Minus particle makes it Minus-only).
+- *Chargeable walls:* a hit adds the particle's charge to the wall.
+- *Ion bolts* (`to: state`) push you into a state when they hit, if the graph allows it; *heat bolts* add heat. Neither damages you.
+- Level 10, *Catalyst*: a field holds you in Minus, the door wants Plus; eject a Minus particle at it (straight up) so it lets you through. Next: the opposite.
+
 **Set trajectories.** Any drifter can carry a `track`: a sine sweep or a looping polyline. The track is a soft spring, so charge forces, wells and your ejected particles push the enemy off it and it drifts back. Players learn the pattern and can then exploit it, for example herding a hunter into a wall or another enemy.
 
 ## Levels in the prototype
