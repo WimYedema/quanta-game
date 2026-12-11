@@ -72,6 +72,7 @@
 
   function aimVec() {
     if (mouse.has) { const w = worldFromScreen(mouse.x, mouse.y); return { x: w.x - sim.cx, y: w.y - sim.cy }; }
+    if (sim.scroll) return { x: 0, y: -1 };                     // like a shoot-em-up: straight ahead unless you aim with the pointer
     return { x: sim.input.x || lastDir.x, y: sim.input.y || lastDir.y };
   }
 
@@ -265,6 +266,16 @@
     if (sim.state === 'P' || sim.state === 'M') {
       ctx.fillStyle = 'rgba(10,12,20,0.75)'; ctx.font = 'bold 9px system-ui';
       for (const p of sim.parts) if (p.m >= 0.9) ctx.fillText(p.q > 0 ? '+' : '−', p.x - 2.5, p.y + 3);
+    }
+    // aim line: which particle leaves and in which direction
+    if (sim.status === 'play' && sim.M >= 6 && sim.parts.length) {
+      const a = aimVec(), l = Math.hypot(a.x, a.y) || 1, ax = a.x / l, ay = a.y / l;
+      let best = null, bs = -Infinity;
+      for (const p of sim.parts) { const sc = (p.x - sim.cx) * ax + (p.y - sim.cy) * ay; if (sc > bs) { bs = sc; best = p; } }
+      const r0 = S.rad(best.m) + 6, ready = sim.cd <= 0;
+      ctx.save(); ctx.strokeStyle = 'rgba(220,235,255,' + (ready ? 0.55 : 0.18) + ')'; ctx.setLineDash([3, 7]); ctx.lineWidth = 1.5;
+      ctx.beginPath(); ctx.moveTo(best.x + ax * r0, best.y + ay * r0); ctx.lineTo(best.x + ax * (r0 + 120), best.y + ay * (r0 + 120)); ctx.stroke(); ctx.setLineDash([]);
+      ctx.beginPath(); ctx.arc(best.x, best.y, S.rad(best.m) + 3, 0, 6.2832); ctx.stroke(); ctx.restore();
     }
     // sparks
     ctx.save(); ctx.globalCompositeOperation = 'lighter';

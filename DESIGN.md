@@ -124,7 +124,9 @@ The world scrolls upward (28–34 px/s). The bottom edge sweeps up and removes a
 
 **Pull / spread.** Hold E or Shift (or the Pull button) to multiply swarm cohesion by up to 6 so that stragglers are dragged through narrow gates (about 42 of 45 Hot circles through a tiny sieve in 3 s, against 33 without it); Q or Spread loosens it. The scroll was raised another 25% (55–68 px/s).
 
-**Staggered transitions.** A transition spreads through the swarm over 0.6 s, one particle after another in random order (not-yet-changed particles are drawn in the old colour, and doors judge each particle by its current charge). Mass regroups at once. If you switch again before the change has finished, the particles that have not changed yet are rejected: they are thrown out of the swarm as shots that cannot be recaptured for 1.5 s. Forced changes (fields, overheating, decay) are instant.
+**Staggered transitions.** A transition spreads through the swarm one particle after another, in random order. The time depends on heat: about 0.6 s when cold, 0.17 s at heat 90 (Dense, as a target, is 1.5x slower). Not-yet-changed particles are drawn in the old colour and doors judge each particle by its current charge. Mass regroups at once. Switching again before the change has finished is allowed and costs nothing: waiting particles just retarget. (An earlier version threw them out of the swarm; that was self-destructive and not derived from the rules, so it was removed.) Level idea: hot sections where fast switching is possible. Forced changes (fields, overheating, decay) are instant.
+
+**Aiming.** In scrolling levels eject fires straight up (shoot-em-up style) unless the pointer is used; a dotted line shows which particle will leave and where it goes.
 
 **Real impacts.** A bolt that hits the swarm knocks a real particle out the far side along the bolt's direction. An absorbed bolt keeps half its mass for you and sends half out; a damaging hit knocks out half of the lost mass (the other half is gone). Knocked-out particles are ordinary ejected particles: recapture them (opposite charge needs a swap), or let the sweep edge have them.
 

@@ -232,29 +232,20 @@
     return true;
   }
 
-  // ramp: particles change one by one over CFG.RAMP seconds; a second transition that starts before the first
-  // has finished rejects the particles that have not changed yet (they are thrown out of the swarm)
+  // ramp: particles change one by one, in random order, over a time that depends on heat (hot swarms change quickly)
+  // and on the target (Dense is slow). A particle that has not changed yet simply retargets if you switch again.
+  function rampTime(sim, target) { return CFG.RAMP * Math.exp(-sim.T / 70) * (target === 'D' ? 1.5 : 1); }
   function applyState(sim, target, ramp) {
     const old = STATES[sim.state];
-    if (ramp) {
-      const cx = sim.cx, cy = sim.cy;
-      for (const p of sim.parts) {
-        if (p.tq == null || p.dead) continue;
-        const dx = p.x - cx, dy = p.y - cy, d = Math.hypot(dx, dy) || 1;
-        addObj(sim, { kind: 'shot', m: p.m, q: p.q, r: rad(p.m), owner: 'player', x: p.x, y: p.y, vx: p.vx + dx / d * 240, vy: p.vy + dy / d * 240, heat: 0, noRecap: sim.t + 1.5 });
-        p.dead = true; spark(sim, p.x, p.y, p.oc || old.color, 3);
-      }
-      const rej = sim.parts.filter((p) => p.dead).length;
-      sim.parts = sim.parts.filter((p) => !p.dead);
-      if (rej) toast(sim, 'Switched too fast: ' + rej + ' particles rejected');
-    }
     sim.state = target;
     regroup(sim, STATES[target].unit);
     if (ramp) {
       let first = true;
+      const rt = rampTime(sim, target);
       for (const p of sim.parts) {
-        p.qd = STATES[target].q; p.oc = old.color;
-        p.tq = first ? sim.t : sim.t + sim.rng() * CFG.RAMP; first = false;
+        p.qd = STATES[target].q;
+        if (p.tq != null) continue;                       // still waiting: keeps its colour and time, new target
+        p.oc = old.color; p.tq = first ? sim.t : sim.t + sim.rng() * rt; first = false;
       }
     } else for (const p of sim.parts) { p.q = STATES[target].q * p.m; p.tq = null; p.oc = null; }
     updateStats(sim);

@@ -365,17 +365,14 @@ console.log('staggered transitions and knocked-out particles');
   ok(mixed, 'right after a transition only some of the particles have changed');
   run(sim, 0.8);
   ok(sim.parts.every((p) => p.tq == null && Math.abs(p.q) < 1e-9), 'after the ramp every particle has changed');
-  // too quick: Minus -> Neutral -> Plus without waiting
+  // switching again before the change has finished: unchanged particles just retarget, nothing is lost
   sim = mk(71); S.applyState(sim, 'M'); sim.tcd = 0; const M0 = sim.M;
   S.transition(sim, S.availableEdges(sim).indexOf('N')); run(sim, 0.15); sim.tcd = 0;
-  S.transition(sim, S.availableEdges(sim).indexOf('P'));
-  const rejected = sim.objs.filter((o) => o.kind === 'shot' && o.noRecap > sim.t).length;
-  ok(rejected > 0 && sim.M < M0 - 1, 'switching again too soon throws the unchanged particles out (' + rejected + ' rejected, mass ' + sim.M.toFixed(1) + ' of ' + M0 + ')');
-  // waiting is free
-  sim = mk(72); S.applyState(sim, 'M'); sim.tcd = 0;
-  S.transition(sim, S.availableEdges(sim).indexOf('N')); run(sim, 0.8); sim.tcd = 0;
-  S.transition(sim, S.availableEdges(sim).indexOf('P')); run(sim, 0.8);
-  ok(sim.state === 'P' && sim.M > M0 - 0.01 && sim.parts.every((p) => p.q > 0), 'waiting for the ramp costs nothing (mass ' + sim.M.toFixed(1) + ')');
+  S.transition(sim, S.availableEdges(sim).indexOf('P')); run(sim, 1.5);
+  ok(sim.state === 'P' && sim.M > M0 - 0.01 && sim.parts.every((p) => p.q > 0 && p.tq == null), 'a quick double switch loses nothing and ends in the last state (mass ' + sim.M.toFixed(1) + ')');
+  // hot swarms change faster
+  const cnt = (T) => { const s2 = mk(72); s2.T = T; S.transition(s2, S.availableEdges(s2).indexOf('P')); run(s2, 0.3); return s2.parts.filter((p) => p.tq == null).length / s2.parts.length; };
+  ok(cnt(90) > cnt(0) + 0.2, 'a hot swarm changes faster than a cold one (' + cnt(90).toFixed(2) + ' vs ' + cnt(0).toFixed(2) + ' done after 0.3 s)');
   // a bolt hit knocks a real particle out of the far side
   sim = S.createSim(blank({ start: { x: 1000, y: 1000, mass: 12 } }), 73); S.applyState(sim, 'P');
   S.addObj(sim, { kind: 'bolt', owner: 'enemy', q: -1, x: 1000, y: 900, vx: 0, vy: 300, m: 0.5 });
