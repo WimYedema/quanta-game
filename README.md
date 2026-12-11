@@ -15,7 +15,7 @@ Open `index.html` in a browser (no build step, no server needed), or serve the f
 | N / Enter | next level after finishing |
 | `[` and `]` | previous / next level |
 
-Touch: drag on the left half to move, tap on the right half to eject toward the tap, and use the buttons for state changes. A level can be picked with `?level=3` in the URL.
+Touch: drag on the left half to move, tap on the right half to eject toward the tap, and use the buttons for state changes. The game is a vertical scroller: the bottom edge sweeps up and removes anything it touches, so keep moving up. A level can be picked with `?level=3` in the URL.
 
 ## Develop
 

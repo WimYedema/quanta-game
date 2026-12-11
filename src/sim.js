@@ -17,7 +17,7 @@
     K: 300000, D0: 24, RANGE: 300,              // Coulomb-like force
     MAX_ACC: 700, MAX_OBJ_ACC: 400,
     V_MERGE: 150,          // max closing speed for two bodies to merge
-    V_HARD: 300,           // impact speed that damages a particle
+    V_HARD: 340,           // impact speed that damages a particle
     V_EJECT: 480,          // speed of an expelled particle (relative)
     HEAT_K: 0.0003,        // joules of lost kinetic energy -> temperature per swarm mass
     LEAK: 0.12,            // temperature leak to surroundings, 1/s
@@ -33,7 +33,7 @@
     P: { name: 'Plus',    unit: 1,   q: 1,   accel: 1.0,  band: [0, 55],   over: 'H',  under: null, edges: ['N', 'H'],      color: '#ff6a55', melt: 0.12, leak: CFG.LEAK },
     M: { name: 'Minus',   unit: 1,   q: -1,  accel: 1.0,  band: [0, 55],   over: 'N',  under: null, edges: ['N', 'D'],      color: '#4aa3ff', melt: 0.12, leak: CFG.LEAK },
     D: { name: 'Dense',   unit: 5,   q: 0,   accel: 0.6,  band: [0, 80],   over: 'H',  under: null, edges: ['N', 'H'],      color: '#b48cff', melt: 0.3, leak: 0.07 },
-    H: { name: 'Hot',     unit: 0.5, q: 0.5, accel: 1.25, band: [35, 100], over: null, under: 'P',  edges: ['P', 'N'],      color: '#ffb347', melt: 1.5, leak: 0.25 },
+    H: { name: 'Hot',     unit: 0.5, q: 0.5, accel: 1.15, band: [35, 100], over: null, under: 'P',  edges: ['P', 'N'],      color: '#ffb347', melt: 1.5, leak: 0.25 },
   };
 
   function mulberry32(a) {
@@ -60,6 +60,7 @@
       cx: 0, cy: 0, M: 0, vx: 0, vy: 0,
       lost: 0, goalWarn: 0, overheatFlag: false,
       unlocked: new Set(level.states),
+      scroll: level.scroll || 0, view: level.view || 760, bottom: level.size.h,
     };
     for (const w of level.walls || []) {
       sim.walls.push(Object.assign({ kind: 'solid', mu: 0.5, e: 0.25, q: 0, heat: 0, cap: 30 }, w,
@@ -84,14 +85,40 @@
       drifter: { m: 3, q: 3, seek: 55, sense: 380 },
       rock:    { m: 30, q: 0 },
       shot:    { m: 1, q: 0 },
+      bolt:    { m: 0.5, q: 1, r: 4 },
+      turret:  { m: 200, q: 3, r: 16, rate: 1.6, speed: 170, fixed: true },
     }[kind] || {};
     const o = Object.assign({ id: sim.nextId++, vx: 0, vy: 0, ax: 0, ay: 0, heat: 0, age: 0, owner: null }, defaults, spec);
     if (!o.r) o.r = rad(o.m);
+    if (o.track) { o.x0 = o.x; o.y0 = o.y; o.t0 = sim.t; }
     sim.objs.push(o);
     return o;
   }
 
   // ---------------------------------------------------------------- helpers
+
+  // where a tracked enemy wants to be (and how fast it wants to move) at time t
+  function trackTarget(o, t) {
+    const k = o.track;
+    if (k.kind === 'sine') {
+      const w = 6.2832 / k.period, ph = k.phase || 0;
+      return { x: o.x0 + k.amp * Math.sin(w * t + ph), y: o.y0 + (k.vy || 0) * t, vx: k.amp * w * Math.cos(w * t + ph), vy: k.vy || 0 };
+    }
+    // polyline relative to the start, walked at constant speed, optionally looping
+    const pts = [[0, 0]].concat(k.pts); if (k.loop) pts.push([0, 0]);
+    let len = 0; const seg = [];
+    for (let i = 1; i < pts.length; i++) { const d = Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]); seg.push(d); len += d; }
+    let dist = k.speed * t; dist = k.loop ? dist % len : Math.min(dist, len);
+    for (let i = 0; i < seg.length; i++) {
+      if (dist <= seg[i] || i === seg.length - 1) {
+        const f = seg[i] ? Math.min(1, dist / seg[i]) : 0, a = pts[i], b = pts[i + 1], dx = (b[0] - a[0]) / (seg[i] || 1), dy = (b[1] - a[1]) / (seg[i] || 1);
+        const moving = !(dist >= len && !k.loop);
+        return { x: o.x0 + a[0] + (b[0] - a[0]) * f, y: o.y0 + a[1] + (b[1] - a[1]) * f, vx: moving ? dx * k.speed : 0, vy: moving ? dy * k.speed : 0 };
+      }
+      dist -= seg[i];
+    }
+    return { x: o.x0, y: o.y0, vx: 0, vy: 0 };
+  }
 
   // Membranes are walls that only some particles feel. A particle either passes or bounces.
   function matches(f, q, m) {
@@ -101,11 +128,12 @@
       case 'charged': return Math.abs(q) >= 0.4 * m;
       case 'heavy': return m >= (f.value || 3);
       case 'tiny': return m <= (f.value || 0.6);
+      case 'fits': return rad(m) <= f.value;            // the hole is only as wide as this radius
       default: return false;
     }
   }
   function passes(w, q, m) { const f = w.filter; return f.mode === 'block' ? !matches(f, q, m) : matches(f, q, m); }
-  const FILTER_NAMES = { plus: 'Plus', minus: 'Minus', charged: 'charged', heavy: 'heavy', tiny: 'tiny' };
+  const FILTER_NAMES = { plus: 'Plus', minus: 'Minus', charged: 'charged', heavy: 'heavy', tiny: 'tiny', fits: 'small enough' };
   function describeFilter(f) { return f.mode === 'block' ? FILTER_NAMES[f.kind] + ' particles cannot enter here' : 'Only ' + FILTER_NAMES[f.kind] + ' particles pass here'; }
   function blocked(sim, w, impact) {
     if (impact < 15) return;
@@ -144,7 +172,7 @@
   }
 
   // ---- losing mass must be visible: a pop ring, sparks, a floating number and a flash
-  const LOSS_COLOR = { impact: '#ff5a4a', eaten: '#b48cff', freeze: '#6fb6ff', burn: '#ffb347', other: '#ff5a4a' };
+  const LOSS_COLOR = { impact: '#ff5a4a', eaten: '#b48cff', swept: '#c9a0ff', freeze: '#6fb6ff', burn: '#ffb347', other: '#ff5a4a' };
   function pop(sim, x, y, cause, text) {
     const c = LOSS_COLOR[cause] || LOSS_COLOR.other;
     if (sim.fx.length < 500) {
@@ -298,6 +326,7 @@
 
   function substep(sim, h) {
     updateStats(sim);
+    if (sim.scroll) sim.bottom = Math.max(sim.view, sim.bottom - sim.scroll * h);
     const P = sim.parts, O = sim.objs, st = STATES[sim.state], inp = sim.input;
     if (!P.length) return;
     const R2 = CFG.COH_R * CFG.COH_R;
@@ -318,6 +347,16 @@
     // --- forces on and from free objects
     for (const o of O) { o.ax = 0; o.ay = 0; }
     for (const o of O) {
+      if (o.kind === 'mote' && sim.M > 0) {          // loose mass drifts toward the swarm
+        const dx = sim.cx - o.x, dy = sim.cy - o.y, d = Math.hypot(dx, dy);
+        if (d < 140 && d > 1) { const a = 320 * (1 - d / 140); o.ax += a * dx / d; o.ay += a * dy / d; }
+      }
+      if (o.fixed) continue;
+      if (o.track) {
+        // scripted path as a soft spring: charge, gravity and shots can push the enemy off it, and it drifts back
+        const tg = trackTarget(o, sim.t - o.t0);
+        o.ax += 4 * (tg.x - o.x) + 3 * (tg.vx - o.vx); o.ay += 4 * (tg.y - o.y) + 3 * (tg.vy - o.vy);
+      }
       if (o.seek && sim.M > 0) {
         const dx = sim.cx - o.x, dy = sim.cy - o.y, d = Math.hypot(dx, dy);
         if (d < o.sense && d > 1) { o.ax += o.seek * dx / d; o.ay += o.seek * dy / d; }
@@ -330,7 +369,7 @@
         const f = CFG.K * p.q * o.q / ((d + CFG.D0) * (d + CFG.D0));   // >0: repulsive
         const fx = f * dx / d, fy = f * dy / d;
         p.ax += fx / p.m; p.ay += fy / p.m;
-        o.ax -= fx / o.m; o.ay -= fy / o.m;
+        if (!o.fixed) { o.ax -= fx / o.m; o.ay -= fy / o.m; }
       }
     }
     // charged walls act on charged things
@@ -368,13 +407,16 @@
       p.x += p.vx * h; p.y += p.vy * h;
     }
     for (const o of O) {
+      if (o.fixed) { o.vx = 0; o.vy = 0; continue; }
       const am = Math.hypot(o.ax, o.ay); if (am > CFG.MAX_OBJ_ACC) { o.ax *= CFG.MAX_OBJ_ACC / am; o.ay *= CFG.MAX_OBJ_ACC / am; }
-      o.vx = (o.vx + o.ax * h) * od; o.vy = (o.vy + o.ay * h) * od;
+      const dd = o.kind === 'bolt' ? 1 : od;
+      o.vx = (o.vx + o.ax * h) * dd; o.vy = (o.vy + o.ay * h) * dd;
       o.x += o.vx * h; o.y += o.vy * h;
     }
 
     // --- collisions
-    for (const p of P) for (const w of sim.walls) {
+    // several passes, so that a circle wedged between two corners is stopped instead of squeezing through a slot that is too narrow
+    for (let it = 0; it < 4; it++) for (const p of P) for (const w of sim.walls) {
       if (w.dead) continue;
       if (w.filter && passes(w, p.q, p.m)) continue;
       const hit = wallHit(p.x, p.y, rad(p.m), w); if (!hit) continue;
@@ -392,8 +434,10 @@
     }
     for (const o of O) for (const w of sim.walls) {
       if (w.dead) continue;
-      if (w.filter && passes(w, o.q, o.m)) continue;
+      if (o.fixed) continue;
+      if (w.filter && o.kind !== 'bolt' && passes(w, o.q, o.m)) continue;
       const hit = wallHit(o.x, o.y, o.r, w); if (!hit) continue;
+      if (o.kind === 'bolt') { o.dead = true; spark(sim, o.x, o.y, o.q > 0 ? '#ff6a55' : '#4aa3ff', 2); continue; }
       bounce(o, hit, w, o.m, o.kind === 'shot' ? 0.6 : null);
       if (w.kind === 'ice' && o.heat > 0) { w.heat += o.heat; o.heat = 0; spark(sim, o.x, o.y, '#9fe7ff', 5); }
     }
@@ -410,8 +454,22 @@
     for (const p of P) { if (p.dead) continue; for (const o of O) { if (o.dead || p.dead) continue; contactPO(sim, p, o); } }
     // objects against each other (shots can feed drifters)
     for (let i = 0; i < O.length; i++) for (let j = i + 1; j < O.length; j++) {
-      const a = O[i], b = O[j]; if (a.dead || b.dead || a.kind === 'mote' || b.kind === 'mote') continue;
+      const a = O[i], b = O[j]; if (a.dead || b.dead || a.kind === 'mote' || b.kind === 'mote' || a.kind === 'bolt' || b.kind === 'bolt') continue;
       contactOO(sim, a, b);
+    }
+    if (sim.scroll) {
+      const top = sim.bottom - sim.view, W = sim.level.size.w;
+      for (const p of P) {
+        const r = rad(p.m);
+        if (p.y < top + r) { p.y = top + r; if (p.vy < 0) p.vy = 0; }           // the top of the screen holds you in
+        if (!p.dead && p.y - r > sim.bottom) {                                // the bottom edge sweeps you away
+          p.dead = true; sim.lost += p.m; noteLoss(sim, p.m, 'swept', p.x, sim.bottom - 14);
+        }
+      }
+      for (const o of O) {
+        if (o.kind === 'bolt') { if (o.y > sim.bottom + 40 || o.y < top - 80 || o.x < -40 || o.x > W + 40) o.dead = true; }
+        else if (!o.fixed && o.y - o.r > sim.bottom + 300) o.dead = true;
+      }
     }
     sim.parts = P.filter((p) => !p.dead);
     sim.objs = O.filter((o) => !o.dead);
@@ -473,10 +531,17 @@
   function contactPO(sim, p, o) {
     const dx = p.x - o.x, dy = p.y - o.y, rp = rad(p.m), rr = rp + o.r;
     const d2 = dx * dx + dy * dy; if (d2 >= rr * rr) return;
+    if (o.kind === 'bolt') {
+      if (p.q * o.q < 0) { mergeInto(sim, p, o, true); return; }              // opposite polarity: absorbed as mass
+      const loss = Math.min(p.m, o.m);                                        // otherwise it hurts
+      p.m -= loss; p.q *= p.m / (p.m + loss); o.dead = true; sim.lost += loss;
+      noteLoss(sim, loss, 'impact', p.x, p.y);
+      return;
+    }
     const d = Math.sqrt(d2) || 1e-3, nx = dx / d, ny = dy / d;
     const closing = -((p.vx - o.vx) * nx + (p.vy - o.vy) * ny);
     const own = o.owner === 'player' && o.age > 0.5;
-    const compat = o.kind !== 'rock' && (p.q * o.q <= 0 || own);
+    const compat = o.kind !== 'rock' && o.kind !== 'turret' && (p.q * o.q <= 0 || own);
     const limit = o.kind === 'mote' ? CFG.V_MERGE * 1.8 : CFG.V_MERGE;
     if (compat && closing < limit) {
       if (o.kind === 'mote' || p.m >= o.m) { mergeInto(sim, p, o, true); }
@@ -489,7 +554,7 @@
       }
       return;
     }
-    const lost = elastic(p, o, nx, ny, o.kind === 'rock' ? 0.3 : 0.5, rr - d);
+    const lost = elastic(p, o, nx, ny, o.kind === 'rock' || o.kind === 'turret' ? 0.3 : 0.5, rr - d);
     addHeat(sim, lost);
     if (closing > CFG.V_HARD && o.kind !== 'mote') { const loss = p.m * 0.25; p.m -= loss; p.q *= 0.75; sim.lost += loss; noteLoss(sim, loss, 'impact', p.x, p.y); }
   }
@@ -499,7 +564,7 @@
     const d2 = dx * dx + dy * dy; if (d2 >= rr * rr) return;
     const d = Math.sqrt(d2) || 1e-3, nx = dx / d, ny = dy / d;
     const closing = -((a.vx - b.vx) * nx + (a.vy - b.vy) * ny);
-    const feedable = (x) => x.kind === 'drifter';
+    const feedable = (x) => x.kind === 'drifter' || x.kind === 'turret';
     if (((a.kind === 'shot' && feedable(b)) || (b.kind === 'shot' && feedable(a))) && closing < CFG.V_MERGE * 2.5) {
       const shot = a.kind === 'shot' ? a : b, dr = shot === a ? b : a;
       if (shot.q * dr.q <= 0) { dr.heat += shot.heat; mergeInto(sim, dr, shot, false); return; }
@@ -571,6 +636,23 @@
     }
     sim.parts = out;
     updateStats(sim);
+
+    // turrets fire polarity bolts at the swarm while they are on screen; feed one opposite charge to silence it
+    for (const o of sim.objs) {
+      if (!o.rate) continue;
+      o.dormant = Math.abs(o.q) < 0.5;
+      if (o.dormant || sim.M <= 0) continue;
+      if (sim.scroll && (o.y < sim.bottom - sim.view - 40 || o.y > sim.bottom + 40)) continue;
+      if (o.cool == null) o.cool = o.rate * (0.3 + sim.rng() * 0.7);
+      o.cool -= dt;
+      if (o.cool > 0) continue;
+      o.cool = o.rate;
+      const dx = sim.cx - o.x, dy = sim.cy - o.y, base = Math.atan2(dy, dx), n = o.fan || 1, sp = o.speed || 170;
+      for (let k = 0; k < n; k++) {
+        const a = base + (k - (n - 1) / 2) * 0.28;
+        addObj(sim, { kind: 'bolt', owner: 'enemy', q: o.q > 0 ? 1 : -1, x: o.x + Math.cos(a) * (o.r + 6), y: o.y + Math.sin(a) * (o.r + 6), vx: Math.cos(a) * sp, vy: Math.sin(a) * sp });
+      }
+    }
 
     // goal and death
     for (const z of sim.zones) {

@@ -6,16 +6,22 @@
   const ui = document.getElementById('ui');
 
   let W = 0, H = 0, DPR = 1, scale = 1;
+  var sim = null;
   function resize() {
     DPR = Math.min(window.devicePixelRatio || 1, 2); W = window.innerWidth; H = window.innerHeight;
     canvas.width = Math.round(W * DPR); canvas.height = Math.round(H * DPR);
     canvas.style.width = W + 'px'; canvas.style.height = H + 'px';
-    scale = Math.max(0.55, Math.min(1.3, Math.min(W / 1100, H / 720)));
+    updateScale();
+  }
+  // scrolling levels are a fixed-width column; free-roaming ones show more of the world
+  function updateScale() {
+    const sc = sim && sim.scroll;
+    scale = sc ? Math.max(0.45, Math.min(1.4, Math.min(W / 700, H / 760))) : Math.max(0.55, Math.min(1.3, Math.min(W / 1100, H / 720)));
   }
   window.addEventListener('resize', resize); resize();
 
   // ------------------------------------------------------------------ game state
-  let levelIndex = 0, sim = null, cam = { x: 0, y: 0 }, uiKey = '', shake = 0;
+  let levelIndex = 0, cam = { x: 0, y: 0 }, uiKey = '', shake = 0;
   const keys = new Set();
   const joy = { id: null, ox: 0, oy: 0, x: 0, y: 0, active: false };
   const mouse = { x: 0, y: 0, has: false };
@@ -28,11 +34,13 @@
   function startLevel(i) {
     levelIndex = (i + levels.length) % levels.length;
     sim = S.createSim(levels[levelIndex], (Math.random() * 1e9) | 0);
-    cam.x = sim.cx; cam.y = sim.cy; uiKey = ''; shake = 0; sim.best = readBest(levelIndex);
+    updateScale(); sim.view = H / scale;
+    cam.x = sim.scroll ? sim.level.size.w / 2 : sim.cx; cam.y = sim.scroll ? sim.bottom - sim.view / 2 : sim.cy; uiKey = ''; shake = 0; sim.best = readBest(levelIndex);
     try { history.replaceState(null, '', '?level=' + (levelIndex + 1)); } catch (e) { /* file:// */ }
   }
   const q = new URLSearchParams(location.search);
   startLevel(Math.max(0, (parseInt(q.get('level') || '1', 10) || 1) - 1));
+  resize();
 
   // ------------------------------------------------------------------ input
   function worldFromScreen(sx, sy) { return { x: (sx - W / 2) / scale + cam.x, y: (sy - H / 2) / scale + cam.y }; }
@@ -153,6 +161,18 @@
     }
     for (const w of sim.walls) {
       if (w.dead) continue;
+      if (w.kind === 'membrane' && w.filter.kind === 'fits') {
+        const tinyHole = w.filter.value <= 5.5, col = tinyHole ? '#ffb347' : '#9ec5ff', pulse = 0.5 + 0.5 * Math.sin(t * 3 + w.x * 0.05);
+        ctx.fillStyle = rgba(col, 0.25 + 0.2 * pulse); ctx.fillRect(w.x - 3, w.y - 2, w.w + 6, 34);
+        ctx.fillStyle = rgba(col, 0.9); ctx.fillRect(w.x, w.y + 24, w.w, 2);
+        const key = Math.round(w.y) + (tinyHole ? 't' : 'm');
+        if (!sim._holeLabels) sim._holeLabels = {};
+        if (sim._holeLabels[key] === undefined || Math.abs(sim._holeLabels[key] - w.x) < 1) {
+          sim._holeLabels[key] = w.x; ctx.font = '700 11px system-ui'; ctx.textAlign = 'center';
+          ctx.fillText(tinyHole ? 'TINY' : 'MEDIUM', w.x + w.w / 2, w.y + 48); ctx.textAlign = 'left';
+        }
+        continue;
+      }
       if (w.kind === 'membrane') {
         const f = w.filter, blk = f.mode === 'block';
         const col = { plus: '#ff6a55', minus: '#4aa3ff', charged: '#e8eefc', heavy: '#b48cff', tiny: '#ffb347' }[f.kind];
@@ -199,6 +219,19 @@
         ctx.fillStyle = '#10141f'; ctx.beginPath(); ctx.arc(o.x, o.y, o.r, 0, 6.2832); ctx.fill();
         ctx.lineWidth = 2.5; ctx.strokeStyle = c; ctx.stroke(); ctx.lineWidth = 1;
         glyph(o, o.q, o.r * 1.1);
+      } else if (o.kind === 'bolt') {
+        const c = o.q > 0 ? '#ff6a55' : '#4aa3ff';
+        ctx.save(); ctx.globalCompositeOperation = 'lighter'; ctx.fillStyle = c; ctx.globalAlpha = 0.45;
+        ctx.beginPath(); ctx.arc(o.x, o.y, o.r * 3, 0, 6.2832); ctx.fill(); ctx.restore();
+        ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.arc(o.x, o.y, o.r * 0.8, 0, 6.2832); ctx.fill();
+      } else if (o.kind === 'turret') {
+        const live = Math.abs(o.q) >= 0.5, c = live ? qColor(o.q) : '#5a6478', ang = Math.atan2(sim.cy - o.y, sim.cx - o.x);
+        ctx.save(); ctx.translate(o.x, o.y);
+        if (live) { ctx.globalCompositeOperation = 'lighter'; ctx.fillStyle = c; ctx.globalAlpha = 0.2 + 0.1 * Math.sin(t * 5); ctx.beginPath(); ctx.arc(0, 0, o.r * 2.2, 0, 6.2832); ctx.fill(); ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over'; }
+        ctx.rotate(ang); ctx.fillStyle = '#10141f'; ctx.strokeStyle = c; ctx.lineWidth = 2.5;
+        ctx.fillRect(0, -4, o.r + 8, 8); ctx.strokeRect(0, -4, o.r + 8, 8);
+        ctx.beginPath(); ctx.arc(0, 0, o.r, 0, 6.2832); ctx.fill(); ctx.stroke(); ctx.restore(); ctx.lineWidth = 1;
+        if (live) glyph(o, o.q, o.r * 0.9);
       } else if (o.kind === 'shot') {
         const c = STATES[sim.state].color;
         ctx.save(); ctx.globalCompositeOperation = 'lighter'; ctx.fillStyle = c; ctx.globalAlpha = 0.35;
@@ -234,6 +267,17 @@
     ctx.font = '700 15px system-ui'; ctx.textAlign = 'center';
     for (const f of sim.fx) if (f.text) { ctx.globalAlpha = Math.min(1, f.life / f.max * 1.5); ctx.fillStyle = f.color; ctx.fillText(f.text, f.x, f.y); }
     ctx.globalAlpha = 1; ctx.textAlign = 'left';
+    if (sim.scroll) drawSweep(t);
+  }
+  // the rising edge that sweeps away everything below it
+  function drawSweep(t) {
+    const L = sim.level, b = sim.bottom, near = Math.max(0, 1 - (b - sim.cy) / 260), pulse = 0.5 + 0.5 * Math.sin(t * 6);
+    const g = ctx.createLinearGradient(0, b - 90, 0, b);
+    g.addColorStop(0, 'rgba(201,160,255,0)'); g.addColorStop(1, 'rgba(201,160,255,' + (0.25 + 0.3 * near * (0.6 + 0.4 * pulse)) + ')');
+    ctx.fillStyle = g; ctx.fillRect(-100, b - 90, L.size.w + 200, 90);
+    ctx.fillStyle = 'rgba(8,4,18,0.94)'; ctx.fillRect(-100, b, L.size.w + 200, 600);
+    ctx.save(); ctx.globalCompositeOperation = 'lighter'; ctx.strokeStyle = 'rgba(201,160,255,' + (0.7 + 0.3 * near) + ')'; ctx.lineWidth = 3; ctx.shadowColor = '#c9a0ff'; ctx.shadowBlur = 18;
+    ctx.beginPath(); ctx.moveTo(-100, b); ctx.lineTo(L.size.w + 100, b); ctx.stroke(); ctx.restore(); ctx.lineWidth = 1;
   }
   function glyph(o, qv, size) {
     if (!qv) return; ctx.fillStyle = qColor(qv); ctx.font = 'bold ' + Math.round(size * 1.4) + 'px system-ui'; ctx.textAlign = 'center';
@@ -292,6 +336,13 @@
     ctx.fillStyle = hot ? '#ff5a4a' : '#ffcf7a'; ctx.fillRect(gx + 180 * Math.min(1, sim.T / tm) - 2, gy - 3, 4, 16);
     ctx.fillStyle = '#9aa7ba'; ctx.fillText('heat ' + Math.round(sim.T), 204, 92);
     drawGraph(W - 162, 12);
+    if (sim.scroll) {
+      const y0 = 160, y1 = H - 30, f = (y) => y1 - (y1 - y0) * Math.max(0, Math.min(1, 1 - y / L.size.h)), x = W - 18;
+      ctx.fillStyle = 'rgba(255,255,255,0.10)'; ctx.fillRect(x - 2, y0, 4, y1 - y0);
+      ctx.fillStyle = 'rgba(201,160,255,0.7)'; ctx.fillRect(x - 2, f(sim.bottom), 4, y1 - f(sim.bottom));
+      ctx.fillStyle = 'rgba(80,255,160,0.8)'; ctx.fillRect(x - 6, y0 - 1, 12, 2);
+      ctx.fillStyle = STATES[sim.state].color; ctx.beginPath(); ctx.arc(x, f(sim.cy), 5, 0, 6.2832); ctx.fill();
+    }
     if ((sim.lossFlash || 0) > 0.25 && sim.status === 'play') {
       const a = Math.min(0.45, (sim.lossFlash - 0.25) * 0.6), g = ctx.createRadialGradient(W / 2, H / 2, Math.min(W, H) * 0.4, W / 2, H / 2, Math.max(W, H) * 0.75);
       g.addColorStop(0, 'rgba(255,60,50,0)'); g.addColorStop(1, 'rgba(255,60,50,' + a + ')'); ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
@@ -307,12 +358,12 @@
     const last = sim.toasts[sim.toasts.length - 1];
     if (last && sim.t - last.t < 3.2) {
       ctx.globalAlpha = Math.min(1, (3.2 - (sim.t - last.t)) * 2); ctx.font = '600 15px system-ui'; ctx.textAlign = 'center'; ctx.fillStyle = '#fff2c8';
-      ctx.fillText(last.text, W / 2, 70); ctx.textAlign = 'left'; ctx.globalAlpha = 1;
+      ctx.fillText(last.text, W / 2, W < 600 ? 170 : 70); ctx.textAlign = 'left'; ctx.globalAlpha = 1;
     }
     // hint (first seconds of each level)
     if (sim.t < 20 && sim.status === 'play') {
       ctx.globalAlpha = Math.min(1, (20 - sim.t) / 4); ctx.font = '13px system-ui'; ctx.fillStyle = '#b9c6de';
-      wrap(L.hint, 16, H - 120, Math.min(W - 32, 560), 18); ctx.globalAlpha = 1;
+      wrap(L.hint, 16, H - (W < 600 ? 230 : 120), Math.min(W - 32, 560), 18); ctx.globalAlpha = 1;
     }
     // joystick
     if (joy.active) {
@@ -342,6 +393,7 @@
   function frame(now) {
     const dt = Math.min(0.1, (now - prev) / 1000); prev = now; acc += dt;
     readInput();
+    sim.view = H / scale;
     while (acc >= 1 / 60) { S.step(sim, 1 / 60); acc -= 1 / 60; }
     buildButtons();
     if (sim.status === 'won' && !sim.recorded) {
@@ -351,9 +403,10 @@
 
     // camera follows the swarm; the view is centred when the level is smaller than the screen
     const L = sim.level, vw = W / scale, vh = H / scale;
+    if (sim.scroll) { cam.x = L.size.w / 2; cam.y = sim.bottom - vh / 2; }
     const tx = vw >= L.size.w ? L.size.w / 2 : Math.max(vw / 2, Math.min(L.size.w - vw / 2, sim.cx));
     const ty = vh >= L.size.h ? L.size.h / 2 : Math.max(vh / 2, Math.min(L.size.h - vh / 2, sim.cy));
-    cam.x += (tx - cam.x) * Math.min(1, dt * 6); cam.y += (ty - cam.y) * Math.min(1, dt * 6);
+    if (!sim.scroll) { cam.x += (tx - cam.x) * Math.min(1, dt * 6); cam.y += (ty - cam.y) * Math.min(1, dt * 6); }
     shake *= 0.85;
 
     ctx.setTransform(DPR, 0, 0, DPR, 0, 0);

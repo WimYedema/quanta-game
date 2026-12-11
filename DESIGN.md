@@ -112,15 +112,26 @@ Anti-matter was considered and left out for now.
 | Turbine | Spinning vanes that fling circles outward | Condense or match the spin |
 | Bosses | Another entity with its *own* state graph | Drive it through its transitions to an inert or vulnerable state |
 
+## Vertical scroller: urgency as the rulebook
+
+The world scrolls upward (28–34 px/s). The bottom edge sweeps up and removes any particle it touches (loss colour violet, "swept"); the top edge holds you in; the exit is at the top. An idle swarm is swept away in about 12 s. This turns every puzzle into a shmup-style run: you must decide and move at once, and mass you leave behind is gone, so there is no reason to detour for pickups. Grey motes are drawn toward the swarm within 140 px, so collecting is a by-product of flying the line.
+
+**Sieves.** Gates can be real holes: a wall of three thin layers with funnels narrowing upward, whose throat admits only particles up to a radius. *Tiny* holes (r 5) admit Hot circles (diameter 8.5), *medium* holes (r 7.5) admit normal circles, and Dense circles fit neither. The funnel makes the right circles slip in and the rest bounce; wall collisions are resolved in several passes so a circle wedged between two corners cannot squeeze through.
+
+**Bolts and turrets.** Turrets are fixed, charged (q = ±3) and fire polarity bolts at the swarm. A bolt of opposite polarity is absorbed as mass, the same polarity deflects it, and a Neutral swarm takes the hit (a particle loses the bolt's mass). Shots can neutralise a turret, which then falls silent. Turrets and rocks bounce.
+
+**Set trajectories.** Any drifter can carry a `track`: a sine sweep or a looping polyline. The track is a soft spring, so charge forces, wells and your ejected particles push the enemy off it and it drifts back. Players learn the pattern and can then exploit it, for example herding a hunter into a wall or another enemy.
+
 ## Levels in the prototype
 
-1. **Membrane:** a Plus-only door. Teaches state change and what a door is.
-2. **Opposites:** cold level. Minus-only door, then a Plus-only door, and Minus cannot become Plus directly.
-3. **Ionizer:** a field forces you into Plus, the next door refuses Plus, and the one after wants Minus. Step down the graph in the short gap.
-4. **Heavy:** drifters hunt you; the exit only passes heavy particles. Dense also eats them.
-5. **Excitation:** cold level. Ice only melts for Hot. Heat in the furnace, Neutral → Plus → Hot, and reach the ice before Hot decays.
-6. **Chain:** Minus-only, heavy-only, tiny-only doors, so Minus → Dense → Hot, with one furnace on the way.
-7. **Playground:** everything at once, no bot, no clock.
+1. **Ascent:** zigzag rows and a Plus-only membrane. Teaches the scroll, motes and what a door is.
+2. **Sieve:** medium holes, then a furnace and a row of tiny holes (Neutral → Plus → Hot), with two medium holes at the edges as the slow way.
+3. **Ionizer:** a field forces Plus, the next door refuses Plus, then a Minus-only door. Step down the graph in the short gap.
+4. **Crossfire:** turrets of alternating polarity; pick the opposite polarity to eat their bolts. Neutral loses a lot of mass.
+5. **Heavy:** drifters on sweeping tracks; Dense eats them. The exit door passes heavy particles only.
+6. **Excitation:** cold level; ice melts only for Hot. Furnace next to the ice, a second one for the climb.
+7. **Chain:** Minus-only, heavy-only, then a tiny sieve: Minus → Dense → Hot.
+8. **Playground:** free roaming, no scroll; everything at once, including a patrolling drifter and a turret.
 
 ## Progression
 
@@ -128,7 +139,7 @@ Each level introduces one state or interaction, in a safe sandbox, and the graph
 
 ## Open questions
 
-1. **Tempo.** Playtest verdict: more puzzle than frantic, but it needs urgency. Current answer: soft clocks (freezing, hunters, decaying Hot, a level timer with best times). Auto-scroll is not built and may not be needed.
+1. **Tempo.** Playtest verdict: more puzzle than frantic, but it needs urgency. Current answer: auto-scroll (the sweep edge) plus the soft clocks (freezing, hunters, decaying Hot, best times). Open: scroll speed, hole tightness and bolt difficulty need playtesting, and whether Neutral is penalised enough.
 2. **Mobile controls.** Left-half drag joystick, buttons for transitions, tap to eject toward the tap point. Unvalidated on a real phone.
 3. **Legibility.** Players must foresee who absorbs whom. Planned: tint on circles about to be absorbed, a pause-and-inspect mode showing forces.
 4. **Per-circle states** (half the swarm Iron, half Ghost): tempting, but multiplies the rules. Park until the single-state game works.
@@ -137,7 +148,7 @@ Each level introduces one state or interaction, in a safe sandbox, and the graph
 
 ## Prototype scope
 
-Built: swarm, 5 states, charge, mass, heat with comfort bands and freezing levels, merge / bounce / damage rules, ejection with recoil, ice, charged walls, gravity wells, furnaces and cold zones, drifters, rocks, membrane doors, force fields, loss feedback, 7 levels, timer with best times (stored in the browser), on-screen touch controls.
+Built: swarm, 5 states, charge, mass, heat with comfort bands and freezing levels, merge / bounce / damage rules, ejection with recoil, ice, charged walls, gravity wells, furnaces and cold zones, drifters (some on set tracks), rocks, turrets and bolts, sieves with real holes, membrane doors, force fields, loss feedback, vertical auto-scroll, 8 levels, timer with best times (stored in the browser), on-screen touch controls.
 
 Not built: radiation, spin, resonance, splitting control, scrolling, sound, level editor, menus, a preview of what a door wants, fields that forbid a state.
 

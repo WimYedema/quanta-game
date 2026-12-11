@@ -241,77 +241,174 @@ const next = (c) => { c.ph++; c.i = 0; };
 function report(name, r) { return name + ' (t=' + r.sim.t.toFixed(1) + 's, mass ' + r.sim.M.toFixed(1) + ', T=' + r.sim.T.toFixed(0) + ', status ' + r.sim.status + ')'; }
 
 console.log('scripted bots solve the levels');
+// vertical levels: every route is a list of waypoints from the bottom to the top; the bot must outrun the sweep edge
+const TOP = 60;
+function climb(li, script, maxSecs) { return botRun(li, script, maxSecs || 150); }
+const tail = (x) => [[x, TOP]];
 {
-  const r = botRun(0, (s, t, c) => {
-    if (s.cx > 1250 && s.state === 'N') pick(s, 'P');
-    follow(s, c, [[260, 560], [560, 560], [620, 350], [820, 110], [1000, 350], [1220, 600], [1340, 540], [1380, 350], [1540, 350]], 40);
+  const r = climb(0, (s, t, c) => {
+    if (s.cy < 1250 && s.state === 'N') pick(s, 'P');
+    follow(s, c, [[150, 2000], [150, 1880], [490, 1760], [490, 1600], [150, 1450], [150, 1300], [320, 1120], [320, 1000], [490, 800], [490, 640], [320, 400]].concat(tail(320)), 40);
   });
-  ok(r.sim.status === 'won', 'level 1: ' + report('Plus membrane', r));
+  ok(r.sim.status === 'won', 'level 1: ' + report('Ascent: zigzag and the Plus membrane', r));
 }
 {
-  const r = botRun(1, (s, t, c) => {
-    if (s.cx < 400 && s.state === 'N') pick(s, 'M');
-    if (s.cx > 640) { if (s.state === 'M') pick(s, 'N'); else if (s.state === 'N') pick(s, 'P'); }
-    follow(s, c, [[400, 350], [700, 350], [1000, 350], [1300, 350], [1610, 350]], 45);
+  const r = climb(1, (s, t, c) => {
+    const inFurnace = s.zones.some((z) => z.kind === 'hot' && s.cx > z.x && s.cx < z.x + z.w && s.cy > z.y && s.cy < z.y + z.h);
+    if (c.ph === 0) { if (follow(s, c, [[320, 2450], [320, 2200], [320, 1900], [320, 1700]], 40)) next(c); }
+    else if (c.ph === 1) {
+      steer(s, 320, 1700, 40);
+      if (s.T >= 44 && s.state === 'N') pick(s, 'P');
+      if (s.T >= 44 && s.state === 'P') pick(s, 'H');
+      if (s.state === 'H' && s.T >= 52) next(c);
+    } else follow(s, c, [[320, 1450], [320, 1300]].concat(tail(320)), 40);
   });
-  ok(r.sim.status === 'won', 'level 2: ' + report('Minus, Neutral, Plus', r));
+  ok(r.sim.status === 'won', 'level 2: ' + report('Sieve: medium holes, furnace, tiny holes', r));
 }
 {
-  const r = botRun(2, (s, t, c) => {
-    if (c.ph === 0) { if (follow(s, c, [[400, 350], [820, 350]], 40)) next(c); }
-    else if (c.ph === 1) { if (s.state === 'P') pick(s, 'N'); if (follow(s, c, [[1100, 350]], 40)) next(c); }
-    else { if (s.state === 'N') pick(s, 'M'); follow(s, c, [[1450, 350], [1610, 350]], 45); }
+  const r = climb(2, (s, t, c) => {
+    if (c.ph === 0) { if (follow(s, c, [[320, 2100], [320, 1900]], 40)) next(c); }
+    else if (c.ph === 1) { if (s.cy < 1830 && s.state === 'P') pick(s, 'N'); if (follow(s, c, [[320, 1700], [320, 1560]], 40)) next(c); }
+    else { if (s.state === 'N') pick(s, 'M'); follow(s, c, [[320, 1300], [320, 1100], [320, 900]].concat(tail(320)), 45); }
   });
-  ok(r.sim.status === 'won', 'level 3: ' + report('forced Plus, step down, then Minus', r));
+  ok(r.sim.status === 'won', 'level 3: ' + report('Ionizer: forced Plus, step down, then Minus', r));
+}
+// Crossfire: pick the polarity opposite to the nearest turret ahead (or stay Neutral for the control run)
+function crossfireBot(neutral) {
+  return (s, t, c) => {
+    if (!neutral) {
+      const ahead = s.objs.filter((o) => o.kind === 'turret' && o.y < s.cy + 60).sort((a, b) => b.y - a.y)[0];
+      const want = ahead ? (ahead.q < 0 ? 'P' : 'M') : 'N';
+      if (want !== s.state) { if (s.state !== 'N') pick(s, 'N'); else pick(s, want); }
+    }
+    follow(s, c, [[320, 2400], [320, 2000], [320, 1500], [320, 1000], [320, 500]].concat(tail(320)), 50);
+  };
 }
 {
-  const r = botRun(3, (s, t, c) => {
+  const r = climb(3, crossfireBot(false));
+  const n = climb(3, crossfireBot(true));
+  ok(r.sim.status === 'won', 'level 4: ' + report('Crossfire: opposite polarity absorbs the bolts', r));
+  ok(n.sim.status !== 'won' || n.sim.M < r.sim.M - 3, 'level 4: a Neutral swarm suffers far more (' + n.sim.M.toFixed(1) + ' vs ' + r.sim.M.toFixed(1) + ', ' + n.sim.status + ')');
+}
+{
+  const r = climb(4, (s, t, c) => {
     if (s.state === 'N') pick(s, 'D');
-    follow(s, c, [[400, 460], [650, 440], [900, 400], [1150, 400], [1340, 400], [1430, 400]], 50);
+    follow(s, c, [[320, 2400], [320, 1900], [320, 1400], [320, 1000], [320, 800]].concat(tail(320)), 50);
   });
-  ok(r.sim.status === 'won', 'level 4: ' + report('Dense eats drifters and passes the heavy door', r));
+  ok(r.sim.status === 'won', 'level 5: ' + report('Heavy: Dense eats drifters and passes the heavy door', r));
 }
 {
-  const r = botRun(4, (s, t, c) => {
-    const ice = s.walls.some((w) => w.kind === 'ice');
-    if (c.ph === 0) {
-      if (follow(s, c, [[300, 350], [650, 350]], 40)) steer(s, 650, 350, 60);   // wait in the furnace
-      if (s.cx > 480 && s.state === 'N') pick(s, 'P');
-      if (s.state === 'H' && s.T >= 58) next(c);
-    } else if (c.ph === 1) { follow(s, c, [[900, 350], [1085, 350]], 20); if (!ice) next(c); }
-    else follow(s, c, [[1300, 350], [1570, 350]], 40);
+  const r = climb(5, (s, t, c) => {
+    if (c.ph === 0) { if (follow(s, c, [[320, 2200], [320, 1950], [320, 1650]], 40)) next(c); }
+    else if (c.ph === 1) {
+      steer(s, 320, 1650, 40);
+      if (s.T >= 44 && s.state === 'N') pick(s, 'P');
+      if (s.T >= 44 && s.state === 'P') pick(s, 'H');
+      if (s.state === 'H' && s.T >= 56) next(c);
+    } else follow(s, c, [[320, 1550], [320, 1300]].concat(tail(320)), 40);
   });
-  ok(r.sim.status === 'won', 'level 5: ' + report('furnace, Hot, melt the ice', r));
+  ok(r.sim.status === 'won', 'level 6: ' + report('Excitation: furnace, Hot, melt the ice', r));
 }
 {
-  const r = botRun(5, (s, t, c) => {
-    if (c.ph === 0) { if (s.state === 'N') pick(s, 'M'); if (follow(s, c, [[400, 350], [700, 350]], 40)) next(c); }
-    else if (c.ph === 1) { if (s.state === 'M') pick(s, 'D'); if (follow(s, c, [[900, 350], [1000, 350], [1180, 350], [1250, 160]], 40)) next(c); }
-    else if (c.ph === 2) { steer(s, 1250, 160, 60); if (s.T >= 44 && s.state === 'D') pick(s, 'H'); if (s.state === 'H' && s.T >= 52) next(c); }
-    else follow(s, c, [[1560, 350], [1700, 350], [2010, 350]], 45);
+  const r = climb(6, (s, t, c) => {
+    if (c.ph === 0) { if (s.state === 'N') pick(s, 'M'); if (follow(s, c, [[320, 3150], [320, 2850], [320, 2700]], 40)) next(c); }
+    else if (c.ph === 1) { if (s.state === 'M') pick(s, 'D'); if (follow(s, c, [[320, 2350], [320, 2100], [320, 1700]], 40)) next(c); }
+    else if (c.ph === 2) { steer(s, 320, 1700, 40); if (s.T >= 44 && s.state === 'D') pick(s, 'H'); if (s.state === 'H' && s.T >= 54) next(c); }
+    else follow(s, c, [[320, 1450], [320, 1300]].concat(tail(320)), 40);
   });
-  ok(r.sim.status === 'won', 'level 6: ' + report('Minus, Dense, Hot chain', r));
+  ok(r.sim.status === 'won', 'level 7: ' + report('Chain: Minus, Dense, Hot', r));
 }
 
 console.log('transitions are required, and the clock is real');
 {
-  const routes = [
-    [[260, 560], [560, 560], [620, 350], [820, 110], [1000, 350], [1220, 600], [1340, 540], [1380, 350], [1540, 350]],
-    [[400, 350], [700, 350], [1000, 350], [1300, 350], [1610, 350]],
-    [[400, 350], [820, 350], [1100, 350], [1450, 350], [1610, 350]],
-    [[400, 460], [650, 440], [900, 400], [1150, 400], [1340, 400], [1430, 400]],
-    [[300, 350], [650, 350], [900, 350], [1085, 350], [1300, 350], [1570, 350]],
-    [[400, 350], [780, 350], [1000, 350], [1250, 160], [1535, 565], [1700, 350], [2010, 350]],
-  ];
-  routes.forEach((route, li) => {
-    const r = botRun(li, (s, t, c) => { follow(s, c, route, 40); }, 90);
-    ok(r.sim.status !== 'won', 'level ' + (li + 1) + ' cannot be passed without changing state (status ' + r.sim.status + ', reached waypoint ' + r.ctx.i + '/' + route.length + ')');
+  const routes = {
+    0: [[150, 2000], [150, 1880], [490, 1760], [490, 1600], [150, 1450], [150, 1300], [320, 1120], [320, 1000], [490, 800], [490, 640], [320, 400], [320, TOP]],
+    2: [[320, 2100], [320, 1900], [320, 1700], [320, 1560], [320, 1300], [320, TOP]],
+    4: [[320, 2400], [320, 1900], [320, 1400], [320, 1000], [320, 800], [320, TOP]],
+    5: [[320, 2200], [320, 1950], [320, 1650], [320, 1550], [320, 1300], [320, TOP]],
+    6: [[320, 3150], [320, 2850], [320, 2700], [320, 2350], [320, 2100], [320, 1700], [320, 1450], [320, 1300], [320, TOP]],
+  };
+  for (const li of Object.keys(routes).map(Number)) {
+    const r = climb(li, (s, t, c) => { follow(s, c, routes[li], 40); }, 120);
+    ok(r.sim.status !== 'won', 'level ' + (li + 1) + ' cannot be passed without changing state (status ' + r.sim.status + ', reached waypoint ' + r.ctx.i + '/' + routes[li].length + ')');
     if (li === 0) ok(r.sim.toasts.some((t) => /Only Plus particles pass/.test(t.text)), 'and the door tells you what it wants');
-  });
-  for (const li of [1, 4, 5]) {
-    const r = botRun(li, () => {}, 300);
-    ok(r.sim.status === 'dead' && r.sim.t > 40, 'level ' + (li + 1) + ': an idle swarm freezes to death, but not instantly (' + r.sim.t.toFixed(0) + ' s)');
   }
+  // the clock is real: idle swarms are swept off the bottom after about 12 s (330 px head start at 28-34 px/s)
+  for (let li = 0; li < 7; li++) {
+    const r = botRun(li, () => {}, 300);
+    ok(r.sim.status === 'dead' && r.sim.t > 6 && r.sim.t < 30, 'level ' + (li + 1) + ': an idle swarm is swept away, but not instantly (' + r.sim.t.toFixed(0) + ' s)');
+  }
+}
+
+console.log('scrolling, bolts, turrets, motes and sieves');
+{
+  const scrollLvl = (extra) => Object.assign(blank({ scroll: 40, size: { w: 640, h: 2000 }, start: { x: 320, y: 1650, mass: 20 } }), extra);
+  let sim = S.createSim(scrollLvl(), 51);
+  run(sim, 5);
+  ok(near(sim.bottom, 2000 - 200, 1) || sim.bottom < 1810, 'the bottom edge rises with time (bottom ' + sim.bottom.toFixed(0) + ')');
+  run(sim, 30);
+  ok(sim.status === 'dead' && sim.fx.concat(sim.toasts).length >= 0, 'an idle swarm is swept off and the run ends (t=' + sim.t.toFixed(1) + ')');
+  ok(sim.lostBy && sim.lostBy.swept > 10 || sim.lost > 10, 'swept mass is counted as lost');
+  sim = S.createSim(scrollLvl(), 52);
+  run(sim, 4, (s) => { s.input.y = -1; });
+  ok(sim.parts.every((p) => p.y - rad(p.m) >= sim.bottom - sim.view - 1), 'the top edge holds particles in');
+  function rad(m) { return S.rad(m); }
+}
+{
+  // bolts: opposite polarity is absorbed as mass, the same polarity hits and costs mass
+  function volley(swarmState, boltQ) {
+    const sim = S.createSim(blank({ start: { x: 1000, y: 1000, mass: 12 } }), 53);
+    if (swarmState !== 'N') S.applyState(sim, swarmState);
+    const m0 = sim.M;
+    for (let i = 0; i < 6; i++) S.addObj(sim, { kind: 'bolt', x: 1000 + (i - 2.5) * 6, y: 900 - i * 18, vx: 0, vy: 200, q: boltQ, m: 0.5, owner: 'enemy' });
+    run(sim, 2);
+    return sim.M - m0;
+  }
+  ok(volley('P', -1) > 1, 'a Plus swarm absorbs Minus bolts as mass (+' + volley('P', -1).toFixed(1) + ')');
+  ok(volley('M', 1) > 1, 'a Minus swarm absorbs Plus bolts as mass (+' + volley('M', 1).toFixed(1) + ')');
+  ok(volley('N', 1) < -0.5, 'a Neutral swarm is hit (' + volley('N', 1).toFixed(1) + ')');
+  ok(volley('P', 1) > -0.6 && volley('P', 1) < 0.5, 'a Plus swarm deflects Plus bolts (' + volley('P', 1).toFixed(1) + ')');
+}
+{
+  // a turret fires at you, and goes dormant once its charge is neutralised
+  const sim = S.createSim(blank({ start: { x: 1000, y: 1200, mass: 16 } }), 54);
+  const t = S.addObj(sim, { kind: 'turret', x: 1000, y: 900, q: 3 });
+  let bolts = 0; run(sim, 3, (s) => { bolts = Math.max(bolts, s.objs.filter((o) => o.kind === 'bolt').length); });
+  ok(bolts > 0, 'a turret fires bolts at the swarm (' + bolts + ' in flight)');
+  const sim2 = S.createSim(blank({ start: { x: 1000, y: 1200, mass: 16 } }), 55);
+  const t2 = S.addObj(sim2, { kind: 'turret', x: 1000, y: 900, q: 0.2 });
+  let b2 = 0; run(sim2, 3, (s) => { b2 = Math.max(b2, s.objs.filter((o) => o.kind === 'bolt').length); });
+  ok(b2 === 0, 'a neutralised turret stays quiet');
+}
+{
+  // motes drift toward you; tracked drifters follow their path but can be pushed off it
+  const sim = S.createSim(blank({ start: { x: 1000, y: 1000, mass: 12 } }), 56);
+  const m = S.addObj(sim, { kind: 'mote', x: 1100, y: 1000 });
+  const d0 = Math.hypot(m.x - sim.cx, m.y - sim.cy); run(sim, 1);
+  ok(!sim.objs.includes(m) || Math.hypot(m.x - sim.cx, m.y - sim.cy) < d0 - 20 || sim.M > 12.5, 'motes are drawn to the swarm');
+  const sim2 = S.createSim(blank({ start: { x: 300, y: 300, mass: 12 } }), 57);
+  const dr = S.addObj(sim2, { kind: 'drifter', x: 1000, y: 1000, q: 3, m: 3, track: { kind: 'sine', amp: 100, period: 4, vy: 0 } });
+  let minX = 1e9, maxX = -1e9; run(sim2, 8, () => { minX = Math.min(minX, dr.x); maxX = Math.max(maxX, dr.x); });
+  ok(maxX - minX > 150, 'a tracked drifter follows its sweep (' + (maxX - minX).toFixed(0) + ' px wide)');
+  dr.x += 120; run(sim2, 0.1); const off = Math.abs(dr.x - 1000);
+  run(sim2, 6);
+  ok(Math.abs(dr.x - 1000) <= 105, 'and returns to its path after being pushed (' + off.toFixed(0) + ' off, now ' + Math.abs(dr.x - 1000).toFixed(0) + ')');
+}
+{
+  // sieves: only the right circles fit the holes (sieve geometry mirrors levels.js)
+  function through(li, state, T, secs) {
+    const lv = levels[li];
+    const holes = li === 1 ? lv.walls : lv.walls;
+    const sim = S.createSim(Object.assign({}, lv, { scroll: 0, start: { x: 320, y: 1620, mass: 22 } }), 60);
+    if (state !== 'N') S.applyState(sim, state);
+    const ys = lv.walls.filter((w) => w.filter && w.filter.kind === 'fits').map((w) => w.y);
+    const y0 = li === 1 ? 1500 : 1500;
+    run(sim, secs, (s) => { if (T) s.T = T; s.input.x = (320 - s.cx) * 0.01; s.input.y = -1; });
+    return { n: sim.parts.length, pass: sim.parts.filter((p) => p.y < y0 - 5).length };
+  }
+  const hot = through(1, 'H', 60, 10), neu = through(1, 'N', 0, 10);
+  ok(hot.pass >= hot.n * 0.5, 'Hot circles pass the tiny holes (' + hot.pass + '/' + hot.n + ')');
+  ok(neu.pass === 0, 'Neutral circles do not fit the tiny holes (' + neu.pass + '/' + neu.n + ')');
 }
 
 console.log(failed ? '\n' + failed + ' test(s) FAILED' : '\nall tests passed');

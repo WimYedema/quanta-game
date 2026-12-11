@@ -1,13 +1,22 @@
 /* Quanta — level data. States unlock progressively; the state graph itself never changes.
  *
- * Membranes (wall kind 'membrane', with a filter) are doors that react to the particles themselves:
- * each particle either passes or bounces. filter.kind: plus | minus | charged | heavy | tiny,
- * filter.mode: 'pass' (default: only matching particles pass) or 'block' (matching particles cannot enter).
+ * Most levels scroll upward (level.scroll px/s): the player starts near the bottom, anything that falls off the
+ * bottom edge is lost, the top edge holds you in, and the goal is at the top (y = 0).
+ * Levels without `scroll` are free-roaming (the camera follows the swarm).
+ *
+ * Membranes (wall kind 'membrane', with a filter) react to the particles themselves: each particle passes or
+ * bounces. filter.kind: plus | minus | charged | heavy | tiny | fits (radius), filter.mode: 'pass' or 'block'.
+ * Sieves are walls with funnelled holes whose throat only admits particles up to a given radius:
+ * tiny holes (r 5) admit Hot's tiny circles, medium holes (r 7.5) admit normal circles, Dense fits neither.
  * Force zones (zone kind 'force', to: state) put the swarm in a state while it stands in them.
  * Freezing levels (freezeMin) drain heat: below the minimum the swarm slowly loses mass.
+ * Enemies: turrets (fixed, fire polarity bolts), drifters (heavy, charged, may carry a `track`, a path they
+ * follow like a soft spring: forces can push them off it and they drift back).
  */
 (function (root) {
   'use strict';
+
+  const W = 640;                       // width of every scrolling level
 
   function box(w, h) {
     return [
@@ -15,108 +24,130 @@
       { x: -40, y: 0, w: 40, h: h }, { x: w, y: 0, w: 40, h: h },
     ];
   }
-  // a vertical wall with a doorway whose gap is a membrane
-  function gate(x, h, gapTop, gapBottom, filter) {
-    return [
-      { x: x - 20, y: 0, w: 40, h: gapTop },
-      { x: x - 20, y: gapBottom, w: 40, h: h - gapBottom },
-      { x: x - 20, y: gapTop, w: 40, h: gapBottom - gapTop, kind: 'membrane', filter },
-    ];
+  // a horizontal wall across the whole width with gaps; a gap may carry a membrane filter
+  function row(y, gaps, opts) {
+    const h = (opts && opts.h) || 30, kind = opts && opts.kind, out = [];
+    let x = 0;
+    for (const g of gaps) {
+      if (g.x0 > x) out.push({ x, y, w: g.x0 - x, h, kind });
+      if (g.filter) out.push({ x: g.x0, y, w: g.x1 - g.x0, h, kind: 'membrane', filter: g.filter });
+      x = g.x1;
+    }
+    if (x < W) out.push({ x, y, w: W - x, h, kind });
+    return out;
   }
+  const iceRow = (y, cap) => [{ x: 0, y, w: W, h: 30, kind: 'ice', cap }];
+  // a sieve: three thin layers with funnels narrowing upward; the throat admits particles up to radius r
+  function sieve(y, holes) {
+    holes = holes.slice().sort((a, b) => a.x - b.x);
+    const gw = (h) => 2 * h.r + 0.5, out = [];
+    for (const [a, b, ex] of [[0, 10, 0], [10, 20, 4], [20, 30, 10]]) {
+      out.push(...row(y + a, holes.map((h) => ({ x0: h.x - (gw(h) + ex) / 2, x1: h.x + (gw(h) + ex) / 2 })), { h: b - a }));
+    }
+    for (const h of holes) out.push({ x: h.x - gw(h) / 2, y, w: gw(h), h: 10, kind: 'membrane', hidden: true, filter: { kind: 'fits', value: h.r } });
+    return out;
+  }
+  const tiny = (xs) => xs.map((x) => ({ x, r: 5 }));
+  const medium = (xs) => xs.map((x) => ({ x, r: 7.5 }));
   const motes = (pts) => pts.map(([x, y]) => ({ kind: 'mote', x, y }));
+  const turret = (x, y, q, extra) => Object.assign({ kind: 'turret', x, y, q }, extra || {});
+  const goalTop = { kind: 'goal', x: 0, y: 0, w: W, h: 120 };
 
   const levels = [
     {
-      name: '1 · Membrane',
-      hint: 'Move: arrows / WASD. The shimmering door at the end only lets Plus particles through. Press 1 to become Plus (the graph in the corner shows where you can go). Scraping walls makes heat.',
-      states: ['N', 'P'],
-      size: { w: 1600, h: 700 },
-      start: { x: 130, y: 350, mass: 20 },
-      walls: box(1600, 700).concat([
-        { x: 400, y: 0, w: 40, h: 480 }, { x: 800, y: 220, w: 40, h: 480 }, { x: 1200, y: 0, w: 40, h: 480 },
-      ], gate(1440, 700, 300, 400, { kind: 'plus' })),
-      zones: [{ kind: 'goal', x: 1490, y: 250, w: 100, h: 200 }],
-      objs: motes([[300, 540], [420, 600], [620, 300], [820, 110], [1000, 330], [1220, 600], [1330, 330]]),
+      name: '1 · Ascent',
+      hint: 'The world scrolls: the bottom edge sweeps up and takes anything it touches. Move with arrows / WASD. Grey motes are drawn to you. The shimmering door only lets Plus particles through: press 1.',
+      states: ['N', 'P'], scroll: 28,
+      size: { w: W, h: 2400 },
+      start: { x: 320, y: 2070, mass: 20 },
+      walls: box(W, 2400).concat(
+        row(1950, [{ x0: 40, x1: 260 }]), row(1650, [{ x0: 380, x1: 600 }]), row(1350, [{ x0: 40, x1: 260 }]),
+        row(1050, [{ x0: 200, x1: 440, filter: { kind: 'plus' } }]), row(700, [{ x0: 380, x1: 600 }])),
+      zones: [goalTop],
+      objs: motes([[150, 2010], [470, 1710], [150, 1410], [320, 1150], [490, 760], [320, 400], [320, 250], [120, 1800], [500, 1500]]),
     },
     {
-      name: '2 · Opposites',
-      hint: 'It is cold: keep your heat above the blue line on the gauge or you lose mass. Scrape walls, or use the furnace. First door: Minus only. Second door: Plus only, and Minus cannot become Plus directly.',
-      states: ['N', 'P', 'M'],
-      size: { w: 1700, h: 700 },
-      start: { x: 200, y: 450, mass: 20 },
-      startT: 45, leakScale: 0.6, freezeMin: 15,
-      walls: box(1700, 700).concat(gate(520, 700, 290, 410, { kind: 'minus' }), gate(1100, 700, 290, 410, { kind: 'plus' })),
-      zones: [
-        { kind: 'hot', x: 700, y: 60, w: 260, h: 200, temp: 70 },
-        { kind: 'goal', x: 1560, y: 250, w: 100, h: 200 },
-      ],
-      objs: motes([[300, 600], [420, 300], [700, 350], [1000, 150], [1000, 600], [1300, 350]]),
+      name: '2 · Sieve',
+      hint: 'Real holes. Normal circles fit the medium holes, Hot circles are tiny and fit everywhere, Dense fits nowhere. Warm up in the furnace and excite to Hot (Neutral → Plus → Hot) to use the many tiny holes, or squeeze through the two medium ones. Hot does not last.',
+      states: ['N', 'P', 'M', 'D', 'H'], scroll: 30,
+      size: { w: W, h: 3000 },
+      start: { x: 320, y: 2670, mass: 22 },
+      walls: box(W, 3000).concat(
+        sieve(2300, medium([80, 200, 320, 440, 560])),
+        sieve(1500, tiny([140, 200, 260, 320, 380, 440, 500]).concat(medium([40, 600])))),
+      zones: [{ kind: 'hot', x: 140, y: 1540, w: 360, h: 200, temp: 75 }, goalTop],
+      objs: motes([[320, 2500], [150, 2400], [490, 2400], [320, 2150], [250, 1950], [400, 1950], [320, 1700], [320, 1300], [320, 1000]]),
     },
     {
       name: '3 · Ionizer',
-      hint: 'The field in the first corridor forces you into Plus, and the first door refuses Plus. You have a moment after leaving the field: step down the graph. The second door wants Minus.',
-      states: ['N', 'P', 'M'],
-      size: { w: 1700, h: 700 },
-      start: { x: 120, y: 350, mass: 20 },
-      walls: box(1700, 700).concat(gate(900, 700, 280, 420, { kind: 'plus', mode: 'block' }), gate(1300, 700, 280, 420, { kind: 'minus' })),
-      zones: [
-        { kind: 'force', to: 'P', x: 250, y: 0, w: 500, h: 700, msg: 'The field ionizes you into Plus' },
-        { kind: 'goal', x: 1560, y: 250, w: 100, h: 200 },
-      ],
-      objs: motes([[450, 150], [450, 550], [1100, 200], [1100, 500], [1450, 350]]),
+      hint: 'The field forces you into Plus, and the first door refuses Plus. You have a moment after leaving the field: step down the graph. The second door wants Minus.',
+      states: ['N', 'P', 'M'], scroll: 30,
+      size: { w: W, h: 2600 },
+      start: { x: 320, y: 2330, mass: 20 },
+      walls: box(W, 2600).concat(
+        row(1650, [{ x0: 160, x1: 480, filter: { kind: 'plus', mode: 'block' } }]),
+        row(1150, [{ x0: 160, x1: 480, filter: { kind: 'minus' } }])),
+      zones: [{ kind: 'force', to: 'P', x: 0, y: 1850, w: W, h: 400, msg: 'The field ionizes you into Plus' }, goalTop],
+      objs: motes([[320, 2200], [200, 2050], [440, 2050], [320, 1500], [320, 1300], [320, 900], [320, 500]]),
     },
     {
-      name: '4 · Heavy',
-      hint: 'Charged drifters hunt you and swallow anything lighter. The exit only lets heavy particles through. Dense is heavier than a drifter, so it can eat them too.',
-      states: ['N', 'P', 'M', 'D'],
-      size: { w: 1500, h: 800 },
-      start: { x: 120, y: 420, mass: 18 },
-      walls: box(1500, 800).concat([
-        { x: 480, y: 280, w: 50, h: 120 }, { x: 780, y: 480, w: 50, h: 140 },
-      ], gate(1260, 800, 300, 500, { kind: 'heavy', value: 2.5 })),
-      zones: [{ kind: 'goal', x: 1380, y: 300, w: 100, h: 200 }],
+      name: '4 · Crossfire',
+      hint: 'Turrets fire charged bolts. Opposite charge absorbs them as mass; the same charge deflects them; Neutral takes the hit. Red turrets are Plus, blue turrets are Minus: pick the opposite.',
+      states: ['N', 'P', 'M'], scroll: 32,
+      size: { w: W, h: 3000 },
+      start: { x: 320, y: 2670, mass: 20 },
+      walls: box(W, 3000),
+      zones: [goalTop],
       objs: [
-        { kind: 'drifter', x: 900, y: 300, q: 3, m: 3, seek: 60 },
-        { kind: 'drifter', x: 760, y: 680, q: -3, m: 3, seek: 60 },
-      ].concat(motes([[300, 200], [300, 640], [640, 420], [1000, 560], [1100, 200], [1100, 650]])),
+        turret(28, 2250, -3), turret(612, 2000, -3),
+        turret(28, 1450, 3), turret(612, 1200, 3), turret(612, 1650, 3),
+        turret(28, 700, 3), turret(612, 450, -3),
+      ].concat(motes([[320, 2550], [320, 2350], [320, 2100], [320, 1800], [320, 1500], [320, 1000], [320, 800], [320, 500]])),
     },
     {
-      name: '5 · Excitation',
-      hint: 'Cold again, and ice blocks the way: only Hot particles melt it. Warm up in the furnace, then Neutral → Plus → Hot. Hot decays quickly, so be close to the ice before it does.',
-      states: ['N', 'P', 'M', 'D', 'H'],
-      size: { w: 1700, h: 700 },
-      start: { x: 130, y: 350, mass: 20 },
+      name: '5 · Heavy',
+      hint: 'Charged drifters sweep down the screen. They swallow anything lighter, but Dense is heavier than they are: slow down and it eats them instead. The exit only passes heavy particles.',
+      states: ['N', 'P', 'M', 'D'], scroll: 30,
+      size: { w: W, h: 3000 },
+      start: { x: 320, y: 2670, mass: 18 },
+      walls: box(W, 3000).concat(row(700, [{ x0: 160, x1: 480, filter: { kind: 'heavy', value: 2.5 } }])),
+      zones: [goalTop],
+      objs: [
+        { kind: 'drifter', x: 160, y: 1900, q: 3, m: 3, track: { kind: 'sine', amp: 110, period: 6, vy: 40, phase: 0 } },
+        { kind: 'drifter', x: 320, y: 1800, q: -3, m: 3, track: { kind: 'sine', amp: 110, period: 6, vy: 40, phase: 2 } },
+        { kind: 'drifter', x: 480, y: 1700, q: 3, m: 3, track: { kind: 'sine', amp: 110, period: 6, vy: 40, phase: 4 } },
+        { kind: 'drifter', x: 240, y: 1200, q: -3, m: 3, track: { kind: 'sine', amp: 150, period: 5, vy: 35, phase: 1 } },
+        { kind: 'drifter', x: 400, y: 1100, q: 3, m: 3, track: { kind: 'sine', amp: 150, period: 5, vy: 35, phase: 3 } },
+      ].concat(motes([[320, 2450], [200, 2300], [440, 2300], [320, 2000], [320, 1500], [320, 1000]])),
+    },
+    {
+      name: '6 · Excitation',
+      hint: 'Cold, and ice blocks the way: only Hot particles melt it. Warm up in the furnace, then Neutral → Plus → Hot. Hot decays quickly, so be close to the ice before it does.',
+      states: ['N', 'P', 'M', 'D', 'H'], scroll: 26,
+      size: { w: W, h: 2600 },
+      start: { x: 320, y: 2330, mass: 20 },
       startT: 45, leakScale: 0.6, freezeMin: 15,
-      walls: box(1700, 700).concat([
-        { x: 1100, y: 0, w: 40, h: 700, kind: 'ice', cap: 30 },
-        { x: 380, y: 0, w: 40, h: 250 }, { x: 380, y: 450, w: 40, h: 250 },
-      ]),
-      zones: [
-        { kind: 'hot', x: 520, y: 180, w: 280, h: 340, temp: 75 },
-        { kind: 'goal', x: 1520, y: 250, w: 100, h: 200 },
-      ],
-      objs: motes([[250, 150], [250, 550], [650, 120], [650, 580], [950, 350], [1300, 200], [1300, 500]]),
+      walls: box(W, 2600).concat(iceRow(1450, 30)),
+      zones: [{ kind: 'hot', x: 100, y: 1500, w: 440, h: 200, temp: 75 }, { kind: 'hot', x: 100, y: 700, w: 440, h: 200, temp: 75 }, goalTop],
+      objs: motes([[320, 2200], [180, 2000], [460, 2000], [320, 1700], [320, 1250], [320, 900], [320, 500]]),
     },
     {
-      name: '6 · Chain',
-      hint: 'Three doors: Minus only, then heavy only, then tiny only. Follow the graph: Minus → Dense → Hot. The furnace is your only way to get hot enough, and Hot does not last.',
-      states: ['N', 'P', 'M', 'D', 'H'],
-      size: { w: 2100, h: 700 },
-      start: { x: 120, y: 450, mass: 22 },
+      name: '7 · Chain',
+      hint: 'Three gates: Minus only, then heavy only, then a sieve of tiny holes. Follow the graph: Minus → Dense → Hot. The furnace is your only way to get hot enough, and Hot does not last.',
+      states: ['N', 'P', 'M', 'D', 'H'], scroll: 30,
+      size: { w: W, h: 3600 },
+      start: { x: 320, y: 3270, mass: 22 },
       startT: 45, leakScale: 0.6, freezeMin: 15,
-      walls: box(2100, 700).concat(
-        gate(560, 700, 280, 420, { kind: 'minus' }),
-        gate(1100, 700, 280, 420, { kind: 'heavy', value: 1.8 }),
-        gate(1640, 700, 280, 420, { kind: 'tiny' })),
-      zones: [
-        { kind: 'hot', x: 1130, y: 60, w: 240, h: 200, temp: 75 },
-        { kind: 'goal', x: 1960, y: 250, w: 100, h: 200 },
-      ],
-      objs: motes([[300, 600], [420, 300], [800, 200], [950, 600], [1300, 450], [1800, 200], [1800, 550]]),
+      walls: box(W, 3600).concat(
+        row(2950, [{ x0: 160, x1: 480, filter: { kind: 'minus' } }]),
+        row(2450, [{ x0: 160, x1: 480, filter: { kind: 'heavy', value: 1.8 } }]),
+        sieve(1500, tiny([140, 200, 260, 320, 380, 440, 500]))),
+      zones: [{ kind: 'hot', x: 100, y: 1540, w: 440, h: 200, temp: 75 }, { kind: 'hot', x: 100, y: 700, w: 440, h: 200, temp: 75 }, goalTop],
+      objs: motes([[320, 3100], [320, 2800], [200, 2650], [440, 2650], [320, 2300], [320, 1750], [320, 1200], [320, 800]]),
     },
     {
-      name: '7 · Playground',
-      hint: 'Everything at once: wells, charged walls, drifters, rocks, ice, furnaces, fields and membranes. Eject a particle with Space or click. Try feeding a drifter until it goes neutral.',
+      name: '8 · Playground',
+      hint: 'Free roaming, no scrolling: wells, charged walls, drifters, rocks, ice, furnaces, fields and membranes. Eject a particle with Space or click. Try feeding a drifter until it goes neutral.',
       states: ['N', 'P', 'M', 'D', 'H'],
       size: { w: 2400, h: 1400 },
       start: { x: 200, y: 700, mass: 26 },
@@ -125,7 +156,9 @@
         { x: 900, y: 300, w: 40, h: 800, q: 6 },
         { x: 1300, y: 0, w: 40, h: 700, kind: 'ice', cap: 40 }, { x: 1300, y: 900, w: 40, h: 500 },
         { x: 1700, y: 400, w: 300, h: 40, q: -6 }, { x: 1700, y: 960, w: 300, h: 40, q: 6 },
-      ], gate(2150, 1400, 560, 840, { kind: 'plus', mode: 'block' })),
+        { x: 2130, y: 0, w: 40, h: 560 }, { x: 2130, y: 840, w: 40, h: 560 },
+        { x: 2130, y: 560, w: 40, h: 280, kind: 'membrane', filter: { kind: 'plus', mode: 'block' } },
+      ]),
       wells: [{ x: 1550, y: 700, gm: 2.2e6 }],
       zones: [
         { kind: 'hot', x: 560, y: 120, w: 300, h: 260, temp: 80 },
@@ -135,8 +168,9 @@
       ],
       objs: [
         { kind: 'drifter', x: 1100, y: 500, q: 3, m: 3 }, { kind: 'drifter', x: 1100, y: 900, q: -3, m: 3 },
-        { kind: 'drifter', x: 1950, y: 300, q: 4, m: 4 },
+        { kind: 'drifter', x: 1950, y: 300, q: 4, m: 4, track: { kind: 'path', pts: [[0, 300], [0, 0]], speed: 90, loop: true } },
         { kind: 'rock', x: 760, y: 700, r: 40, m: 20, q: -6 },
+        turret(1760, 200, 3, { rate: 2.2 }),
       ].concat(motes([[300, 400], [300, 1000], [700, 250], [700, 1150], [1200, 700], [1500, 300], [1500, 1100], [1850, 250], [1850, 1150], [2100, 700]])),
     },
   ];
