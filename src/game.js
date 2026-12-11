@@ -255,11 +255,11 @@
     ctx.save(); ctx.globalCompositeOperation = 'lighter';
     for (const p of sim.parts) {
       const r = S.rad(p.m), jx = (Math.random() - 0.5) * jit, jy = (Math.random() - 0.5) * jit;
-      ctx.globalAlpha = 0.16 + 0.14 * heat; ctx.fillStyle = col; ctx.beginPath(); ctx.arc(p.x + jx, p.y + jy, r * 2.3, 0, 6.2832); ctx.fill();
+      ctx.globalAlpha = 0.16 + 0.14 * heat; ctx.fillStyle = p.oc || col; ctx.beginPath(); ctx.arc(p.x + jx, p.y + jy, r * 2.3, 0, 6.2832); ctx.fill();
     }
     ctx.restore();
-    ctx.fillStyle = col;
     for (const p of sim.parts) {
+      ctx.fillStyle = p.oc || col;
       const r = S.rad(p.m); ctx.beginPath(); ctx.arc(p.x + (Math.random() - 0.5) * jit, p.y + (Math.random() - 0.5) * jit, r, 0, 6.2832); ctx.fill();
     }
     if (sim.state === 'P' || sim.state === 'M') {

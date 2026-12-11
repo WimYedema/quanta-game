@@ -124,6 +124,10 @@ The world scrolls upward (28–34 px/s). The bottom edge sweeps up and removes a
 
 **Pull / spread.** Hold E or Shift (or the Pull button) to multiply swarm cohesion by up to 6 so that stragglers are dragged through narrow gates (about 42 of 45 Hot circles through a tiny sieve in 3 s, against 33 without it); Q or Spread loosens it. The scroll was raised another 25% (55–68 px/s).
 
+**Staggered transitions.** A transition spreads through the swarm over 0.6 s, one particle after another in random order (not-yet-changed particles are drawn in the old colour, and doors judge each particle by its current charge). Mass regroups at once. If you switch again before the change has finished, the particles that have not changed yet are rejected: they are thrown out of the swarm as shots that cannot be recaptured for 1.5 s. Forced changes (fields, overheating, decay) are instant.
+
+**Real impacts.** A bolt that hits the swarm knocks a real particle out the far side along the bolt's direction. An absorbed bolt keeps half its mass for you and sends half out; a damaging hit knocks out half of the lost mass (the other half is gone). Knocked-out particles are ordinary ejected particles: recapture them (opposite charge needs a swap), or let the sweep edge have them.
+
 **Set trajectories.** Any drifter can carry a `track`: a sine sweep or a looping polyline. The track is a soft spring, so charge forces, wells and your ejected particles push the enemy off it and it drifts back. Players learn the pattern and can then exploit it, for example herding a hunter into a wall or another enemy.
 
 ## Levels in the prototype

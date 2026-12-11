@@ -124,6 +124,7 @@ console.log('collision rules');
   const sim = S.createSim(blank(), 12);
   sim.T = 30;
   ok(!S.transition(sim, 0) || sim.state === 'P', 'N -> P allowed');
+  run(sim, 1);                                   // let the change spread through the swarm
   const before = sim.state;
   sim.tcd = 0; sim.T = 10;
   const idx = S.availableEdges(sim).indexOf('H');
@@ -236,7 +237,10 @@ function follow(s, c, pts, tol) {          // returns true once every waypoint h
   if (steer(s, x, y) < (tol || 45)) c.i++;
   return c.i >= pts.length;
 }
-function pick(s, name) { const i = S.availableEdges(s).indexOf(name); if (i >= 0) S.transition(s, i); }   // respects the rules
+function pick(s, name) {   // a sensible player waits until the previous change has spread through the swarm
+  if (s.parts.some((p) => p.tq != null)) return;
+  const i = S.availableEdges(s).indexOf(name); if (i >= 0) S.transition(s, i);
+}   // respects the rules
 const next = (c) => { c.ph++; c.i = 0; };
 function report(name, r) { return name + ' (t=' + r.sim.t.toFixed(1) + 's, mass ' + r.sim.M.toFixed(1) + ', T=' + r.sim.T.toFixed(0) + ', status ' + r.sim.status + ')'; }
 
@@ -351,6 +355,34 @@ console.log('transitions are required, and the clock is real');
   }
 }
 
+console.log('staggered transitions and knocked-out particles');
+{
+  const mk = (seed) => { const sim = S.createSim(blank({ start: { x: 1000, y: 1000, mass: 20 } }), seed); sim.tcd = 0; return sim; };
+  let sim = mk(70); S.applyState(sim, 'M'); sim.tcd = 0;
+  const idx = S.availableEdges(sim).indexOf('N'); S.transition(sim, idx);
+  run(sim, 0.1);
+  const mixed = sim.parts.some((p) => p.tq != null && p.q < 0) && sim.parts.some((p) => p.tq == null);
+  ok(mixed, 'right after a transition only some of the particles have changed');
+  run(sim, 0.8);
+  ok(sim.parts.every((p) => p.tq == null && Math.abs(p.q) < 1e-9), 'after the ramp every particle has changed');
+  // too quick: Minus -> Neutral -> Plus without waiting
+  sim = mk(71); S.applyState(sim, 'M'); sim.tcd = 0; const M0 = sim.M;
+  S.transition(sim, S.availableEdges(sim).indexOf('N')); run(sim, 0.15); sim.tcd = 0;
+  S.transition(sim, S.availableEdges(sim).indexOf('P'));
+  const rejected = sim.objs.filter((o) => o.kind === 'shot' && o.noRecap > sim.t).length;
+  ok(rejected > 0 && sim.M < M0 - 1, 'switching again too soon throws the unchanged particles out (' + rejected + ' rejected, mass ' + sim.M.toFixed(1) + ' of ' + M0 + ')');
+  // waiting is free
+  sim = mk(72); S.applyState(sim, 'M'); sim.tcd = 0;
+  S.transition(sim, S.availableEdges(sim).indexOf('N')); run(sim, 0.8); sim.tcd = 0;
+  S.transition(sim, S.availableEdges(sim).indexOf('P')); run(sim, 0.8);
+  ok(sim.state === 'P' && sim.M > M0 - 0.01 && sim.parts.every((p) => p.q > 0), 'waiting for the ramp costs nothing (mass ' + sim.M.toFixed(1) + ')');
+  // a bolt hit knocks a real particle out of the far side
+  sim = S.createSim(blank({ start: { x: 1000, y: 1000, mass: 12 } }), 73); S.applyState(sim, 'P');
+  S.addObj(sim, { kind: 'bolt', owner: 'enemy', q: -1, x: 1000, y: 900, vx: 0, vy: 300, m: 0.5 });
+  run(sim, 0.6);
+  ok(sim.objs.some((o) => o.kind === 'shot' && o.vy > 100), 'a bolt hit knocks a particle out the far side');
+}
+
 console.log('scrolling, bolts, turrets, motes and sieves');
 {
   const scrollLvl = (extra) => Object.assign(blank({ scroll: 40, size: { w: 640, h: 2000 }, start: { x: 320, y: 1650, mass: 20 } }), extra);
@@ -375,8 +407,8 @@ console.log('scrolling, bolts, turrets, motes and sieves');
     run(sim, 2);
     return sim.M - m0;
   }
-  ok(volley('P', -1) > 1, 'a Plus swarm absorbs Minus bolts as mass (+' + volley('P', -1).toFixed(1) + ')');
-  ok(volley('M', 1) > 1, 'a Minus swarm absorbs Plus bolts as mass (+' + volley('M', 1).toFixed(1) + ')');
+  ok(volley('P', -1) > 0, 'a Plus swarm keeps part of the Minus bolts as mass (+' + volley('P', -1).toFixed(1) + ')');
+  ok(volley('M', 1) > 0, 'a Minus swarm keeps part of the Plus bolts as mass (+' + volley('M', 1).toFixed(1) + ')');
   ok(volley('N', 1) < -0.5, 'a Neutral swarm is hit (' + volley('N', 1).toFixed(1) + ')');
   ok(volley('P', 1) > -0.6 && volley('P', 1) < 0.5, 'a Plus swarm deflects Plus bolts (' + volley('P', 1).toFixed(1) + ')');
 }

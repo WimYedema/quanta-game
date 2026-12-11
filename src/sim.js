@@ -16,6 +16,7 @@
     COH_LOCAL: 5, COH_GLOBAL: 0.5, COH_R: 70,   // swarm cohesion
     K: 300000, D0: 24, RANGE: 300,              // Coulomb-like force
     MAX_ACC: 1100, MAX_OBJ_ACC: 400,
+    RAMP: 0.6,             // seconds over which a transition spreads through the swarm
     M_SOFT: 26,            // swarm mass above which the swarm gets sluggish
     V_MERGE: 150,          // max closing speed for two bodies to merge
     V_HARD: 380,           // impact speed that damages a particle
@@ -226,15 +227,36 @@
       if (hz) { toast(sim, hz.holdMsg || ('The field holds you in ' + STATES[sim.state].name)); return false; }
       if (target === 'H' && sim.T < CFG.HOT_ENTRY) { toast(sim, 'Too cold to excite: need temperature ' + CFG.HOT_ENTRY + '+'); return false; }
     }
-    applyState(sim, target);
+    applyState(sim, target, !force);
     sim.tcd = 0.15;
     return true;
   }
 
-  function applyState(sim, target) {
+  // ramp: particles change one by one over CFG.RAMP seconds; a second transition that starts before the first
+  // has finished rejects the particles that have not changed yet (they are thrown out of the swarm)
+  function applyState(sim, target, ramp) {
+    const old = STATES[sim.state];
+    if (ramp) {
+      const cx = sim.cx, cy = sim.cy;
+      for (const p of sim.parts) {
+        if (p.tq == null || p.dead) continue;
+        const dx = p.x - cx, dy = p.y - cy, d = Math.hypot(dx, dy) || 1;
+        addObj(sim, { kind: 'shot', m: p.m, q: p.q, r: rad(p.m), owner: 'player', x: p.x, y: p.y, vx: p.vx + dx / d * 240, vy: p.vy + dy / d * 240, heat: 0, noRecap: sim.t + 1.5 });
+        p.dead = true; spark(sim, p.x, p.y, p.oc || old.color, 3);
+      }
+      const rej = sim.parts.filter((p) => p.dead).length;
+      sim.parts = sim.parts.filter((p) => !p.dead);
+      if (rej) toast(sim, 'Switched too fast: ' + rej + ' particles rejected');
+    }
     sim.state = target;
     regroup(sim, STATES[target].unit);
-    for (const p of sim.parts) p.q = STATES[target].q * p.m;
+    if (ramp) {
+      let first = true;
+      for (const p of sim.parts) {
+        p.qd = STATES[target].q; p.oc = old.color;
+        p.tq = first ? sim.t : sim.t + sim.rng() * CFG.RAMP; first = false;
+      }
+    } else for (const p of sim.parts) { p.q = STATES[target].q * p.m; p.tq = null; p.oc = null; }
     updateStats(sim);
     for (const p of sim.parts) spark(sim, p.x, p.y, STATES[target].color, 0);
     spark(sim, sim.cx, sim.cy, STATES[target].color, 14);
@@ -334,6 +356,7 @@
     // pull > 0 squeezes the swarm together (to pass narrow gates), pull < 0 lets it spread out
     const pull = Math.max(-1, Math.min(1, inp.pull || 0)), coh = pull > 0 ? 1 + pull * 5 : 1 + pull * 0.85;
 
+    for (const p of P) if (p.tq != null && sim.t >= p.tq) { p.q = p.qd * p.m; p.tq = null; p.oc = null; spark(sim, p.x, p.y, STATES[sim.state].color, 2); }
     // --- accelerations on the swarm
     // a fat swarm is a sluggish swarm: acceleration falls off with mass above M_SOFT
     const sluggish = Math.min(1, Math.sqrt(CFG.M_SOFT / Math.max(1, sim.M)));
@@ -546,21 +569,33 @@
     sim.fx.push({ track: true, x: o.x, y: o.y, x1: ex, y1: ey, vx: 0, vy: 0, life: 0.3, max: 0.3, color: bc });
     sim.fx.push({ streak: true, x: ex, y: ey, vx: dx * 420, vy: dy * 420, life: 0.55, max: 0.55, color: sc });
     spark(sim, o.x, o.y, bc, 4); spark(sim, ex, ey, sc, 5);
+    return { ex, ey, dx, dy, sp };
+  }
+  // the hit knocks a real particle out of the far side; it can be recaptured like any ejected particle
+  function knock(sim, tr, m, dens) {
+    if (m < 0.05) return;
+    addObj(sim, { kind: 'shot', m, q: dens * m, r: rad(m), owner: 'player', x: tr.ex + tr.dx * 5, y: tr.ey + tr.dy * 5, vx: tr.dx * tr.sp * 0.8, vy: tr.dy * tr.sp * 0.8, heat: 0, noRecap: sim.t + 0.5 });
   }
   function contactPO(sim, p, o) {
     const dx = p.x - o.x, dy = p.y - o.y, rp = rad(p.m), rr = rp + o.r;
     const d2 = dx * dx + dy * dy; if (d2 >= rr * rr) return;
     if (o.kind === 'bolt') {
-      impactTrace(sim, o);
-      if (p.q * o.q < 0) { mergeInto(sim, p, o, true); return; }              // opposite polarity: absorbed as mass
+      const tr = impactTrace(sim, o), dens = p.m > 0 ? p.q / p.m : 0;
+      if (p.q * o.q < 0) {                                                    // opposite polarity: absorbed as mass...
+        mergeInto(sim, p, o, true);
+        const km = o.m * 0.5;                                                 // ...but half of it goes straight through and out
+        if (p.m > km + 0.3) { p.m -= km; p.q -= dens * km; knock(sim, tr, km, dens); }
+        return;
+      }
       const loss = Math.min(p.m, o.m);                                        // otherwise it hurts
-      p.m -= loss; p.q *= p.m / (p.m + loss); o.dead = true; sim.lost += loss;
+      p.m -= loss; p.q *= p.m / (p.m + loss); o.dead = true; sim.lost += loss * 0.5;
       noteLoss(sim, loss, 'impact', p.x, p.y);
+      knock(sim, tr, loss * 0.5, dens);                                       // half of the lost mass is knocked out and can be chased
       return;
     }
     const d = Math.sqrt(d2) || 1e-3, nx = dx / d, ny = dy / d;
     const closing = -((p.vx - o.vx) * nx + (p.vy - o.vy) * ny);
-    const own = o.owner === 'player' && o.age > 0.5;
+    const own = o.owner === 'player' && o.age > 0.5 && !(o.noRecap > sim.t);
     const compat = o.kind !== 'rock' && o.kind !== 'turret' && (p.q * o.q <= 0 || own);
     const limit = o.kind === 'mote' ? CFG.V_MERGE * 1.8 : CFG.V_MERGE;
     if (compat && closing < limit) {
