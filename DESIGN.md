@@ -13,7 +13,8 @@ You are a swarm of small circles in a world where everything — walls, objects,
 1. **State transition is the core verb.** Match your state to the circumstance, and plan the path through the graph (max 3 transitions out of any state).
 2. **Everything interacts with everything.** Walls, objects and enemies carry the same quantities and obey the same rules as you. Levels are arenas of fields and bodies, not corridors with scripted gates.
 3. **Conservation as the rulebook.** Mass, charge and momentum are conserved; kinetic energy lost in a collision becomes heat. Players can predict outcomes from intuition.
-4. **Minimal art, procedural glow.** Circles, glow, sparks. Colour = state or charge sign, brightness = heat.
+4. **Something is always pushing.** Cold drains your heat, hunters close in, Hot decays. Even a puzzle has a clock, but it is a soft one (you lose mass slowly, you don't die instantly).
+5. **Minimal art, procedural glow.** Circles, glow, sparks. Colour = state or charge sign, brightness = heat.
 
 ## The swarm
 
@@ -62,12 +63,27 @@ Every circle carries mass, charge and velocity. Contacts are resolved from relat
 
 This applies in both directions: **a heavier enemy will eat your small particles** if you let it touch you gently. Slow means capture, fast means damage.
 
-## Heat
+## Heat is the clock and the fuel
 
 - One number: the swarm's temperature. Collisions raise it, the environment lowers it (it leaks away; furnaces and cold zones push it around).
-- Each state has a comfort band. Outside it you are forced along the graph, or you burn away mass.
-- Heat flows hot to cold on contact: carry it to ice to melt it.
+- Each state has a comfort band and its own leak rate (Dense insulates, Hot burns off quickly). Outside the band you are forced along the graph, or you burn away mass.
+- **Freezing levels:** you start warm and the cold keeps draining you. Below a minimum you slowly lose mass (an idle swarm lasts about 48 s). That makes heat a resource: scrape walls on purpose (risking impact damage), park in furnaces, or burst charges together. Furnaces equilibrate at different temperatures for different states, because their leak rates differ.
+- Heat flows hot to cold on contact: carry it to ice to melt it. Ice re-freezes, so a trickle of heat never melts it.
 - Visible as jitter and a white-hot glow; sparks on scrapes.
+
+## Plates and doors: tests on the swarm
+
+A pressure plate opens a door for good once the swarm has satisfied a test for a moment. The tests look at *properties*, not at the state label:
+
+| Plate | Needs |
+|---|---|
+| plus / minus | net charge of the swarm on the plate |
+| heavy | one particle above a mass threshold (Dense) |
+| tiny | tiny particles on the plate (Hot) |
+| heat | temperature at or above a value |
+| rock | a rock resting on it |
+
+Plates are what forces transitions: a level can demand a sequence of states, and because the graph limits your moves, getting from one demanded state to the next is the puzzle (Minus cannot become Plus directly; Dense is the only way to Hot after Minus).
 
 ## Ejecting a particle (the only "weapon")
 
@@ -99,13 +115,22 @@ Anti-matter was considered and left out for now.
 | Turbine | Spinning vanes that fling circles outward | Condense or match the spin |
 | Bosses | Another entity with its *own* state graph | Drive it through its transitions to an inert or vulnerable state |
 
+## Levels in the prototype
+
+1. **Doors:** a Plus plate opens the exit. Teaches state, plate and door.
+2. **Opposites:** cold level. Minus opens door 1, Plus opens door 2 (via Neutral).
+3. **Heavy:** drifters hunt you; a heavy-particle plate opens the exit. Dense also eats them.
+4. **Excitation:** cold level. Ice only melts for Hot. Heat in the furnace, Neutral → Plus → Hot, and reach the ice before Hot decays.
+5. **Chain:** Minus → Dense → Hot across three doors, with one furnace on the way.
+6. **Playground:** everything at once, no bot, no clock.
+
 ## Progression
 
 Each level introduces one state or interaction, in a safe sandbox, and the graph only grows. Difficulty comes from new interactions and combinations, not bigger mazes. A shop between levels (the Xenon 2 idea) is where states and traits could be unlocked later.
 
 ## Open questions
 
-1. **Tempo.** Puzzler or frantic? The prototype is real-time with moderately slow physics. Scroll speed is a single dial to test both; *auto-scroll is not built yet*.
+1. **Tempo.** Playtest verdict: more puzzle than frantic, but it needs urgency. Current answer: soft clocks (freezing, hunters, decaying Hot, a level timer with best times). Auto-scroll is not built and may not be needed.
 2. **Mobile controls.** Left-half drag joystick, buttons for transitions, tap to eject toward the tap point. Unvalidated on a real phone.
 3. **Legibility.** Players must foresee who absorbs whom. Planned: tint on circles about to be absorbed, a pause-and-inspect mode showing forces.
 4. **Per-circle states** (half the swarm Iron, half Ghost): tempting, but multiplies the rules. Park until the single-state game works.
@@ -114,8 +139,8 @@ Each level introduces one state or interaction, in a safe sandbox, and the graph
 
 ## Prototype scope
 
-Built: swarm, 5 states, charge, mass, heat with comfort bands, merge / bounce / damage rules, ejection with recoil, ice, charged walls, gravity wells, furnaces and cold zones, drifters, rocks, 5 levels, on-screen touch controls.
+Built: swarm, 5 states, charge, mass, heat with comfort bands and freezing levels, merge / bounce / damage rules, ejection with recoil, ice, charged walls, gravity wells, furnaces and cold zones, drifters, rocks, plates and doors, 6 levels, timer with best times (stored in the browser), on-screen touch controls.
 
 Not built: radiation, spin, resonance, splitting control, scrolling, sound, level editor, menus.
 
-Tests (`npm test`) check conservation laws, the interaction rules, and that scripted bots can finish levels 1–4. Level 5 is a sandbox without a bot.
+Tests (`npm test`) check conservation laws, the interaction rules, plates and freezing, that scripted bots can finish levels 1–5, that none of them can be finished without changing state, and that an idle swarm freezes only after a while. Level 6 is a sandbox without a bot. Bots show a level is solvable, not that it is fun.

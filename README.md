@@ -24,7 +24,7 @@ npm test        # conservation laws, interaction rules, scripted bots
 ```
 
 - `src/sim.js` — rules and physics, no DOM (runs in Node for the tests)
-- `src/levels.js` — level data
+- `src/levels.js` — level data (doors, plates, freezing levels are described at the top of the file)
 - `src/game.js` — input, camera, rendering
 - `tests/test_sim.js` — headless tests
 

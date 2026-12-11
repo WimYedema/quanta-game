@@ -21,10 +21,14 @@
   const mouse = { x: 0, y: 0, has: false };
   let lastDir = { x: 1, y: 0 };
 
+  function bestKey(i) { return 'quanta.best.' + i; }
+  function readBest(i) { try { const v = parseFloat(localStorage.getItem(bestKey(i))); return v > 0 ? v : null; } catch (e) { return null; } }
+  function writeBest(i, t) { try { localStorage.setItem(bestKey(i), String(t)); } catch (e) { /* storage unavailable */ } }
+
   function startLevel(i) {
     levelIndex = (i + levels.length) % levels.length;
     sim = S.createSim(levels[levelIndex], (Math.random() * 1e9) | 0);
-    cam.x = sim.cx; cam.y = sim.cy; uiKey = ''; shake = 0;
+    cam.x = sim.cx; cam.y = sim.cy; uiKey = ''; shake = 0; sim.best = readBest(levelIndex);
     try { history.replaceState(null, '', '?level=' + (levelIndex + 1)); } catch (e) { /* file:// */ }
   }
   const q = new URLSearchParams(location.search);
@@ -109,6 +113,7 @@
   // ------------------------------------------------------------------ rendering
   const hex = (c) => [parseInt(c.slice(1, 3), 16), parseInt(c.slice(3, 5), 16), parseInt(c.slice(5, 7), 16)];
   function mix(c1, c2, t) { const a = hex(c1), b = hex(c2); return 'rgb(' + Math.round(a[0] + (b[0] - a[0]) * t) + ',' + Math.round(a[1] + (b[1] - a[1]) * t) + ',' + Math.round(a[2] + (b[2] - a[2]) * t) + ')'; }
+  const rgba = (c, a) => { const h = hex(c); return 'rgba(' + h[0] + ',' + h[1] + ',' + h[2] + ',' + a + ')'; };
   const qColor = (q) => (q > 0 ? '#ff6a55' : q < 0 ? '#4aa3ff' : '#9aa7ba');
 
   function drawWorld(t) {
@@ -127,6 +132,13 @@
         ctx.fillStyle = g; ctx.fillRect(z.x, z.y, z.w, z.h);
         ctx.strokeStyle = 'rgba(' + c + ',0.5)'; ctx.setLineDash([8, 8]); ctx.strokeRect(z.x, z.y, z.w, z.h); ctx.setLineDash([]);
         ctx.fillStyle = 'rgba(' + c + ',0.8)'; ctx.font = '12px system-ui'; ctx.fillText(hot ? 'FURNACE' : 'COLD', z.x + 10, z.y + 18);
+      } else if (z.kind === 'plate') {
+        const spec = { plus: ['#ff6a55', '+ PLUS'], minus: ['#4aa3ff', '− MINUS'], mass: ['#b48cff', 'HEAVY'], heat: ['#ffb347', 'HEAT'], small: ['#ffb347', 'TINY'], rock: ['#9aa7ba', 'ROCK'] }[z.need] || ['#ffffff', '?'];
+        const c = z.done ? '#6dffb0' : spec[0], prog = z.done ? 1 : Math.min(1, (z.t || 0) / (z.hold || 0.6));
+        ctx.fillStyle = rgba(c, 0.08 + 0.22 * prog); ctx.fillRect(z.x, z.y, z.w, z.h);
+        ctx.strokeStyle = rgba(c, z.done ? 0.5 : 0.9); ctx.lineWidth = 2; ctx.setLineDash(z.done ? [] : [7, 6]); ctx.strokeRect(z.x, z.y, z.w, z.h); ctx.setLineDash([]); ctx.lineWidth = 1;
+        ctx.fillStyle = rgba(c, 0.95); ctx.font = '600 12px system-ui'; ctx.fillText(z.done ? '✓ OPEN' : spec[1], z.x + 8, z.y + 18);
+        ctx.fillRect(z.x, z.y + z.h - 5, z.w * prog, 5);
       } else if (z.kind === 'goal') {
         const pulse = 0.5 + 0.5 * Math.sin(t * 2.5);
         ctx.fillStyle = 'rgba(80,255,160,' + (0.10 + 0.08 * pulse) + ')'; ctx.fillRect(z.x, z.y, z.w, z.h);
@@ -142,7 +154,14 @@
       ctx.strokeStyle = 'rgba(170,140,255,0.5)'; ctx.beginPath(); ctx.arc(g.x, g.y, 18 + 3 * Math.sin(t * 3), 0, 6.2832); ctx.stroke();
     }
     for (const w of sim.walls) {
-      if (w.kind === 'ice') {
+      if (w.dead) continue;
+      if (w.kind === 'door') {
+        ctx.fillStyle = 'rgba(255,190,80,0.22)'; ctx.fillRect(w.x, w.y, w.w, w.h);
+        ctx.save(); ctx.beginPath(); ctx.rect(w.x, w.y, w.w, w.h); ctx.clip(); ctx.strokeStyle = 'rgba(255,190,80,0.55)'; ctx.beginPath();
+        for (let k = -w.h; k < w.h + w.w; k += 14) { ctx.moveTo(w.x + k, w.y); ctx.lineTo(w.x + k - w.h, w.y + w.h); }
+        ctx.stroke(); ctx.restore();
+        ctx.strokeStyle = '#ffbe50'; ctx.lineWidth = 2; ctx.strokeRect(w.x, w.y, w.w, w.h); ctx.lineWidth = 1;
+      } else if (w.kind === 'ice') {
         const k = 1 - Math.min(1, w.heat / w.cap);
         ctx.fillStyle = 'rgba(150,230,255,' + (0.18 + 0.3 * k) + ')'; ctx.fillRect(w.x, w.y, w.w, w.h);
         ctx.strokeStyle = 'rgba(190,240,255,' + (0.4 + 0.5 * k) + ')'; ctx.strokeRect(w.x, w.y, w.w, w.h);
@@ -242,6 +261,7 @@
   function drawHUD(t) {
     const st = STATES[sim.state], L = sim.level;
     ctx.font = '600 15px system-ui'; ctx.fillStyle = '#dbe4f5'; ctx.fillText(L.name, 16, 26);
+    ctx.font = '13px system-ui'; ctx.fillStyle = '#9aa7ba'; ctx.fillText(sim.t.toFixed(0) + ' s' + (sim.best ? ' · best ' + sim.best.toFixed(0) + ' s' : ''), 204, 26);
     ctx.font = '13px system-ui'; ctx.fillStyle = st.color; ctx.fillText(st.name + ' · ' + sim.parts.length + ' particles', 16, 46);
     // mass bar
     const need = L.needMass || 0, mx = Math.max(30, need * 1.3, L.start.mass * 1.5);
@@ -252,11 +272,19 @@
     // temperature gauge with the state's comfort band
     const tm = 120, gx = 16, gy = 82;
     ctx.fillStyle = 'rgba(255,255,255,0.08)'; ctx.fillRect(gx, gy, 180, 10);
-    ctx.fillStyle = 'rgba(120,255,170,0.25)'; ctx.fillRect(gx + 180 * st.band[0] / tm, gy, 180 * (Math.min(st.band[1], tm) - st.band[0]) / tm, 10);
+    const lo = Math.max(st.band[0], L.freezeMin || 0);
+    ctx.fillStyle = 'rgba(120,255,170,0.25)'; ctx.fillRect(gx + 180 * lo / tm, gy, 180 * (Math.min(st.band[1], tm) - lo) / tm, 10);
+    if (L.freezeMin) { ctx.fillStyle = '#6fb6ff'; ctx.fillRect(gx + 180 * L.freezeMin / tm - 1, gy - 3, 2, 16); }
     const hot = sim.T > st.band[1] || sim.T < st.band[0];
     ctx.fillStyle = hot ? '#ff5a4a' : '#ffcf7a'; ctx.fillRect(gx + 180 * Math.min(1, sim.T / tm) - 2, gy - 3, 4, 16);
     ctx.fillStyle = '#9aa7ba'; ctx.fillText('heat ' + Math.round(sim.T), 204, 92);
     drawGraph(W - 162, 12);
+    if (L.freezeMin && sim.T < L.freezeMin && sim.status === 'play') {
+      const a = Math.min(0.4, (L.freezeMin - sim.T) / L.freezeMin * 0.5) * (0.75 + 0.25 * Math.sin(t * 4));
+      const g = ctx.createRadialGradient(W / 2, H / 2, Math.min(W, H) * 0.35, W / 2, H / 2, Math.max(W, H) * 0.7);
+      g.addColorStop(0, 'rgba(80,160,255,0)'); g.addColorStop(1, 'rgba(80,160,255,' + a + ')');
+      ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
+    }
 
     // toast
     const last = sim.toasts[sim.toasts.length - 1];
@@ -281,7 +309,7 @@
       ctx.font = '600 30px system-ui'; ctx.fillStyle = sim.status === 'won' ? '#6dffb0' : '#ff8a7a';
       ctx.fillText(sim.status === 'won' ? 'Level complete' : 'The swarm dissipated', W / 2, H / 2 - 10);
       ctx.font = '15px system-ui'; ctx.fillStyle = '#c8d3e8';
-      ctx.fillText(sim.status === 'won' ? 'Mass ' + sim.M.toFixed(1) + ' · ' + sim.t.toFixed(0) + ' s — press N or tap for the next level' : 'Press R or tap to try again', W / 2, H / 2 + 22);
+      ctx.fillText(sim.status === 'won' ? 'Mass ' + sim.M.toFixed(1) + ' · ' + sim.t.toFixed(0) + ' s' + (sim.newBest ? ' · new best!' : sim.best ? ' · best ' + sim.best.toFixed(0) + ' s' : '') + ' — press N or tap for the next level' : 'Press R or tap to try again', W / 2, H / 2 + 22);
       ctx.textAlign = 'left';
     }
   }
@@ -299,6 +327,10 @@
     readInput();
     while (acc >= 1 / 60) { S.step(sim, 1 / 60); acc -= 1 / 60; }
     buildButtons();
+    if (sim.status === 'won' && !sim.recorded) {
+      sim.recorded = true;
+      if (!sim.best || sim.t < sim.best) { sim.newBest = !!sim.best || true; sim.best = sim.t; writeBest(levelIndex, sim.t); } else sim.newBest = false;
+    }
 
     // camera follows the swarm; the view is centred when the level is smaller than the screen
     const L = sim.level, vw = W / scale, vh = H / scale;

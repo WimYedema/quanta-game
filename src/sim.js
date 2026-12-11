@@ -29,10 +29,10 @@
   // The state graph. Fixed for the whole game; levels unlock nodes, never rewire them.
   // Max 3 outgoing edges per state.
   const STATES = {
-    N: { name: 'Neutral', unit: 1,   q: 0,   accel: 1.0,  band: [0, 70],   over: null, under: null, edges: ['P', 'M', 'D'], color: '#cdd6e4', melt: 0.2, leak: CFG.LEAK },
-    P: { name: 'Plus',    unit: 1,   q: 1,   accel: 1.0,  band: [0, 55],   over: 'H',  under: null, edges: ['N', 'H'],      color: '#ff6a55', melt: 0.2, leak: CFG.LEAK },
-    M: { name: 'Minus',   unit: 1,   q: -1,  accel: 1.0,  band: [0, 55],   over: 'N',  under: null, edges: ['N', 'D'],      color: '#4aa3ff', melt: 0.2, leak: CFG.LEAK },
-    D: { name: 'Dense',   unit: 5,   q: 0,   accel: 0.6,  band: [0, 80],   over: 'H',  under: null, edges: ['N', 'H'],      color: '#b48cff', melt: 0.3, leak: CFG.LEAK },
+    N: { name: 'Neutral', unit: 1,   q: 0,   accel: 1.0,  band: [0, 70],   over: null, under: null, edges: ['P', 'M', 'D'], color: '#cdd6e4', melt: 0.12, leak: CFG.LEAK },
+    P: { name: 'Plus',    unit: 1,   q: 1,   accel: 1.0,  band: [0, 55],   over: 'H',  under: null, edges: ['N', 'H'],      color: '#ff6a55', melt: 0.12, leak: CFG.LEAK },
+    M: { name: 'Minus',   unit: 1,   q: -1,  accel: 1.0,  band: [0, 55],   over: 'N',  under: null, edges: ['N', 'D'],      color: '#4aa3ff', melt: 0.12, leak: CFG.LEAK },
+    D: { name: 'Dense',   unit: 5,   q: 0,   accel: 0.6,  band: [0, 80],   over: 'H',  under: null, edges: ['N', 'H'],      color: '#b48cff', melt: 0.3, leak: 0.07 },
     H: { name: 'Hot',     unit: 0.5, q: 0.5, accel: 1.25, band: [35, 100], over: null, under: 'P',  edges: ['P', 'N'],      color: '#ffb347', melt: 1.5, leak: 0.25 },
   };
 
@@ -53,7 +53,7 @@
   function createSim(level, seed) {
     const rng = mulberry32(seed || 1);
     const sim = {
-      level, rng, t: 0, status: 'play', state: 'N', T: 0,
+      level, rng, t: 0, status: 'play', state: 'N', T: level.startT || 0,
       parts: [], objs: [], walls: [], zones: [], wells: [],
       fx: [], toasts: [], nextId: 1,
       input: { x: 0, y: 0 }, cd: 0, tcd: 0,
@@ -321,7 +321,7 @@
         const q = CFG.ICE_K * st.melt * sim.T * h;
         w.heat += q; sim.T = Math.max(0, sim.T - q * 0.25);
       }
-      if (res.impact > CFG.V_HARD) {
+      if (res.impact > CFG.V_HARD && w.kind !== 'ice') {
         const loss = p.m * 0.25; p.m -= loss; p.q *= 0.75; sim.lost += loss;
         spark(sim, p.x, p.y, '#ff5a4a', 4); if (!sim.hardWarned) { sim.hardWarned = true; toast(sim, 'Hard impact! Slow down near walls'); }
       }
@@ -442,6 +442,22 @@
     elastic(a, b, nx, ny, 0.5, rr - d);
   }
 
+  // Plate conditions are tests on the swarm's properties, not on the state label.
+  function plateOK(sim, z) {
+    const inside = (b) => b.x >= z.x && b.x <= z.x + z.w && b.y >= z.y && b.y <= z.y + z.h;
+    if (z.need === 'rock') return sim.objs.some((o) => o.kind === 'rock' && inside(o));
+    let n = 0, mi = 0, qi = 0, big = false;
+    for (const p of sim.parts) if (inside(p)) { n++; mi += p.m; qi += p.q; if (p.m >= (z.value || 4)) big = true; }
+    if (!n) return false;
+    if (z.need === 'mass') return big;                         // a single heavy particle on the plate
+    if (mi < 0.25 * sim.M) return false;                        // a good part of the swarm must be on it
+    if (z.need === 'plus') return qi / mi >= 0.4;
+    if (z.need === 'minus') return qi / mi <= -0.4;
+    if (z.need === 'heat') return sim.T >= (z.value || 50);
+    if (z.need === 'small') return mi / n <= 0.6;               // many tiny particles
+    return false;
+  }
+
   function frameUpdate(sim, dt) {
     updateStats(sim);
     sim.cd = Math.max(0, sim.cd - dt); sim.tcd = Math.max(0, sim.tcd - dt);
@@ -450,7 +466,7 @@
     const frac = (z) => { if (!P.length) return 0; let n = 0; for (const p of P) if (p.x >= z.x && p.x <= z.x + z.w && p.y >= z.y && p.y <= z.y + z.h) n++; return n / P.length; };
 
     // temperature: leaks to the surroundings, zones heat or cool
-    sim.T -= sim.T * st.leak * dt;
+    sim.T -= sim.T * st.leak * (sim.level.leakScale || 1) * dt;
     for (const z of sim.zones) {
       if (z.kind !== 'hot' && z.kind !== 'cold') continue;
       const f = frac(z); if (f <= 0) continue;
@@ -458,6 +474,31 @@
       if (z.kind === 'cold' && z.temp < sim.T) sim.T += (z.temp - sim.T) * 1.4 * f * dt;
     }
     sim.T = clamp(sim.T, 0, 150);
+
+    // ice slowly re-freezes, so a trickle of heat can never melt it
+    for (const w of sim.walls) if (w.kind === 'ice') w.heat *= Math.exp(-0.15 * dt);
+
+    // freezing levels: below the minimum temperature the swarm slowly loses mass
+    const fz = sim.level.freezeMin;
+    if (fz) {
+      if (sim.T < fz) {
+        damage(sim, 0.06 * (fz - sim.T) * dt);
+        if (!sim.freezeFlag) { sim.freezeFlag = true; toast(sim, 'Freezing! Scrape walls or find a furnace to get warm'); }
+      } else if (sim.T > fz + 3) sim.freezeFlag = false;
+    }
+
+    // pressure plates test the swarm's state and open doors for good
+    for (const z of sim.zones) {
+      if (z.kind !== 'plate' || z.done) continue;
+      const ok = plateOK(sim, z);
+      z.t = ok ? (z.t || 0) + dt : Math.max(0, (z.t || 0) - dt * 2);
+      z.ok = ok;
+      if (z.t >= (z.hold || 0.6)) {
+        z.done = true;
+        for (const w of sim.walls) if (w.id && w.id === z.opens && !w.dead) { w.dead = true; spark(sim, w.x + w.w / 2, w.y + w.h / 2, '#ffd27a', 20); }
+        toast(sim, 'A door opens');
+      }
+    }
 
     // charge relaxes toward the state's native charge, shedding heat
     for (const p of P) {
@@ -499,6 +540,6 @@
     if (sim.M < CFG.MIN_MASS && sim.status === 'play') { sim.status = 'dead'; toast(sim, 'The swarm dissipated'); }
   }
 
-  const api = { CFG, STATES, createSim, step, transition, eject, availableEdges, rad, addObj, applyState, regroup };
+  const api = { CFG, STATES, createSim, step, transition, eject, availableEdges, rad, addObj, applyState, regroup, plateOK };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.Quanta = Object.assign(root.Quanta || {}, { sim: api });
 })(typeof window !== 'undefined' ? window : globalThis);
