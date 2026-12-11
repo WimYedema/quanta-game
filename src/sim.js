@@ -1,0 +1,504 @@
+/* Quanta — simulation core. No DOM; runs in the browser and in Node (tests).
+ *
+ * Design law: everything you have is conserved (mass, charge, momentum) or
+ * accounted for (kinetic energy lost in a collision becomes heat). See DESIGN.md.
+ */
+(function (root) {
+  'use strict';
+
+  const TAU = Math.PI * 2;
+
+  const CFG = {
+    R0: 6,                 // radius of a unit-mass particle (area ~ mass)
+    ACCEL: 520,            // input acceleration, px/s^2
+    DRAG: 1.8,             // swarm velocity damping, 1/s
+    OBJ_DRAG: 0.35,        // free-object damping, 1/s
+    COH_LOCAL: 5, COH_GLOBAL: 0.5, COH_R: 70,   // swarm cohesion
+    K: 300000, D0: 24, RANGE: 300,              // Coulomb-like force
+    MAX_ACC: 700, MAX_OBJ_ACC: 400,
+    V_MERGE: 150,          // max closing speed for two bodies to merge
+    V_HARD: 300,           // impact speed that damages a particle
+    V_EJECT: 480,          // speed of an expelled particle (relative)
+    HEAT_K: 0.0003,        // joules of lost kinetic energy -> temperature per swarm mass
+    LEAK: 0.12,            // temperature leak to surroundings, 1/s
+    HOT_ENTRY: 40,         // minimum temperature to excite into Hot by choice
+    ICE_K: 0.03,           // heat transfer into ice walls per particle per K per s
+    MIN_MASS: 2,           // below this the swarm is gone
+  };
+
+  // The state graph. Fixed for the whole game; levels unlock nodes, never rewire them.
+  // Max 3 outgoing edges per state.
+  const STATES = {
+    N: { name: 'Neutral', unit: 1,   q: 0,   accel: 1.0,  band: [0, 70],   over: null, under: null, edges: ['P', 'M', 'D'], color: '#cdd6e4', melt: 0.2, leak: CFG.LEAK },
+    P: { name: 'Plus',    unit: 1,   q: 1,   accel: 1.0,  band: [0, 55],   over: 'H',  under: null, edges: ['N', 'H'],      color: '#ff6a55', melt: 0.2, leak: CFG.LEAK },
+    M: { name: 'Minus',   unit: 1,   q: -1,  accel: 1.0,  band: [0, 55],   over: 'N',  under: null, edges: ['N', 'D'],      color: '#4aa3ff', melt: 0.2, leak: CFG.LEAK },
+    D: { name: 'Dense',   unit: 5,   q: 0,   accel: 0.6,  band: [0, 80],   over: 'H',  under: null, edges: ['N', 'H'],      color: '#b48cff', melt: 0.3, leak: CFG.LEAK },
+    H: { name: 'Hot',     unit: 0.5, q: 0.5, accel: 1.25, band: [35, 100], over: null, under: 'P',  edges: ['P', 'N'],      color: '#ffb347', melt: 1.5, leak: 0.25 },
+  };
+
+  function mulberry32(a) {
+    return function () {
+      a |= 0; a = (a + 0x6D2B79F5) | 0;
+      let t = Math.imul(a ^ (a >>> 15), 1 | a);
+      t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+  }
+
+  const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
+  const rad = (m) => CFG.R0 * Math.sqrt(m);
+
+  // ---------------------------------------------------------------- creation
+
+  function createSim(level, seed) {
+    const rng = mulberry32(seed || 1);
+    const sim = {
+      level, rng, t: 0, status: 'play', state: 'N', T: 0,
+      parts: [], objs: [], walls: [], zones: [], wells: [],
+      fx: [], toasts: [], nextId: 1,
+      input: { x: 0, y: 0 }, cd: 0, tcd: 0,
+      cx: 0, cy: 0, M: 0, vx: 0, vy: 0,
+      lost: 0, goalWarn: 0, overheatFlag: false,
+      unlocked: new Set(level.states),
+    };
+    for (const w of level.walls || []) {
+      sim.walls.push(Object.assign({ kind: 'solid', mu: 0.5, e: 0.25, q: 0, heat: 0, cap: 30 }, w,
+        w.kind === 'ice' ? { mu: w.mu != null ? w.mu : 0.2, e: w.e != null ? w.e : 0.2 } : {}));
+    }
+    for (const z of level.zones || []) sim.zones.push(Object.assign({}, z));
+    for (const w of level.wells || []) sim.wells.push(Object.assign({}, w));
+    for (const o of level.objs || []) addObj(sim, o);
+    const n = Math.round(level.start.mass / STATES.N.unit);
+    for (let i = 0; i < n; i++) {
+      const a = rng() * TAU, d = Math.sqrt(rng()) * Math.sqrt(n) * CFG.R0 * 1.3;
+      sim.parts.push({ id: sim.nextId++, x: level.start.x + Math.cos(a) * d, y: level.start.y + Math.sin(a) * d, vx: 0, vy: 0, m: 1, q: 0, ax: 0, ay: 0 });
+    }
+    updateStats(sim);
+    return sim;
+  }
+
+  function addObj(sim, spec) {
+    const kind = spec.kind;
+    const defaults = {
+      mote:    { m: 0.5, q: 0 },
+      drifter: { m: 3, q: 3, seek: 55, sense: 380 },
+      rock:    { m: 30, q: 0 },
+      shot:    { m: 1, q: 0 },
+    }[kind] || {};
+    const o = Object.assign({ id: sim.nextId++, vx: 0, vy: 0, ax: 0, ay: 0, heat: 0, age: 0, owner: null }, defaults, spec);
+    if (!o.r) o.r = rad(o.m);
+    sim.objs.push(o);
+    return o;
+  }
+
+  // ---------------------------------------------------------------- helpers
+
+  function updateStats(sim) {
+    let M = 0, cx = 0, cy = 0, px = 0, py = 0;
+    for (const p of sim.parts) { M += p.m; cx += p.x * p.m; cy += p.y * p.m; px += p.vx * p.m; py += p.vy * p.m; }
+    sim.M = M;
+    if (M > 0) { sim.cx = cx / M; sim.cy = cy / M; sim.vx = px / M; sim.vy = py / M; }
+  }
+
+  function toast(sim, text) { sim.toasts.push({ text, t: sim.t }); if (sim.toasts.length > 6) sim.toasts.shift(); }
+
+  function spark(sim, x, y, color, n) {
+    if (sim.fx.length > 400) return;
+    for (let i = 0; i < n; i++) {
+      const a = sim.rng() * TAU, s = 40 + sim.rng() * 140;
+      sim.fx.push({ x, y, vx: Math.cos(a) * s, vy: Math.sin(a) * s, life: 0.35 + sim.rng() * 0.35, max: 0.7, color });
+    }
+  }
+
+  // kinetic energy lost in a collision becomes heat (temperature per swarm mass)
+  function addHeat(sim, joules) {
+    if (joules <= 0) return;
+    sim.T = Math.min(150, sim.T + joules * CFG.HEAT_K / Math.max(sim.M, 5));
+  }
+
+  function damage(sim, amount) {
+    if (amount <= 0 || sim.M <= 0) return;
+    const f = Math.max(0, 1 - amount / sim.M);
+    for (const p of sim.parts) { p.m *= f; p.q *= f; }
+    sim.lost += Math.min(amount, sim.M);
+  }
+
+  // ---------------------------------------------------------------- state graph
+
+  function availableEdges(sim) {
+    return STATES[sim.state].edges.filter((s) => sim.unlocked.has(s));
+  }
+
+  function transition(sim, idx, force) {
+    if (sim.status !== 'play') return false;
+    const target = availableEdges(sim)[idx];
+    if (!target) return false;
+    if (!force) {
+      if (sim.tcd > 0) return false;
+      if (target === 'H' && sim.T < CFG.HOT_ENTRY) { toast(sim, 'Too cold to excite: need temperature ' + CFG.HOT_ENTRY + '+'); return false; }
+    }
+    applyState(sim, target);
+    sim.tcd = 0.15;
+    return true;
+  }
+
+  function applyState(sim, target) {
+    sim.state = target;
+    regroup(sim, STATES[target].unit);
+    for (const p of sim.parts) p.q = STATES[target].q * p.m;
+    updateStats(sim);
+    for (const p of sim.parts) spark(sim, p.x, p.y, STATES[target].color, 0);
+    spark(sim, sim.cx, sim.cy, STATES[target].color, 14);
+  }
+
+  // Change particle size while conserving mass and momentum:
+  // small particles agglomerate into big ones; big ones split into rings of small ones.
+  function regroup(sim, unit) {
+    const P = sim.parts.filter((p) => !p.dead);
+    for (;;) {
+      let bi = -1, bj = -1, bd = Infinity;
+      for (let i = 0; i < P.length; i++) for (let j = i + 1; j < P.length; j++) {
+        if (P[i].m + P[j].m > unit * 1.15) continue;
+        const d = (P[i].x - P[j].x) ** 2 + (P[i].y - P[j].y) ** 2;
+        if (d < bd) { bd = d; bi = i; bj = j; }
+      }
+      if (bi < 0) break;
+      const a = P[bi], b = P[bj], m = a.m + b.m;
+      a.x = (a.x * a.m + b.x * b.m) / m; a.y = (a.y * a.m + b.y * b.m) / m;
+      a.vx = (a.vx * a.m + b.vx * b.m) / m; a.vy = (a.vy * a.m + b.vy * b.m) / m;
+      a.q += b.q; a.m = m;
+      P.splice(bj, 1);
+    }
+    const out = [];
+    for (const p of P) {
+      const k = Math.max(1, Math.round(p.m / unit));
+      if (k <= 1 || p.m <= unit * 1.3) { out.push(p); continue; }
+      const mm = p.m / k, qq = p.q / k, rr = rad(p.m) * 0.6, a0 = sim.rng() * TAU;
+      for (let i = 0; i < k; i++) {
+        const a = a0 + (i / k) * TAU;
+        out.push({ id: sim.nextId++, x: p.x + Math.cos(a) * rr, y: p.y + Math.sin(a) * rr,
+          vx: p.vx + Math.cos(a) * 40, vy: p.vy + Math.sin(a) * 40, m: mm, q: qq, ax: 0, ay: 0 });
+      }
+    }
+    sim.parts = out;
+  }
+
+  // ---------------------------------------------------------------- ejection
+
+  function eject(sim, dx, dy) {
+    if (sim.status !== 'play' || sim.cd > 0) return false;
+    if (sim.M < 6) { toast(sim, 'Too small to eject'); return false; }
+    const len = Math.hypot(dx, dy);
+    if (len < 1e-6) return false;
+    dx /= len; dy /= len;
+    let best = null, bs = -Infinity;
+    for (const p of sim.parts) {
+      const s = (p.x - sim.cx) * dx + (p.y - sim.cy) * dy;
+      if (s > bs) { bs = s; best = p; }
+    }
+    if (!best) return false;
+    let mS, qS;
+    if (best.m > 1.05) { mS = 1; qS = best.q / best.m; best.m -= 1; best.q -= qS; }
+    else { mS = best.m; qS = best.q; best.dead = true; }
+    const rS = rad(mS), Trel = sim.T;
+    const o = addObj(sim, {
+      kind: 'shot', m: mS, q: qS, r: rS, owner: 'player',
+      x: best.x + dx * (rad(Math.max(best.m, 0.01)) + rS + 3), y: best.y + dy * (rad(Math.max(best.m, 0.01)) + rS + 3),
+      vx: best.vx + dx * CFG.V_EJECT, vy: best.vy + dy * CFG.V_EJECT,
+      heat: 0.2 * Trel * mS,
+    });
+    sim.T = Math.max(0, sim.T - 0.08 * sim.T);
+    // recoil: conserve momentum across the remaining swarm
+    const rem = sim.parts.filter((p) => !p.dead);
+    const Mrem = rem.reduce((s, p) => s + p.m, 0);
+    if (Mrem > 0) for (const p of rem) { p.vx -= dx * mS * CFG.V_EJECT / Mrem; p.vy -= dy * mS * CFG.V_EJECT / Mrem; }
+    sim.parts = rem;
+    sim.cd = 0.3;
+    updateStats(sim);
+    spark(sim, o.x, o.y, STATES[sim.state].color, 6);
+    return true;
+  }
+
+  // ---------------------------------------------------------------- stepping
+
+  function step(sim, dt) {
+    sim.t += dt;
+    if (sim.status === 'play') {
+      const n = Math.max(1, Math.ceil(dt / (1 / 120)));
+      const h = dt / n;
+      for (let s = 0; s < n; s++) substep(sim, h);
+      frameUpdate(sim, dt);
+    }
+    // visual effects always run
+    for (const f of sim.fx) { f.x += f.vx * dt; f.y += f.vy * dt; f.vx *= 0.96; f.vy *= 0.96; f.life -= dt; }
+    sim.fx = sim.fx.filter((f) => f.life > 0);
+  }
+
+  function substep(sim, h) {
+    updateStats(sim);
+    const P = sim.parts, O = sim.objs, st = STATES[sim.state], inp = sim.input;
+    if (!P.length) return;
+    const R2 = CFG.COH_R * CFG.COH_R;
+
+    // --- accelerations on the swarm
+    for (const p of P) { p.ax = inp.x * CFG.ACCEL * st.accel; p.ay = inp.y * CFG.ACCEL * st.accel; }
+    for (let i = 0; i < P.length; i++) {
+      const a = P[i]; let sx = a.x, sy = a.y, c = 1;
+      for (let j = 0; j < P.length; j++) {
+        if (i === j) continue;
+        const b = P[j], dx = b.x - a.x, dy = b.y - a.y;
+        if (dx * dx + dy * dy < R2) { sx += b.x; sy += b.y; c++; }
+      }
+      a.ax += CFG.COH_LOCAL * (sx / c - a.x) + CFG.COH_GLOBAL * (sim.cx - a.x);
+      a.ay += CFG.COH_LOCAL * (sy / c - a.y) + CFG.COH_GLOBAL * (sim.cy - a.y);
+    }
+
+    // --- forces on and from free objects
+    for (const o of O) { o.ax = 0; o.ay = 0; }
+    for (const o of O) {
+      if (o.seek && sim.M > 0) {
+        const dx = sim.cx - o.x, dy = sim.cy - o.y, d = Math.hypot(dx, dy);
+        if (d < o.sense && d > 1) { o.ax += o.seek * dx / d; o.ay += o.seek * dy / d; }
+      }
+      if (o.q === 0) continue;
+      for (const p of P) {
+        if (p.q === 0) continue;
+        const dx = p.x - o.x, dy = p.y - o.y, d = Math.max(Math.hypot(dx, dy), 1e-3);
+        if (d > CFG.RANGE) continue;
+        const f = CFG.K * p.q * o.q / ((d + CFG.D0) * (d + CFG.D0));   // >0: repulsive
+        const fx = f * dx / d, fy = f * dy / d;
+        p.ax += fx / p.m; p.ay += fy / p.m;
+        o.ax -= fx / o.m; o.ay -= fy / o.m;
+      }
+    }
+    // charged walls act on charged things
+    for (const w of sim.walls) {
+      if (!w.q) continue;
+      for (const p of P) {
+        if (p.q === 0) continue;
+        const qx = clamp(p.x, w.x, w.x + w.w), qy = clamp(p.y, w.y, w.y + w.h);
+        const dx = p.x - qx, dy = p.y - qy, d = Math.max(Math.hypot(dx, dy), 1e-3);
+        if (d > CFG.RANGE) continue;
+        const f = CFG.K * p.q * w.q / ((d + CFG.D0) * (d + CFG.D0));
+        p.ax += f * dx / d / p.m; p.ay += f * dy / d / p.m;
+      }
+      for (const o of O) {
+        if (o.q === 0) continue;
+        const qx = clamp(o.x, w.x, w.x + w.w), qy = clamp(o.y, w.y, w.y + w.h);
+        const dx = o.x - qx, dy = o.y - qy, d = Math.max(Math.hypot(dx, dy), 1e-3);
+        if (d > CFG.RANGE) continue;
+        const f = CFG.K * o.q * w.q / ((d + CFG.D0) * (d + CFG.D0));
+        o.ax += f * dx / d / o.m; o.ay += f * dy / d / o.m;
+      }
+    }
+    // gravity wells: acceleration independent of mass
+    for (const g of sim.wells) {
+      const soft = (g.soft || 40) * (g.soft || 40);
+      for (const p of P) { const dx = g.x - p.x, dy = g.y - p.y, d2 = dx * dx + dy * dy + soft, d = Math.sqrt(d2), a = g.gm / d2; p.ax += a * dx / d; p.ay += a * dy / d; }
+      for (const o of O) { if (o.kind === 'mote') continue; const dx = g.x - o.x, dy = g.y - o.y, d2 = dx * dx + dy * dy + soft, d = Math.sqrt(d2), a = g.gm / d2; o.ax += a * dx / d; o.ay += a * dy / d; }
+    }
+
+    // --- integrate
+    const pd = Math.exp(-CFG.DRAG * h), od = Math.exp(-CFG.OBJ_DRAG * h);
+    for (const p of P) {
+      const am = Math.hypot(p.ax, p.ay); if (am > CFG.MAX_ACC) { p.ax *= CFG.MAX_ACC / am; p.ay *= CFG.MAX_ACC / am; }
+      p.vx = (p.vx + p.ax * h) * pd; p.vy = (p.vy + p.ay * h) * pd;
+      p.x += p.vx * h; p.y += p.vy * h;
+    }
+    for (const o of O) {
+      const am = Math.hypot(o.ax, o.ay); if (am > CFG.MAX_OBJ_ACC) { o.ax *= CFG.MAX_OBJ_ACC / am; o.ay *= CFG.MAX_OBJ_ACC / am; }
+      o.vx = (o.vx + o.ax * h) * od; o.vy = (o.vy + o.ay * h) * od;
+      o.x += o.vx * h; o.y += o.vy * h;
+    }
+
+    // --- collisions
+    for (const p of P) for (const w of sim.walls) {
+      if (w.dead) continue;
+      const hit = wallHit(p.x, p.y, rad(p.m), w); if (!hit) continue;
+      const res = bounce(p, hit, w, p.m);
+      if (res.heat > 0) { addHeat(sim, res.heat); if (res.heat > 1500 && sim.rng() < 0.4) spark(sim, p.x - hit.nx * rad(p.m), p.y - hit.ny * rad(p.m), '#ffd9a0', 1); }
+      if (w.kind === 'ice') {
+        const q = CFG.ICE_K * st.melt * sim.T * h;
+        w.heat += q; sim.T = Math.max(0, sim.T - q * 0.25);
+      }
+      if (res.impact > CFG.V_HARD) {
+        const loss = p.m * 0.25; p.m -= loss; p.q *= 0.75; sim.lost += loss;
+        spark(sim, p.x, p.y, '#ff5a4a', 4); if (!sim.hardWarned) { sim.hardWarned = true; toast(sim, 'Hard impact! Slow down near walls'); }
+      }
+    }
+    for (const o of O) for (const w of sim.walls) {
+      if (w.dead) continue;
+      const hit = wallHit(o.x, o.y, o.r, w); if (!hit) continue;
+      bounce(o, hit, w, o.m, o.kind === 'shot' ? 0.6 : null);
+      if (w.kind === 'ice' && o.heat > 0) { w.heat += o.heat; o.heat = 0; spark(sim, o.x, o.y, '#9fe7ff', 5); }
+    }
+    for (const w of sim.walls) if (w.kind === 'ice' && w.heat >= w.cap && !w.dead) { w.dead = true; spark(sim, w.x + w.w / 2, w.y + w.h / 2, '#9fe7ff', 24); toast(sim, 'The ice melts'); }
+
+    // particles keep apart
+    for (let i = 0; i < P.length; i++) for (let j = i + 1; j < P.length; j++) {
+      const a = P[i], b = P[j], dx = b.x - a.x, dy = b.y - a.y, rr = rad(a.m) + rad(b.m);
+      const d2 = dx * dx + dy * dy; if (d2 >= rr * rr) continue;
+      const d = Math.sqrt(d2) || 1e-3, ov = (rr - d) * 0.5, nx = dx / d, ny = dy / d;
+      a.x -= nx * ov * 0.5; a.y -= ny * ov * 0.5; b.x += nx * ov * 0.5; b.y += ny * ov * 0.5;
+    }
+    // particles against free objects
+    for (const p of P) { if (p.dead) continue; for (const o of O) { if (o.dead || p.dead) continue; contactPO(sim, p, o); } }
+    // objects against each other (shots can feed drifters)
+    for (let i = 0; i < O.length; i++) for (let j = i + 1; j < O.length; j++) {
+      const a = O[i], b = O[j]; if (a.dead || b.dead || a.kind === 'mote' || b.kind === 'mote') continue;
+      contactOO(sim, a, b);
+    }
+    sim.parts = P.filter((p) => !p.dead);
+    sim.objs = O.filter((o) => !o.dead);
+    sim.walls = sim.walls.filter((w) => !w.dead);
+  }
+
+  function wallHit(x, y, r, w) {
+    const qx = clamp(x, w.x, w.x + w.w), qy = clamp(y, w.y, w.y + w.h);
+    const dx = x - qx, dy = y - qy, d2 = dx * dx + dy * dy;
+    if (d2 >= r * r) return null;
+    if (d2 > 1e-9) { const d = Math.sqrt(d2); return { nx: dx / d, ny: dy / d, pen: r - d }; }
+    const l = x - w.x, rt = w.x + w.w - x, t = y - w.y, b = w.y + w.h - y, m = Math.min(l, rt, t, b);
+    if (m === l) return { nx: -1, ny: 0, pen: l + r };
+    if (m === rt) return { nx: 1, ny: 0, pen: rt + r };
+    if (m === t) return { nx: 0, ny: -1, pen: t + r };
+    return { nx: 0, ny: 1, pen: b + r };
+  }
+
+  // bounce a body off an immovable wall; returns the heat (lost kinetic energy) and impact speed
+  function bounce(c, hit, w, mass, eOverride) {
+    c.x += hit.nx * hit.pen; c.y += hit.ny * hit.pen;
+    const vn = c.vx * hit.nx + c.vy * hit.ny;
+    if (vn >= 0) return { heat: 0, impact: 0 };
+    const ke0 = 0.5 * mass * (c.vx * c.vx + c.vy * c.vy);
+    const e = -vn < 25 ? 0 : (eOverride != null ? eOverride : w.e);
+    c.vx -= (1 + e) * vn * hit.nx; c.vy -= (1 + e) * vn * hit.ny;
+    const tx = -hit.ny, ty = hit.nx, vt = c.vx * tx + c.vy * ty;
+    const maxdv = w.mu * (1 + e) * (-vn), dv = clamp(vt, -maxdv, maxdv);
+    c.vx -= dv * tx; c.vy -= dv * ty;
+    const ke1 = 0.5 * mass * (c.vx * c.vx + c.vy * c.vy);
+    return { heat: Math.max(0, ke0 - ke1), impact: -vn };
+  }
+
+  function elastic(a, b, nx, ny, e, overlap) {
+    const ma = a.m, mb = b.m, tot = ma + mb;
+    a.x += nx * overlap * (mb / tot); a.y += ny * overlap * (mb / tot);
+    b.x -= nx * overlap * (ma / tot); b.y -= ny * overlap * (ma / tot);
+    const vn = (a.vx - b.vx) * nx + (a.vy - b.vy) * ny;
+    if (vn >= 0) return 0;
+    const ee = -vn < 25 ? 0 : e;
+    const j = -(1 + ee) * vn / (1 / ma + 1 / mb);
+    a.vx += j / ma * nx; a.vy += j / ma * ny; b.vx -= j / mb * nx; b.vy -= j / mb * ny;
+    const mu = ma * mb / tot;
+    return 0.5 * mu * (1 - ee * ee) * vn * vn;     // kinetic energy lost
+  }
+
+  // merge rule: a body may absorb another when gentle and charge-compatible; the heavier wins
+  function mergeInto(sim, big, small, big_is_particle) {
+    const m = big.m + small.m;
+    const released = (big.q * small.q < 0) ? Math.min(Math.abs(big.q), Math.abs(small.q)) : 0;
+    big.vx = (big.vx * big.m + small.vx * small.m) / m; big.vy = (big.vy * big.m + small.vy * small.m) / m;
+    big.q += small.q;
+    if (!big_is_particle) big.r = Math.sqrt(big.r * big.r + small.r * small.r);
+    big.m = m;
+    small.dead = true;
+    if (released > 0) { sim.T = Math.min(150, sim.T + 2.5 * released); spark(sim, big.x, big.y, '#fff3b0', Math.min(12, 3 + Math.round(released * 3))); }
+  }
+
+  function contactPO(sim, p, o) {
+    const dx = p.x - o.x, dy = p.y - o.y, rp = rad(p.m), rr = rp + o.r;
+    const d2 = dx * dx + dy * dy; if (d2 >= rr * rr) return;
+    const d = Math.sqrt(d2) || 1e-3, nx = dx / d, ny = dy / d;
+    const closing = -((p.vx - o.vx) * nx + (p.vy - o.vy) * ny);
+    const own = o.owner === 'player' && o.age > 0.5;
+    const compat = o.kind !== 'rock' && (p.q * o.q <= 0 || own);
+    const limit = o.kind === 'mote' ? CFG.V_MERGE * 1.8 : CFG.V_MERGE;
+    if (compat && closing < limit) {
+      if (o.kind === 'mote' || p.m >= o.m) { mergeInto(sim, p, o, true); }
+      else {
+        // the object eats the particle
+        o.x = (o.x * o.m + p.x * p.m) / (o.m + p.m); o.y = (o.y * o.m + p.y * p.m) / (o.m + p.m);
+        const pr = rad(p.m); const tmp = { vx: p.vx, vy: p.vy, m: p.m, q: p.q, r: pr, dead: false };
+        mergeInto(sim, o, tmp, false); p.dead = true;
+        if (!sim.eatenWarned) { sim.eatenWarned = true; toast(sim, 'Something heavier absorbed part of you'); }
+      }
+      return;
+    }
+    const lost = elastic(p, o, nx, ny, o.kind === 'rock' ? 0.3 : 0.5, rr - d);
+    addHeat(sim, lost);
+    if (closing > CFG.V_HARD && o.kind !== 'mote') { const loss = p.m * 0.25; p.m -= loss; p.q *= 0.75; sim.lost += loss; spark(sim, p.x, p.y, '#ff5a4a', 4); }
+  }
+
+  function contactOO(sim, a, b) {
+    const dx = a.x - b.x, dy = a.y - b.y, rr = a.r + b.r;
+    const d2 = dx * dx + dy * dy; if (d2 >= rr * rr) return;
+    const d = Math.sqrt(d2) || 1e-3, nx = dx / d, ny = dy / d;
+    const closing = -((a.vx - b.vx) * nx + (a.vy - b.vy) * ny);
+    const feedable = (x) => x.kind === 'drifter';
+    if (((a.kind === 'shot' && feedable(b)) || (b.kind === 'shot' && feedable(a))) && closing < CFG.V_MERGE * 2.5) {
+      const shot = a.kind === 'shot' ? a : b, dr = shot === a ? b : a;
+      if (shot.q * dr.q <= 0) { dr.heat += shot.heat; mergeInto(sim, dr, shot, false); return; }
+    }
+    elastic(a, b, nx, ny, 0.5, rr - d);
+  }
+
+  function frameUpdate(sim, dt) {
+    updateStats(sim);
+    sim.cd = Math.max(0, sim.cd - dt); sim.tcd = Math.max(0, sim.tcd - dt);
+    for (const o of sim.objs) o.age += dt;
+    const P = sim.parts, st = STATES[sim.state];
+    const frac = (z) => { if (!P.length) return 0; let n = 0; for (const p of P) if (p.x >= z.x && p.x <= z.x + z.w && p.y >= z.y && p.y <= z.y + z.h) n++; return n / P.length; };
+
+    // temperature: leaks to the surroundings, zones heat or cool
+    sim.T -= sim.T * st.leak * dt;
+    for (const z of sim.zones) {
+      if (z.kind !== 'hot' && z.kind !== 'cold') continue;
+      const f = frac(z); if (f <= 0) continue;
+      if (z.kind === 'hot' && z.temp > sim.T) sim.T += (z.temp - sim.T) * 0.7 * f * dt;
+      if (z.kind === 'cold' && z.temp < sim.T) sim.T += (z.temp - sim.T) * 1.4 * f * dt;
+    }
+    sim.T = clamp(sim.T, 0, 150);
+
+    // charge relaxes toward the state's native charge, shedding heat
+    for (const p of P) {
+      const target = st.q * p.m, dq = target - p.q;
+      if (Math.abs(dq) > 1e-6) { const ch = dq * (1 - Math.exp(-0.3 * dt)); p.q += ch; sim.T = Math.min(150, sim.T + 0.8 * Math.abs(ch) / Math.max(1, sim.M / 10)); }
+    }
+
+    // comfort band: excitation decays, overheating forces a transition or burns mass
+    if (sim.T > st.band[1]) {
+      if (st.over && sim.unlocked.has(st.over)) { toast(sim, st.name + ' overheats into ' + STATES[st.over].name); applyState(sim, st.over); }
+      else { damage(sim, 0.05 * (sim.T - st.band[1]) * dt); if (!sim.overheatFlag) { sim.overheatFlag = true; toast(sim, 'Overheating! You are burning away'); } }
+    } else sim.overheatFlag = false;
+    if (sim.T < st.band[0] && st.under && sim.unlocked.has(st.under)) { toast(sim, st.name + ' decays into ' + STATES[st.under].name); applyState(sim, st.under); }
+
+    // split particles that grew too big, drop dust
+    const out = [];
+    for (const p of sim.parts) {
+      if (p.m < 0.1 * STATES[sim.state].unit) { sim.lost += p.m; continue; }
+      if (p.m > 1.6 * STATES[sim.state].unit) {
+        const a = sim.rng() * TAU, o = rad(p.m) * 0.4;
+        out.push({ id: sim.nextId++, x: p.x + Math.cos(a) * o, y: p.y + Math.sin(a) * o, vx: p.vx, vy: p.vy, m: p.m / 2, q: p.q / 2, ax: 0, ay: 0 });
+        p.x -= Math.cos(a) * o; p.y -= Math.sin(a) * o; p.m /= 2; p.q /= 2;
+      }
+      out.push(p);
+    }
+    sim.parts = out;
+    updateStats(sim);
+
+    // goal and death
+    for (const z of sim.zones) {
+      if (z.kind !== 'goal') continue;
+      const f = frac(z);
+      if (f >= 0.5) {
+        const need = sim.level.needMass || 0;
+        if (sim.M >= need) { sim.status = 'won'; toast(sim, 'Level complete'); }
+        else if (sim.t - sim.goalWarn > 3) { sim.goalWarn = sim.t; toast(sim, 'The exit needs mass ' + need + ' (you have ' + sim.M.toFixed(1) + ')'); }
+      }
+    }
+    if (sim.M < CFG.MIN_MASS && sim.status === 'play') { sim.status = 'dead'; toast(sim, 'The swarm dissipated'); }
+  }
+
+  const api = { CFG, STATES, createSim, step, transition, eject, availableEdges, rad, addObj, applyState, regroup };
+  if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.Quanta = Object.assign(root.Quanta || {}, { sim: api });
+})(typeof window !== 'undefined' ? window : globalThis);
