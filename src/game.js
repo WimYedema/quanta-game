@@ -2,6 +2,7 @@
 (function () {
   'use strict';
   const Q = window.Quanta, S = Q.sim, levels = Q.levels, STATES = S.STATES;
+  const builtinCount = levels.length;
   // levels made in the editor (stored in this browser) follow the built-in ones
   try { for (const sp of JSON.parse(localStorage.getItem('quanta.custom') || '[]')) { try { levels.push(Q.builder.compile(sp)); } catch (e) { /* skip a broken level */ } } } catch (e) { /* storage unavailable */ }
   const canvas = document.getElementById('c'), ctx = canvas.getContext('2d');
@@ -40,8 +41,9 @@
   function headStart() { return sim.level.size.h - sim.level.start.y; }
   function viewSpan() { return headStart() + (SWARM_AT) * (H / scale); }               // world distance from the sweep edge to the top of the screen
   function scrollCamY() { const vh = H / scale; return Math.max(vh / 2, sim.bottom - headStart() - (SWARM_AT - 0.5) * vh); }
+  function keyHint() { const el = document.getElementById('keys'); if (!el) return; const t = ' · Esc back to the editor'; el.textContent = el.textContent.replace(t, '') + (levelIndex >= builtinCount ? t : ''); }
   function startLevel(i) {
-    levelIndex = (i + levels.length) % levels.length;
+    levelIndex = (i + levels.length) % levels.length; keyHint();
     sim = S.createSim(levels[levelIndex], (Math.random() * 1e9) | 0);
     updateScale(); sim.view = viewSpan(); sim.scrollScale = relax ? 0.5 : 1; aimAngle = 0;
     cam.x = sim.scroll ? sim.level.size.w / 2 : sim.cx; cam.y = sim.scroll ? scrollCamY() : sim.cy; uiKey = ''; shake = 0; sim.best = readBest(levelIndex);
@@ -68,6 +70,7 @@
     if (k === 'w' || k === 'a' || k === 's' || k === 'd') { const i = S.edgeKeys(sim)[k]; if (i != null) S.transition(sim, i); }
     else if (k === ' ') { e.preventDefault(); doEject(aimVec().x, aimVec().y); }
     else if (k === 'r') startLevel(levelIndex);
+    else if (k === 'escape' || k === 'l') { if (levelIndex >= builtinCount) { e.preventDefault(); location.href = 'editor.html?edit=' + (levelIndex - builtinCount); } }
     else if (k === 'm') { relax = !relax; try { localStorage.setItem('quanta.relax', relax ? '1' : '0'); } catch (err) { /* ignore */ } sim.scrollScale = relax ? 0.5 : 1; }
     else if (k === 'n' || k === 'enter') advance();
     else if (k === ']') startLevel(levelIndex + 1);
