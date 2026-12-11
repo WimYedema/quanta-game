@@ -122,6 +122,8 @@ The world scrolls upward (28–34 px/s). The bottom edge sweeps up and removes a
 
 **Playtest round 2.** Scroll and movement were too slow (scroll now 44–54 px/s, acceleration 700). Absorbing bolts made mass free, so a fat swarm now gets sluggish above mass 26. Turrets lead their target, some alternate polarity, and *alpha* bolts are uncharged and fast: charge cannot deflect or absorb them, so you have to dodge. **Relax / Challenge** (key M) halves the sweep speed, in the spirit of Smash Hit's modes. Level 8, *Alternator*, chains Plus-only and Minus-only doors that must be crossed through Neutral, to make state changes the main verb. Open: traits as independent axes (charge x heat x mass) instead of one fixed state graph.
 
+**Pull / spread.** Hold E or Shift (or the Pull button) to multiply swarm cohesion by up to 6 so that stragglers are dragged through narrow gates (about 42 of 45 Hot circles through a tiny sieve in 3 s, against 33 without it); Q or Spread loosens it. The scroll was raised another 25% (55–68 px/s).
+
 **Set trajectories.** Any drifter can carry a `track`: a sine sweep or a looping polyline. The track is a soft spring, so charge forces, wells and your ejected particles push the enemy off it and it drifts back. Players learn the pattern and can then exploit it, for example herding a hunter into a wall or another enemy.
 
 ## Levels in the prototype

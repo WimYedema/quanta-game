@@ -15,7 +15,7 @@
     OBJ_DRAG: 0.35,        // free-object damping, 1/s
     COH_LOCAL: 5, COH_GLOBAL: 0.5, COH_R: 70,   // swarm cohesion
     K: 300000, D0: 24, RANGE: 300,              // Coulomb-like force
-    MAX_ACC: 700, MAX_OBJ_ACC: 400,
+    MAX_ACC: 1100, MAX_OBJ_ACC: 400,
     M_SOFT: 26,            // swarm mass above which the swarm gets sluggish
     V_MERGE: 150,          // max closing speed for two bodies to merge
     V_HARD: 380,           // impact speed that damages a particle
@@ -57,7 +57,7 @@
       level, rng, t: 0, status: 'play', state: 'N', T: level.startT || 0,
       parts: [], objs: [], walls: [], zones: [], wells: [],
       fx: [], toasts: [], nextId: 1,
-      input: { x: 0, y: 0 }, cd: 0, tcd: 0,
+      input: { x: 0, y: 0, pull: 0 }, cd: 0, tcd: 0,
       cx: 0, cy: 0, M: 0, vx: 0, vy: 0,
       lost: 0, goalWarn: 0, overheatFlag: false,
       unlocked: new Set(level.states),
@@ -331,6 +331,8 @@
     const P = sim.parts, O = sim.objs, st = STATES[sim.state], inp = sim.input;
     if (!P.length) return;
     const R2 = CFG.COH_R * CFG.COH_R;
+    // pull > 0 squeezes the swarm together (to pass narrow gates), pull < 0 lets it spread out
+    const pull = Math.max(-1, Math.min(1, inp.pull || 0)), coh = pull > 0 ? 1 + pull * 5 : 1 + pull * 0.85;
 
     // --- accelerations on the swarm
     // a fat swarm is a sluggish swarm: acceleration falls off with mass above M_SOFT
@@ -343,8 +345,8 @@
         const b = P[j], dx = b.x - a.x, dy = b.y - a.y;
         if (dx * dx + dy * dy < R2) { sx += b.x; sy += b.y; c++; }
       }
-      a.ax += CFG.COH_LOCAL * (sx / c - a.x) + CFG.COH_GLOBAL * (sim.cx - a.x);
-      a.ay += CFG.COH_LOCAL * (sy / c - a.y) + CFG.COH_GLOBAL * (sim.cy - a.y);
+      a.ax += coh * (CFG.COH_LOCAL * (sx / c - a.x) + CFG.COH_GLOBAL * (sim.cx - a.x));
+      a.ay += coh * (CFG.COH_LOCAL * (sy / c - a.y) + CFG.COH_GLOBAL * (sim.cy - a.y));
     }
 
     // --- forces on and from free objects

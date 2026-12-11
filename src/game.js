@@ -26,6 +26,7 @@
   const joy = { id: null, ox: 0, oy: 0, x: 0, y: 0, active: false };
   const mouse = { x: 0, y: 0, has: false };
   let relax = false; try { relax = localStorage.getItem('quanta.relax') === '1'; } catch (err) { /* ignore */ }
+  let pullHold = 0;
   let lastDir = { x: 1, y: 0 };
 
   function bestKey(i) { return 'quanta.best.' + i; }
@@ -97,6 +98,7 @@
     if (joy.active) { const dx = joy.x - joy.ox, dy = joy.y - joy.oy, d = Math.hypot(dx, dy); if (d > 8) { const m = Math.min(1, d / 60); x = dx / d * m; y = dy / d * m; } }
     const l = Math.hypot(x, y); if (l > 1) { x /= l; y /= l; }
     sim.input.x = x; sim.input.y = y;
+    sim.input.pull = Math.max(-1, Math.min(1, ((keys.has('shift') || keys.has('e') || pullHold > 0) ? 1 : 0) - ((keys.has('q') || pullHold < 0) ? 1 : 0)));
     if (l > 0.2) lastDir = { x: x / l, y: y / l };
   }
 
@@ -113,6 +115,12 @@
       b.addEventListener('pointerdown', (e) => { e.preventDefault(); e.stopPropagation(); S.transition(sim, i); });
       ui.appendChild(b);
     });
+    for (const [label, v] of [['Spread', -1], ['Pull', 1]]) {
+      const pb = document.createElement('button'); pb.textContent = label; pb.className = 'eject';
+      pb.addEventListener('pointerdown', (e) => { e.preventDefault(); e.stopPropagation(); pullHold = v; });
+      for (const ev of ['pointerup', 'pointercancel', 'pointerleave']) pb.addEventListener(ev, () => { if (pullHold === v) pullHold = 0; });
+      ui.appendChild(pb);
+    }
     const eb = document.createElement('button');
     eb.textContent = 'Eject';
     eb.className = 'eject';
