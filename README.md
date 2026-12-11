@@ -36,3 +36,7 @@ npm test        # conservation laws, interaction rules, scripted bots
 ## Deploy
 
 GitHub Pages: Settings → Pages → deploy from branch `main`, folder `/ (root)`.
+
+## Level editor
+
+Open `editor.html` (next to `index.html`). Pick items from the list (wall rows with gaps, sieves, moving gaps, ice, furnace/cold/force zones, turrets, drifters, motes), edit their properties in the sidebar and click or drag on the preview to place them. **Play** opens the level in the game; custom levels follow the built-in ones (`?level=12` and up). Levels are stored in this browser; use *Show this level as text* / *Import* to back up or share one.

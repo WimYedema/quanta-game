@@ -2,6 +2,8 @@
 (function () {
   'use strict';
   const Q = window.Quanta, S = Q.sim, levels = Q.levels, STATES = S.STATES;
+  // levels made in the editor (stored in this browser) follow the built-in ones
+  try { for (const sp of JSON.parse(localStorage.getItem('quanta.custom') || '[]')) { try { levels.push(Q.builder.compile(sp)); } catch (e) { /* skip a broken level */ } } } catch (e) { /* storage unavailable */ }
   const canvas = document.getElementById('c'), ctx = canvas.getContext('2d');
   const ui = document.getElementById('ui');
 
@@ -33,11 +35,16 @@
   function readBest(i) { try { const v = parseFloat(localStorage.getItem(bestKey(i))); return v > 0 ? v : null; } catch (e) { return null; } }
   function writeBest(i, t) { try { localStorage.setItem(bestKey(i), String(t)); } catch (e) { /* storage unavailable */ } }
 
+  // In scrolling levels the swarm sits about 70% of the way down the screen; the sweep edge is usually below the screen.
+  const SWARM_AT = 0.7;
+  function headStart() { return sim.level.size.h - sim.level.start.y; }
+  function viewSpan() { return headStart() + (SWARM_AT) * (H / scale); }               // world distance from the sweep edge to the top of the screen
+  function scrollCamY() { const vh = H / scale; return Math.max(vh / 2, sim.bottom - headStart() - (SWARM_AT - 0.5) * vh); }
   function startLevel(i) {
     levelIndex = (i + levels.length) % levels.length;
     sim = S.createSim(levels[levelIndex], (Math.random() * 1e9) | 0);
-    updateScale(); sim.view = H / scale; sim.scrollScale = relax ? 0.5 : 1; aimAngle = 0;
-    cam.x = sim.scroll ? sim.level.size.w / 2 : sim.cx; cam.y = sim.scroll ? sim.bottom - sim.view / 2 : sim.cy; uiKey = ''; shake = 0; sim.best = readBest(levelIndex);
+    updateScale(); sim.view = viewSpan(); sim.scrollScale = relax ? 0.5 : 1; aimAngle = 0;
+    cam.x = sim.scroll ? sim.level.size.w / 2 : sim.cx; cam.y = sim.scroll ? scrollCamY() : sim.cy; uiKey = ''; shake = 0; sim.best = readBest(levelIndex);
     try { history.replaceState(null, '', '?level=' + (levelIndex + 1)); } catch (e) { /* file:// */ }
   }
   const q = new URLSearchParams(location.search);
@@ -368,6 +375,10 @@
     ctx.fillStyle = hot ? '#ff5a4a' : '#ffcf7a'; ctx.fillRect(gx + 180 * Math.min(1, sim.T / tm) - 2, gy - 3, 4, 16);
     ctx.fillStyle = '#9aa7ba'; ctx.fillText('heat ' + Math.round(sim.T), 204, 92);
     drawGraph(W - 162, 12);
+    if (sim.scroll && sim.status === 'play') {                               // the sweep edge is below the screen: warn when it closes in
+      const d = sim.bottom - sim.cy, a = Math.max(0, Math.min(0.85, 1 - (d - 90) / 230)) * (0.7 + 0.3 * Math.sin(t * 8));
+      if (a > 0.02 && (sim.bottom - cam.y) * scale + H / 2 > H) { const g = ctx.createLinearGradient(0, H - 70, 0, H); g.addColorStop(0, 'rgba(201,160,255,0)'); g.addColorStop(1, 'rgba(201,160,255,' + a + ')'); ctx.fillStyle = g; ctx.fillRect(0, H - 70, W, 70); }
+    }
     if (sim.scroll) {
       const y0 = 160, y1 = H - 30, f = (y) => y1 - (y1 - y0) * Math.max(0, Math.min(1, 1 - y / L.size.h)), x = W - 18;
       ctx.fillStyle = 'rgba(255,255,255,0.10)'; ctx.fillRect(x - 2, y0, 4, y1 - y0);
@@ -426,7 +437,7 @@
     const dt = Math.min(0.1, (now - prev) / 1000); prev = now; acc += dt;
     if (sim.scroll) { aimAngle += ((keys.has('e') ? 1 : 0) - (keys.has('q') ? 1 : 0)) * 2.4 * dt; aimAngle = Math.max(-1.3, Math.min(1.3, aimAngle)); }
     readInput();
-    sim.view = H / scale;
+    sim.view = viewSpan();
     while (acc >= 1 / 60) { S.step(sim, 1 / 60); acc -= 1 / 60; }
     buildButtons();
     if (sim.status === 'won' && !sim.recorded) {
@@ -436,7 +447,7 @@
 
     // camera follows the swarm; the view is centred when the level is smaller than the screen
     const L = sim.level, vw = W / scale, vh = H / scale;
-    if (sim.scroll) { cam.x = L.size.w / 2; cam.y = Math.max(vh / 2, sim.bottom - vh / 2); }
+    if (sim.scroll) { cam.x = L.size.w / 2; cam.y = scrollCamY(); }
     const tx = vw >= L.size.w ? L.size.w / 2 : Math.max(vw / 2, Math.min(L.size.w - vw / 2, sim.cx));
     const ty = vh >= L.size.h ? L.size.h / 2 : Math.max(vh / 2, Math.min(L.size.h - vh / 2, sim.cy));
     if (!sim.scroll) { cam.x += (tx - cam.x) * Math.min(1, dt * 6); cam.y += (ty - cam.y) * Math.min(1, dt * 6); }

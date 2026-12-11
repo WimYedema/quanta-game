@@ -1,0 +1,39 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Quanta · level editor</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #080b12; color: #cdd6e4; font: 13px system-ui, sans-serif; }
+  #app { display: flex; height: 100%; }
+  #side { width: 340px; overflow-y: auto; padding: 12px; box-sizing: border-box; background: #0d1220; border-right: 1px solid #1f2a44; }
+  #main { flex: 1; position: relative; min-width: 0; }
+  canvas { width: 100%; height: 100%; display: block; cursor: crosshair; }
+  h3 { margin: 14px 0 6px; font-size: 12px; text-transform: uppercase; letter-spacing: .08em; color: #8da2c9; }
+  label { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 3px 0; }
+  label.check { justify-content: flex-start; }
+  input[type=number], input[type=text], select, textarea { background: #151c30; color: #e6ecf8; border: 1px solid #2a3552; border-radius: 4px; padding: 3px 5px; width: 150px; box-sizing: border-box; font: inherit; }
+  textarea { width: 100%; height: 56px; }
+  button { background: #18223b; color: #dbe4f5; border: 1px solid #34456f; border-radius: 5px; padding: 5px 9px; cursor: pointer; font: inherit; }
+  button:hover { background: #22305a; }
+  button.primary { background: #1d5a3c; border-color: #3fae7a; }
+  button.danger { border-color: #8a3a3a; }
+  .row { display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 0; }
+  .item { display: block; width: 100%; text-align: left; margin: 2px 0; }
+  .item.sel { border-color: #ffd36b; background: #2a2a18; }
+  #status { position: absolute; left: 10px; bottom: 8px; background: rgba(8,11,18,.85); padding: 4px 8px; border-radius: 4px; color: #9fb4de; }
+  #hint { position: absolute; right: 10px; top: 8px; background: rgba(8,11,18,.85); padding: 4px 8px; border-radius: 4px; color: #9fb4de; max-width: 320px; }
+  #io { width: 100%; height: 90px; font: 11px monospace; }
+</style>
+</head>
+<body>
+<div id="app">
+  <div id="side"></div>
+  <div id="main"><canvas id="cv"></canvas><div id="hint">Click or drag on the level to move the selected item. Mouse wheel scrolls. Up is the exit, the swarm starts near the bottom.</div><div id="status"></div></div>
+</div>
+<script src="src/builder.js"></script>
+<script src="src/levels.js"></script>
+<script src="src/editor.js"></script>
+</body>
+</html>

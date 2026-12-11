@@ -1,0 +1,126 @@
+/* Quanta — simple level editor: a list of items plus a live preview. Levels are stored in this browser
+ * (localStorage 'quanta.custom') and appear after the built-in levels in the game. */
+(function () {
+  'use strict';
+  const B = window.Quanta.builder, builtinCount = window.Quanta.levels.length;
+  const KEY = 'quanta.custom';
+  const side = document.getElementById('side'), cv = document.getElementById('cv'), ctx = cv.getContext('2d'), statusEl = document.getElementById('status');
+
+  let specs = [];
+  try { specs = JSON.parse(localStorage.getItem(KEY) || '[]'); } catch (e) { specs = []; }
+  if (!specs.length) specs = [starter()];
+  let cur = Math.min(specs.length - 1, Math.max(0, parseInt(new URLSearchParams(location.search).get('edit') || '0', 10) || 0)), sel = -1, scrollY = 0, sc = 1, dragging = false, io = '';
+
+  function starter() {
+    const sp = B.newSpec(); sp.name = 'My level'; sp.length = 1800;
+    sp.items = [Object.assign(B.defaults('row'), { y: 1200, x0: 120, x1: 360 }), Object.assign(B.defaults('row'), { y: 850, x0: 280, x1: 520, filter: 'plus' }), Object.assign(B.defaults('motes'), { y: 1050 })];
+    return sp;
+  }
+  const spec = () => specs[cur];
+  function save() { try { localStorage.setItem(KEY, JSON.stringify(specs)); statusEl.textContent = 'saved in this browser'; } catch (e) { statusEl.textContent = 'could not save (storage unavailable)'; } draw(); }
+
+  // ------------------------------------------------------------ sidebar
+  const el = (tag, props, kids) => { const e = document.createElement(tag); Object.assign(e, props || {}); for (const k of kids || []) e.append(k); return e; };
+  function field(f, obj, onchange) {
+    let input;
+    if (f.t === 'sel') { input = el('select'); for (const [v, l] of f.o) input.append(el('option', { value: v, textContent: l })); input.value = obj[f.k] != null ? obj[f.k] : f.d; }
+    else if (f.t === 'bool') { input = el('input', { type: 'checkbox', checked: !!obj[f.k] }); }
+    else if (f.t === 'area') { input = el('textarea', { value: obj[f.k] != null ? obj[f.k] : f.d }); }
+    else if (f.t === 'text') { input = el('input', { type: 'text', value: obj[f.k] != null ? obj[f.k] : f.d }); }
+    else { input = el('input', { type: 'number', value: obj[f.k] != null ? obj[f.k] : f.d, step: 'any' }); }
+    input.addEventListener('change', () => { obj[f.k] = f.t === 'bool' ? input.checked : f.t === 'num' ? parseFloat(input.value) : input.value; save(); if (f.k === 'name') renderSide(); });
+    return el('label', { className: f.t === 'bool' ? 'check' : '' }, f.t === 'bool' ? [input, f.l] : [f.l, input]);
+  }
+  function renderSide() {
+    side.innerHTML = '';
+    const sp = spec();
+    const pick = el('select', { style: 'width:100%' });
+    specs.forEach((s, i) => pick.append(el('option', { value: i, textContent: (builtinCount + i + 1) + ' · ' + s.name })));
+    pick.value = cur; pick.addEventListener('change', () => { cur = +pick.value; sel = -1; fit(); renderSide(); draw(); });
+    side.append(el('h3', { textContent: 'Level' }), pick);
+    side.append(el('div', { className: 'row' }, [
+      el('button', { className: 'primary', textContent: '▶ Play', onclick: () => { save(); window.open('index.html?level=' + (builtinCount + cur + 1), '_blank'); } }),
+      el('button', { textContent: 'New', onclick: () => { specs.push(Object.assign(B.newSpec(), { name: 'Level ' + (specs.length + 1) })); cur = specs.length - 1; sel = -1; save(); fit(); renderSide(); } }),
+      el('button', { textContent: 'Copy', onclick: () => { specs.push(JSON.parse(JSON.stringify(sp))); specs[specs.length - 1].name += ' copy'; cur = specs.length - 1; save(); renderSide(); } }),
+      el('button', { className: 'danger', textContent: 'Delete', onclick: () => { if (confirm('Delete this level?')) { specs.splice(cur, 1); if (!specs.length) specs.push(starter()); cur = Math.max(0, cur - 1); sel = -1; save(); fit(); renderSide(); } } }),
+    ]));
+    side.append(el('h3', { textContent: 'Settings' }));
+    for (const f of B.SETTINGS) side.append(field(f, sp, () => {}));
+    const stRow = el('div', { className: 'row' }, ['P', 'M', 'D', 'H'].map((s) => {
+      const c = el('input', { type: 'checkbox', checked: sp.states.includes(s) });
+      c.addEventListener('change', () => { sp.states = c.checked ? sp.states.concat(s) : sp.states.filter((x) => x !== s); save(); });
+      return el('label', { className: 'check' }, [c, { P: 'Plus', M: 'Minus', D: 'Dense', H: 'Hot' }[s]]);
+    }));
+    side.append(el('h3', { textContent: 'States the player may use (Neutral always)' }), stRow);
+    side.append(el('h3', { textContent: 'Items (' + sp.items.length + ')' }));
+    sp.items.forEach((it, i) => side.append(el('button', { className: 'item' + (i === sel ? ' sel' : ''), textContent: B.ITEMS[it.type].label + (it.y != null ? '  ·  y ' + Math.round(it.y) : ''), onclick: () => { sel = i; renderSide(); draw(); } })));
+    const add = el('select', { style: 'flex:1' }); for (const [k, v] of Object.entries(B.ITEMS)) add.append(el('option', { value: k, textContent: v.label }));
+    side.append(el('div', { className: 'row' }, [add, el('button', { textContent: '+ Add', onclick: () => { const it = B.defaults(add.value); it.y = Math.round((scrollY + cv.clientHeight / sc / 2) / 10) * 10; sp.items.push(it); sel = sp.items.length - 1; save(); renderSide(); } })]));
+    if (sel >= 0 && sp.items[sel]) {
+      const it = sp.items[sel];
+      side.append(el('h3', { textContent: 'Selected: ' + B.ITEMS[it.type].label }));
+      for (const f of B.ITEMS[it.type].fields) side.append(field(f, it, () => {}));
+      side.append(el('div', { className: 'row' }, [
+        el('button', { className: 'danger', textContent: 'Remove item', onclick: () => { sp.items.splice(sel, 1); sel = -1; save(); renderSide(); } }),
+        el('button', { textContent: 'Duplicate', onclick: () => { const c = JSON.parse(JSON.stringify(it)); if (c.y != null) c.y -= 120; sp.items.push(c); sel = sp.items.length - 1; save(); renderSide(); } })]));
+    }
+    side.append(el('h3', { textContent: 'Share' }));
+    const ta = el('textarea', { id: 'io', value: io || JSON.stringify(sp) });
+    side.append(ta, el('div', { className: 'row' }, [
+      el('button', { textContent: 'Show this level as text', onclick: () => { io = JSON.stringify(spec()); ta.value = io; } }),
+      el('button', { textContent: 'Import text as new level', onclick: () => { try { const o = JSON.parse(ta.value); if (!o || !Array.isArray(o.items)) throw new Error('not a level'); specs.push(o); cur = specs.length - 1; sel = -1; io = ''; save(); fit(); renderSide(); } catch (e) { statusEl.textContent = 'could not read that: ' + e.message; } } })]));
+    side.append(el('p', { style: 'color:#7f93bb', textContent: 'Levels are stored in this browser. Copy the text to keep a backup or to send a level to someone.' }));
+  }
+
+  // ------------------------------------------------------------ preview
+  function fit() { const H = B.compile(spec()).size.h; scrollY = Math.max(-60, H - cv.clientHeight / sc + 40); }
+  function resize() { cv.width = cv.clientWidth * devicePixelRatio; cv.height = cv.clientHeight * devicePixelRatio; sc = Math.min(0.85, (cv.clientWidth - 40) / 700); draw(); }
+  const X = (x) => (x - 320) * sc + cv.clientWidth / 2, Y = (y) => (y - scrollY) * sc;
+  const COL = { plus: '#ff6a55', minus: '#4aa3ff', heavy: '#b48cff', tiny: '#ffb347', charged: '#e8eefc', fits: '#9ec5ff' };
+  const SC = { N: '#cdd6e4', P: '#ff6a55', M: '#4aa3ff', D: '#b48cff', H: '#ffb347' };
+  function draw() {
+    const w = cv.clientWidth, h = cv.clientHeight;
+    ctx.setTransform(devicePixelRatio, 0, 0, devicePixelRatio, 0, 0); ctx.fillStyle = '#080b12'; ctx.fillRect(0, 0, w, h);
+    let L; try { L = B.compile(spec()); } catch (e) { statusEl.textContent = 'cannot build this level: ' + e.message; return; }
+    const H = L.size.h;
+    ctx.fillStyle = '#0b0f1a'; ctx.fillRect(X(0), Y(0), 640 * sc, H * sc);
+    ctx.font = '10px system-ui'; ctx.textAlign = 'left';
+    for (let y = 0; y <= H; y += 100) { ctx.strokeStyle = y % 500 ? 'rgba(120,150,210,.07)' : 'rgba(120,150,210,.18)'; ctx.beginPath(); ctx.moveTo(X(0), Y(y)); ctx.lineTo(X(640), Y(y)); ctx.stroke(); ctx.fillStyle = '#566a94'; ctx.fillText(String(y), X(0) - 34, Y(y) + 3); }
+    for (const z of L.zones) {
+      const c = z.kind === 'hot' ? '255,120,40' : z.kind === 'cold' ? '80,170,255' : z.kind === 'goal' ? '80,255,160' : null, col = c || (z.kind === 'force' ? SC[z.to] : '#888');
+      ctx.fillStyle = c ? 'rgba(' + c + ',0.16)' : col + '33'; ctx.fillRect(X(z.x), Y(z.y), z.w * sc, z.h * sc);
+      ctx.fillStyle = c ? 'rgba(' + c + ',0.9)' : col; ctx.fillText(z.kind === 'force' ? 'FIELD → ' + z.to : z.kind.toUpperCase(), X(z.x) + 6, Y(z.y) + 13);
+    }
+    for (const wl of L.walls) {
+      if (wl.side || (wl.y < 0 && wl.h <= 40) || wl.y >= H) continue;
+      if (wl.kind === 'membrane') { const f = wl.filter, c = COL[f.kind] || '#fff'; ctx.fillStyle = c + (f.kind === 'fits' ? '88' : '55'); ctx.fillRect(X(wl.x), Y(wl.y), wl.w * sc, Math.max(2, wl.h * sc)); if (f.kind !== 'fits') { ctx.strokeStyle = c; ctx.strokeRect(X(wl.x), Y(wl.y), wl.w * sc, wl.h * sc); } }
+      else if (wl.kind === 'ice') { ctx.fillStyle = 'rgba(150,230,255,.45)'; ctx.fillRect(X(wl.x), Y(wl.y), wl.w * sc, wl.h * sc); }
+      else { ctx.fillStyle = wl.track ? '#33405f' : '#27324d'; ctx.fillRect(X(wl.x), Y(wl.y), wl.w * sc, Math.max(1.5, wl.h * sc)); }
+    }
+    for (const o of L.objs) {
+      const c = o.kind === 'mote' ? '#9aa7ba' : o.kind === 'turret' ? (o.q > 0 ? '#ff6a55' : o.q < 0 ? '#4aa3ff' : '#9aa7ba') : (o.q > 0 ? '#ff6a55' : '#4aa3ff');
+      ctx.fillStyle = c; ctx.beginPath(); ctx.arc(X(o.x), Y(o.y), (o.kind === 'mote' ? 3 : o.kind === 'turret' ? 8 : 10) * sc, 0, 6.3); ctx.fill();
+      if (o.kind === 'turret') { ctx.fillStyle = '#fff'; ctx.fillText(o.alpha ? 'α' : o.to ? '→' + o.to : o.alt ? '±' : o.q > 0 ? '+' : '−', X(o.x) - 3, Y(o.y) + 3); }
+    }
+    ctx.fillStyle = '#cdd6e4'; ctx.beginPath(); ctx.arc(X(L.start.x), Y(L.start.y), 14 * sc, 0, 6.3); ctx.fill(); ctx.fillText('start', X(L.start.x) + 20, Y(L.start.y) + 4);
+    ctx.strokeStyle = '#c9a0ff'; ctx.setLineDash([6, 5]); ctx.beginPath(); ctx.moveTo(X(0), Y(H)); ctx.lineTo(X(640), Y(H)); ctx.stroke(); ctx.setLineDash([]);
+    ctx.fillStyle = '#c9a0ff'; ctx.fillText('sweep edge starts here', X(0) + 6, Y(H) - 5);
+    const it = spec().items[sel];
+    if (it && it.y != null) { ctx.strokeStyle = '#ffd36b'; ctx.setLineDash([4, 4]); ctx.beginPath(); ctx.moveTo(X(-20), Y(it.y)); ctx.lineTo(X(660), Y(it.y)); ctx.stroke(); ctx.setLineDash([]); if (it.x != null) { ctx.beginPath(); ctx.arc(X(it.x), Y(it.y), 14 * sc, 0, 6.3); ctx.stroke(); } }
+    const secs = Math.round((H - L.start.y + L.start.y - 120) / L.scroll);
+    statusEl.textContent = (statusEl.textContent.startsWith('saved') || !statusEl.textContent ? '' : statusEl.textContent + ' · ') + 'length ' + H + ' px · about ' + secs + ' s to fly · ' + L.walls.length + ' walls, ' + L.objs.length + ' objects';
+  }
+  function place(e) {
+    const it = spec().items[sel]; if (!it) return;
+    const r = cv.getBoundingClientRect(), wx = (e.clientX - r.left - cv.clientWidth / 2) / sc + 320, wy = (e.clientY - r.top) / sc + scrollY;
+    if (it.y != null) it.y = Math.max(0, Math.round(wy / 10) * 10);
+    if (it.x != null && B.ITEMS[it.type].fields.some((f) => f.k === 'x')) it.x = Math.max(0, Math.min(640, Math.round(wx / 10) * 10));
+    draw();
+  }
+  cv.addEventListener('pointerdown', (e) => { dragging = true; cv.setPointerCapture(e.pointerId); place(e); });
+  cv.addEventListener('pointermove', (e) => { if (dragging) place(e); });
+  cv.addEventListener('pointerup', () => { if (dragging) { dragging = false; save(); renderSide(); } });
+  cv.addEventListener('wheel', (e) => { e.preventDefault(); scrollY += e.deltaY / sc; draw(); }, { passive: false });
+  window.addEventListener('resize', resize);
+  renderSide(); resize(); fit(); draw();
+})();

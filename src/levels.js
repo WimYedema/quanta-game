@@ -16,49 +16,8 @@
 (function (root) {
   'use strict';
 
-  const W = 640;                       // width of every scrolling level
-
-  function box(w, h) {
-    return [
-      { x: -40, y: -40, w: w + 80, h: 40 }, { x: -40, y: h, w: w + 80, h: 40 },
-      { x: -40, y: 0, w: 40, h: h, side: true }, { x: w, y: 0, w: 40, h: h, side: true },
-    ];
-  }
-  // a horizontal wall across the whole width with gaps; a gap may carry a membrane filter
-  function row(y, gaps, opts) {
-    const h = (opts && opts.h) || 30, kind = opts && opts.kind, out = [];
-    let x = 0;
-    for (const g of gaps) {
-      if (g.x0 > x) out.push({ x, y, w: g.x0 - x, h, kind });
-      if (g.filter) out.push({ x: g.x0, y, w: g.x1 - g.x0, h, kind: 'membrane', filter: g.filter, shootable: g.shootable });
-      x = g.x1;
-    }
-    if (x < W) out.push({ x, y, w: W - x, h, kind });
-    return out;
-  }
-  // a row whose gap slides sideways: two bars (and an optional membrane in the gap) that share one track
-  function movingRow(y, c0, gap, amp, period, phase, filter) {
-    const tr = { kind: 'sine', amp, period, phase }, out = [];
-    out.push({ x: c0 - gap / 2 - 700, y, w: 700, h: 30, track: tr, row: y }, { x: c0 + gap / 2, y, w: 700, h: 30, track: tr, row: y });
-    if (filter) out.push({ x: c0 - gap / 2, y, w: gap, h: 30, kind: 'membrane', filter, track: tr, row: y });
-    return out;
-  }
-  const iceRow = (y, cap) => [{ x: 0, y, w: W, h: 30, kind: 'ice', cap }];
-  // a sieve: three thin layers with funnels narrowing upward; the throat admits particles up to radius r
-  function sieve(y, holes) {
-    holes = holes.slice().sort((a, b) => a.x - b.x);
-    const gw = (h) => 2 * h.r + 0.5, out = [];
-    for (const [a, b, ex] of [[0, 10, 0], [10, 20, 4], [20, 30, 10]]) {
-      out.push(...row(y + a, holes.map((h) => ({ x0: h.x - (gw(h) + ex) / 2, x1: h.x + (gw(h) + ex) / 2 })), { h: b - a }).map((w) => Object.assign(w, { grp: y })));
-    }
-    for (const h of holes) out.push({ x: h.x - gw(h) / 2, y, w: gw(h), h: 10, kind: 'membrane', hidden: true, filter: { kind: 'fits', value: h.r }, grp: y });
-    return out;
-  }
-  const tiny = (xs) => xs.map((x) => ({ x, r: 5 }));
-  const medium = (xs) => xs.map((x) => ({ x, r: 7.5 }));
-  const motes = (pts) => pts.map(([x, y]) => ({ kind: 'mote', x, y }));
-  const turret = (x, y, q, extra) => Object.assign({ kind: 'turret', x, y, q }, extra || {});
-  const goalTop = { kind: 'goal', x: 0, y: 0, w: W, h: 120 };
+  const B = typeof module !== 'undefined' && module.exports ? require('./builder.js') : root.Quanta.builder;
+  const { W, box, row, movingRow, iceRow, sieve, tiny, medium, motes, turret, goalTop } = B;
 
   const levels = [
     {
@@ -230,7 +189,7 @@
   const TIGHT = 0.62;
   levels.forEach((L) => {
     L.rawH = L.size.h;
-    if (!L.scroll) { L.mapY = (y) => y; L.unmapY = (y) => y; return; }
+    if (!L.scroll || L.custom) { L.mapY = (y) => y; L.unmapY = (y) => y; return; }
     const k = L.tight || TIGHT, f = (y) => (y < 120 ? y : 120 + (y - 120) * k), H0 = L.size.h, PAD = 180, H1 = Math.round(f(H0)) + PAD;
     L.mapY = f; L.unmapY = (y) => (y < 120 ? y : 120 + (y - 120) / k);
     for (const w of L.walls) {

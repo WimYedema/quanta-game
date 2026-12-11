@@ -177,3 +177,9 @@ Built: swarm, 5 states, charge, mass, heat with comfort bands and freezing level
 Not built: radiation, spin, resonance, splitting control, scrolling, sound, level editor, menus, a preview of what a door wants, fields that forbid a state.
 
 Tests (`npm test`) check conservation laws, the interaction rules, membranes, fields, freezing and loss feedback, that scripted bots can finish levels 1–6, that none of them can be finished without changing state, and that an idle swarm freezes only after a while. Level 7 is a sandbox without a bot. Bots show a level is solvable, not that it is fun.
+
+## Camera and the first editor
+
+- In scrolling levels the swarm now starts about 70% down the screen (`SWARM_AT`). The sweep edge is usually below the screen, so a purple glow rises at the bottom when it gets close.
+- `src/builder.js` holds the level building blocks (`row`, `sieve`, `movingRow`, ...) and `compile(spec)`, which turns an editable list of items into a level. Custom levels use final coordinates (no compression, `custom: true`). `editor.html` + `src/editor.js` edit specs, stored in `localStorage` key `quanta.custom`.
+- Gaps the editor makes visible: no per-item "can this be beaten" check yet (the test autopilot could power a button), no trait/state editing beyond which states are allowed, no free-roam levels.

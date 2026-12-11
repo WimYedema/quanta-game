@@ -457,5 +457,35 @@ console.log('scrolling, bolts, turrets, motes and sieves');
   ok(neu.pass === 0, 'Neutral circles do not fit the tiny holes (' + neu.pass + '/' + neu.n + ')');
 }
 
+
+// ---- editor: compiled custom levels --------------------------------------------------------
+{
+  const B = require('../src/builder.js');
+  const sp = B.newSpec();
+  sp.states = ['N', 'P', 'M', 'D', 'H'];
+  for (const t of Object.keys(B.ITEMS)) sp.items.push(B.defaults(t));
+  sp.items.push(Object.assign(B.defaults('turret'), { q: 'minus', alpha: true, y: 700 }), Object.assign(B.defaults('sieve'), { holes: 'both', y: 400 }));
+  const L = B.compile(sp);
+  ok(L.walls.length > 10 && L.zones.length > 1 && L.objs.length > 3, 'compile produces walls, zones and objects');
+  ok(L.custom && L.size.h === 2000 && L.start.y === 2000 - 480, 'custom level keeps its own coordinates');
+  const s = S.createSim(L);
+  for (let i = 0; i < 60 * 12; i++) { S.step(s, DT, { x: 0, y: 0 }); }
+  ok(s.parts.every((p) => Number.isFinite(p.x) && Number.isFinite(p.y)), 'compiled custom level simulates without NaN');
+  // spec round-trips through JSON and compiles to the same thing
+  const L2 = B.compile(JSON.parse(JSON.stringify(sp)));
+  ok(L2.walls.length === L.walls.length && L2.objs.length === L.objs.length, 'spec survives JSON round trip');
+  // garbage input must not throw
+  let threw = false; try { B.compile({ items: [{ type: 'row', y: 'abc', x0: NaN }, { type: 'nope' }], length: 'x' }); } catch (e) { threw = true; }
+  ok(!threw, 'compile tolerates bad input');
+  // an easy custom level can be beaten by the autopilot
+  const easy = B.newSpec(); easy.length = 1600; easy.states = ['N'];
+  easy.items.push(Object.assign(B.defaults('row'), { y: 1100, x0: 100, x1: 330 }), Object.assign(B.defaults('row'), { y: 800, x0: 300, x1: 540 }));
+  levels.push(B.compile(easy));
+  CUR = levels.length - 1;
+  const r = auto(CUR, {}, 60);
+  ok(r.sim.status === 'won', 'autopilot beats a simple custom level (' + r.sim.status + ')');
+  levels.pop();
+}
+
 console.log(failed ? '\n' + failed + ' test(s) FAILED' : '\nall tests passed');
 process.exit(failed ? 1 : 0);
