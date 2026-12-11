@@ -6,6 +6,7 @@
   const KEY = 'quanta.custom';
   const side = document.getElementById('side'), cv = document.getElementById('cv'), ctx = cv.getContext('2d'), statusEl = document.getElementById('status');
 
+  const PR = 6;   // drawn particle radius (world px)
   let note = '';
   let specs = [];
   try { specs = JSON.parse(localStorage.getItem(KEY) || '[]'); } catch (e) { specs = []; }
@@ -108,20 +109,86 @@
     ctx.fillStyle = '#c9a0ff'; ctx.fillText('sweep edge starts here', X(0) + 6, Y(H) - 5);
     const it = spec().items[sel];
     if (it && it.y != null) { ctx.strokeStyle = '#ffd36b'; ctx.setLineDash([4, 4]); ctx.beginPath(); ctx.moveTo(X(-20), Y(it.y)); ctx.lineTo(X(660), Y(it.y)); ctx.stroke(); ctx.setLineDash([]); if (it.x != null) { ctx.beginPath(); ctx.arc(X(it.x), Y(it.y), 14 * sc, 0, 6.3); ctx.stroke(); } }
+    ghost();
     const secs = Math.round((H - L.start.y + L.start.y - 120) / L.scroll);
     statusEl.textContent = (note ? note + ' · ' : '') + 'length ' + H + ' px · about ' + secs + ' s to fly · ' + L.walls.length + ' walls, ' + L.objs.length + ' objects';
   }
-  function place(e) {
-    const it = spec().items[sel]; if (!it) return;
-    const r = cv.getBoundingClientRect(), wx = (e.clientX - r.left - cv.clientWidth / 2) / sc + 320, wy = (e.clientY - r.top) / sc + scrollY;
-    if (it.y != null) it.y = Math.max(0, Math.round(wy / 10) * 10);
-    if (it.x != null && B.ITEMS[it.type].fields.some((f) => f.k === 'x')) it.x = Math.max(0, Math.min(640, Math.round(wx / 10) * 10));
-    draw();
+  // ---- direct manipulation: hit-test the items under the pointer, drag them (or their gap / edges)
+  const SNAP = (v) => Math.round(v / 10) * 10;
+  const clampX = (v) => Math.max(0, Math.min(640, v));
+  function toWorld(e) { const r = cv.getBoundingClientRect(); return { x: (e.clientX - r.left - cv.clientWidth / 2) / sc + 320, y: (e.clientY - r.top) / sc + scrollY }; }
+  const near = (a, b, d) => Math.abs(a - b) <= d;
+  // returns {i, mode, cursor, [which]} for the item under (x, y), or null. Points first, then walls, then zones.
+  function hitTest(x, y) {
+    const items = spec().items, tol = 6 / sc;
+    for (let i = items.length - 1; i >= 0; i--) {
+      const it = items[i];
+      if ((it.type === 'turret' || it.type === 'drifter') && Math.hypot(x - it.x, y - it.y) < 16 + tol) return { i, mode: 'xy', cursor: 'move' };
+    }
+    for (let i = items.length - 1; i >= 0; i--) {
+      const it = items[i], t = it.type;
+      if (t === 'row' || t === 'sieve' || t === 'movingrow' || t === 'ice') {
+        const hh = t === 'sieve' ? 30 : 30; if (y < it.y - tol || y > it.y + hh + tol) continue;
+        if (t === 'row') for (const [k0, k1] of [['x0', 'x1'], ['x0b', 'x1b']]) {
+          if (!(it[k1] - it[k0] > 4)) continue;
+          if (near(x, it[k0], 10 / sc)) return { i, mode: 'edge', key: k0, cursor: 'ew-resize' };
+          if (near(x, it[k1], 10 / sc)) return { i, mode: 'edge', key: k1, cursor: 'ew-resize' };
+          if (x > it[k0] && x < it[k1]) return { i, mode: 'gap', k0, k1, cursor: 'ew-resize' };
+        }
+        if (t === 'sieve') { if (near(x, it.x0, 10 / sc)) return { i, mode: 'edge', key: 'x0', cursor: 'ew-resize' }; if (near(x, it.x1, 10 / sc)) return { i, mode: 'edge', key: 'x1', cursor: 'ew-resize' }; }
+        if (t === 'movingrow' && near(x, it.center, it.gap / 2)) return { i, mode: 'center', cursor: 'ew-resize' };
+        return { i, mode: 'y', cursor: 'ns-resize' };
+      }
+      if (t === 'motes' && y > it.y - 12 && y < it.y + 12) {
+        if (near(x, it.x0, 10 / sc)) return { i, mode: 'edge', key: 'x0', cursor: 'ew-resize' };
+        if (near(x, it.x1, 10 / sc)) return { i, mode: 'edge', key: 'x1', cursor: 'ew-resize' };
+        if (x > it.x0 && x < it.x1) return { i, mode: 'y', cursor: 'ns-resize' };
+      }
+    }
+    for (let i = items.length - 1; i >= 0; i--) {
+      const it = items[i];
+      if (it.type === 'zone' && y >= it.y - tol && y <= it.y + it.h + tol) return near(y, it.y + it.h, 8 / sc) ? { i, mode: 'height', cursor: 'ns-resize' } : { i, mode: 'y', cursor: 'ns-resize' };
+    }
+    return null;
   }
-  cv.addEventListener('pointerdown', (e) => { dragging = true; cv.setPointerCapture(e.pointerId); place(e); });
-  cv.addEventListener('pointermove', (e) => { if (dragging) place(e); });
-  cv.addEventListener('pointerup', () => { if (dragging) { dragging = false; save(); renderSide(); } });
+  let drag = null, mouse = null;
+  function dragTo(e) {
+    const w = toWorld(e), it = spec().items[drag.i], d = drag;
+    if (d.mode === 'y') it.y = Math.max(0, SNAP(w.y - d.oy));
+    else if (d.mode === 'xy') { it.x = clampX(SNAP(w.x - d.ox)); it.y = Math.max(0, SNAP(w.y - d.oy)); }
+    else if (d.mode === 'height') it.h = Math.max(60, SNAP(w.y - it.y));
+    else if (d.mode === 'center') it.center = clampX(SNAP(w.x - d.ox));
+    else if (d.mode === 'edge') it[d.key] = clampX(SNAP(w.x));
+    else if (d.mode === 'gap') { const wd = d.w1 - d.w0, s0 = Math.max(0, Math.min(640 - wd, SNAP(d.w0 + w.x - d.sx))); it[d.k0] = s0; it[d.k1] = s0 + wd; }
+    if (it.type === 'row' && d.mode === 'edge' && it[d.key.replace('1', '0')] > it[d.key.replace('0', '1')]) { /* crossed: keep it valid */ const k = d.key.endsWith('0') ? [d.key, d.key.replace('0', '1')] : [d.key.replace('1', '0'), d.key]; const t = it[k[0]]; it[k[0]] = it[k[1]]; it[k[1]] = t; d.key = d.key === k[0] ? k[1] : k[0]; }
+  }
+  cv.addEventListener('pointerdown', (e) => {
+    const w = toWorld(e), h = hitTest(w.x, w.y);
+    if (!h) { if (sel !== -1) { sel = -1; renderSide(); } draw(); return; }
+    sel = h.i; const it = spec().items[h.i];
+    drag = Object.assign({ ox: w.x - (it.x != null ? it.x : it.center || 0), oy: w.y - (it.y || 0), sx: w.x, w0: it[h.k0], w1: it[h.k1] }, h);
+    cv.setPointerCapture(e.pointerId); renderSide(); draw();
+  });
+  cv.addEventListener('pointermove', (e) => {
+    mouse = toWorld(e);
+    if (drag) dragTo(e); else { const h = hitTest(mouse.x, mouse.y); cv.style.cursor = h ? h.cursor : 'crosshair'; }
+    draw();
+  });
+  cv.addEventListener('pointerleave', () => { mouse = null; draw(); });
+  cv.addEventListener('pointerup', () => { if (drag) { drag = null; save(); renderSide(); } });
   cv.addEventListener('wheel', (e) => { e.preventDefault(); note = ''; scrollY += e.deltaY / sc; draw(); }, { passive: false });
+  // ghost of the swarm under the pointer: its real size when loose (default), pulled together and spread wide
+  function ghost() {
+    if (!mouse || drag) return;
+    const n = Math.max(1, Math.round(spec().startMass)), r = 0.9 * Math.sqrt(1), cx = X(mouse.x), cy = Y(mouse.y);
+    const width = (k) => 86 * k * Math.sqrt(n / 22);
+    ctx.save(); ctx.strokeStyle = 'rgba(205,214,228,.28)'; ctx.fillStyle = 'rgba(205,214,228,.16)'; ctx.setLineDash([3, 4]);
+    for (const k of [44 / 86, 162 / 86]) { ctx.beginPath(); ctx.arc(cx, cy, width(k) / 2 * sc, 0, 6.3); ctx.stroke(); }
+    ctx.setLineDash([]);
+    const R = width(1) / 2 * 0.92, pr = Math.max(1.5, PR * sc);
+    for (let i = 0; i < n; i++) { const a = i * 2.39996, d = R * Math.sqrt((i + 0.5) / n); ctx.beginPath(); ctx.arc(cx + Math.cos(a) * d * sc, cy + Math.sin(a) * d * sc, pr, 0, 6.3); ctx.fill(); }
+    ctx.restore();
+  }
   window.addEventListener('resize', resize);
   renderSide(); resize(); fit(); draw();
 })();
