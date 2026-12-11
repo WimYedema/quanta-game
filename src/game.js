@@ -58,7 +58,7 @@
     if (e.repeat) return;
     const k = e.key.toLowerCase();
     keys.add(k);
-    if (k === '1' || k === '2' || k === '3') S.transition(sim, parseInt(k, 10) - 1);
+    if (k === 'w' || k === 'a' || k === 's' || k === 'd') { const i = S.edgeKeys(sim)[k]; if (i != null) S.transition(sim, i); }
     else if (k === ' ') { e.preventDefault(); doEject(aimVec().x, aimVec().y); }
     else if (k === 'r') startLevel(levelIndex);
     else if (k === 'm') { relax = !relax; try { localStorage.setItem('quanta.relax', relax ? '1' : '0'); } catch (err) { /* ignore */ } sim.scrollScale = relax ? 0.5 : 1; }
@@ -92,18 +92,17 @@
 
   function readInput() {
     let x = 0, y = 0;
-    if (keys.has('arrowleft') || keys.has('a')) x -= 1;
-    if (keys.has('arrowright') || keys.has('d')) x += 1;
-    if (keys.has('arrowup') || keys.has('w')) y -= 1;
-    if (keys.has('arrowdown') || keys.has('s')) y += 1;
+    if (keys.has('arrowleft')) x -= 1;
+    if (keys.has('arrowright')) x += 1;
+    if (keys.has('arrowup')) y -= 1;
+    if (keys.has('arrowdown')) y += 1;
     if (joy.active) { const dx = joy.x - joy.ox, dy = joy.y - joy.oy, d = Math.hypot(dx, dy); if (d > 8) { const m = Math.min(1, d / 60); x = dx / d * m; y = dy / d * m; } }
     const l = Math.hypot(x, y); if (l > 1) { x /= l; y /= l; }
-    sim.input.x = x; sim.input.y = y;
-    sim.input.pull = Math.max(-1, Math.min(1, ((keys.has('shift') || keys.has('x') || pullHold > 0) ? 1 : 0) - ((keys.has('z') || keys.has('control') || pullHold < 0) ? 1 : 0)));
-    if (l > 0.2) lastDir = { x: x / l, y: y / l };
+    let pull = ((keys.has('shift') || pullHold > 0) ? 1 : 0) - ((keys.has('z') || keys.has('control') || pullHold < 0) ? 1 : 0);
+    if (sim.drive) { pull = Math.max(-1, Math.min(1, pull - y)); y = 0; }          // forward is automatic: up pulls the swarm together, down lets it spread
+    sim.input.x = x; sim.input.y = y; sim.input.pull = pull;
+    if (l > 0.2 && !sim.drive) lastDir = { x: x / l, y: y / l };
   }
-
-  // on-screen buttons (also clickable with a mouse)
   function buildButtons() {
     const edges = S.availableEdges(sim);
     const key = sim.state + '|' + edges.join('') + '|' + levelIndex;
@@ -111,7 +110,8 @@
     ui.innerHTML = '';
     edges.forEach((s, i) => {
       const b = document.createElement('button');
-      b.textContent = (i + 1) + ' · ' + STATES[s].name;
+      const kk = Object.entries(S.edgeKeys(sim)).find(([, ix]) => ix === i);
+      b.textContent = (kk ? kk[0].toUpperCase() : i + 1) + ' · ' + STATES[s].name;
       b.style.borderColor = STATES[s].color; b.style.color = STATES[s].color;
       b.addEventListener('pointerdown', (e) => { e.preventDefault(); e.stopPropagation(); S.transition(sim, i); });
       ui.appendChild(b);
@@ -308,7 +308,7 @@
   }
 
   // ---- HUD
-  const NODE = { N: [75, 60], P: [22, 20], M: [22, 100], D: [128, 100], H: [128, 20] };
+  const NODE = {}; for (const k of Object.keys(S.LAYOUT)) NODE[k] = [75 + 46 * S.LAYOUT[k][0], 60 + 46 * S.LAYOUT[k][1]];
   function drawGraph(x0, y0) {
     ctx.save(); ctx.translate(x0, y0);
     ctx.fillStyle = 'rgba(10,14,24,0.65)'; roundRect(-12, -12, 174, 144, 10); ctx.fill();
@@ -331,6 +331,14 @@
       ctx.fillStyle = s === cur ? STATES[s].color : '#10141f'; ctx.fill();
       ctx.strokeStyle = on ? STATES[s].color : 'rgba(150,165,195,0.25)'; ctx.lineWidth = 2; ctx.stroke(); ctx.lineWidth = 1;
       ctx.fillStyle = s === cur ? '#0a0d14' : (on ? STATES[s].color : 'rgba(150,165,195,0.3)'); ctx.fillText(on ? s : '?', x, y + 4);
+    }
+    // the key for each available transition, halfway along its arrow
+    const ek = S.edgeKeys(sim), es = S.availableEdges(sim);
+    ctx.font = 'bold 11px system-ui';
+    for (const k of Object.keys(ek)) {
+      const t = es[ek[k]], [ax, ay] = NODE[cur], [bx, by] = NODE[t], mx = (ax + bx) / 2, my = (ay + by) / 2;
+      ctx.fillStyle = 'rgba(10,14,24,0.9)'; ctx.beginPath(); ctx.arc(mx, my, 8, 0, 6.2832); ctx.fill();
+      ctx.strokeStyle = STATES[t].color; ctx.stroke(); ctx.fillStyle = '#fff'; ctx.fillText(k.toUpperCase(), mx, my + 4);
     }
     ctx.textAlign = 'left'; ctx.restore();
   }
@@ -428,7 +436,7 @@
 
     // camera follows the swarm; the view is centred when the level is smaller than the screen
     const L = sim.level, vw = W / scale, vh = H / scale;
-    if (sim.scroll) { cam.x = L.size.w / 2; cam.y = sim.bottom - vh / 2; }
+    if (sim.scroll) { cam.x = L.size.w / 2; cam.y = Math.max(vh / 2, sim.bottom - vh / 2); }
     const tx = vw >= L.size.w ? L.size.w / 2 : Math.max(vw / 2, Math.min(L.size.w - vw / 2, sim.cx));
     const ty = vh >= L.size.h ? L.size.h / 2 : Math.max(vh / 2, Math.min(L.size.h - vh / 2, sim.cy));
     if (!sim.scroll) { cam.x += (tx - cam.x) * Math.min(1, dt * 6); cam.y += (ty - cam.y) * Math.min(1, dt * 6); }

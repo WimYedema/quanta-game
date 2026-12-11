@@ -19,6 +19,7 @@
     RAMP: 0.6,             // seconds over which a transition spreads through the swarm
     COH_BASE: 0.35, COH_MAX: 6,   // default cohesion is loose; Pull tightens, Spread loosens
     SPREAD_GAP: 9, SPREAD_K: 600,   // air kept between neighbours by default
+    DRIVE_K: 6,            // how firmly the scroll carries the swarm forward (and pushes it into walls), 1/s
     M_SOFT: 26,            // swarm mass above which the swarm gets sluggish
     V_MERGE: 150,          // max closing speed for two bodies to merge
     V_HARD: 380,           // impact speed that damages a particle
@@ -64,7 +65,7 @@
       cx: 0, cy: 0, M: 0, vx: 0, vy: 0,
       lost: 0, goalWarn: 0, overheatFlag: false,
       unlocked: new Set(level.states),
-      scroll: level.scroll || 0, view: level.view || 760, bottom: level.size.h,
+      scroll: level.scroll || 0, drive: !!level.scroll && level.drive !== false, view: level.view || 760, bottom: level.size.h,
     };
     for (const w of level.walls || []) {
       sim.walls.push(Object.assign({ kind: 'solid', mu: 0.5, e: 0.25, q: 0, heat: 0, cap: 30 }, w,
@@ -98,6 +99,24 @@
     if (o.track) { o.x0 = o.x; o.y0 = o.y; o.t0 = sim.t; }
     sim.objs.push(o);
     return o;
+  }
+
+  // The state graph is drawn as a cross, so that every transition has a natural direction: W / A / S / D.
+  const LAYOUT = { N: [0, 0], P: [0, -1], M: [-1, 0], D: [0, 1], H: [1, 0] };
+  const KEY_ANGLE = { w: -90, a: 180, s: 90, d: 0 };
+  // assign each available transition the key whose direction is closest (all edges of a state get different keys)
+  function edgeKeys(sim) {
+    const es = availableEdges(sim), here = LAYOUT[sim.state], keys = Object.keys(KEY_ANGLE), out = {};
+    const ang = es.map((t) => Math.atan2(LAYOUT[t][1] - here[1], LAYOUT[t][0] - here[0]) * 180 / Math.PI);
+    const dif = (a, b) => { const d = Math.abs(a - b) % 360; return Math.min(d, 360 - d); };
+    let best = Infinity, bp = null;
+    const rec = (i, used, cost, pick) => {
+      if (i === es.length) { if (cost < best) { best = cost; bp = pick.slice(); } return; }
+      for (const k of keys) if (!used.has(k)) { used.add(k); pick.push(k); rec(i + 1, used, cost + dif(ang[i], KEY_ANGLE[k]), pick); pick.pop(); used.delete(k); }
+    };
+    rec(0, new Set(), 0, []);
+    if (bp) bp.forEach((k, i) => { out[k] = i; });
+    return out;                                   // { w: edgeIndex, ... }
   }
 
   // ---------------------------------------------------------------- helpers
@@ -359,7 +378,7 @@
 
   function substep(sim, h) {
     updateStats(sim);
-    if (sim.scroll) sim.bottom = Math.max(sim.view, sim.bottom - sim.scroll * (sim.scrollScale || 1) * h);
+    if (sim.scroll) sim.bottom -= sim.scroll * (sim.scrollScale || 1) * h;     // the sweep edge never stops, even when the camera has reached the end of the level
     const P = sim.parts, O = sim.objs, st = STATES[sim.state], inp = sim.input;
     if (!P.length) return;
     const R2 = CFG.COH_R * CFG.COH_R;
@@ -371,7 +390,9 @@
     // --- accelerations on the swarm
     // a fat swarm is a sluggish swarm: acceleration falls off with mass above M_SOFT
     const sluggish = Math.min(1, Math.sqrt(CFG.M_SOFT / Math.max(1, sim.M)));
-    for (const p of P) { p.ax = inp.x * CFG.ACCEL * st.accel * sluggish; p.ay = inp.y * CFG.ACCEL * st.accel * sluggish; }
+    // in a scrolling level the swarm is carried forward and only steers sideways; up / down are Pull and Spread
+    const iy = sim.drive ? 0 : inp.y;
+    for (const p of P) { p.ax = inp.x * CFG.ACCEL * st.accel * sluggish; p.ay = iy * CFG.ACCEL * st.accel * sluggish; }
     for (let i = 0; i < P.length; i++) {
       const a = P[i]; let sx = a.x, sy = a.y, c = 1;
       for (let j = 0; j < P.length; j++) {
@@ -446,7 +467,9 @@
     const pd = Math.exp(-CFG.DRAG * h), od = Math.exp(-CFG.OBJ_DRAG * h);
     for (const p of P) {
       const am = Math.hypot(p.ax, p.ay); if (am > CFG.MAX_ACC) { p.ax *= CFG.MAX_ACC / am; p.ay *= CFG.MAX_ACC / am; }
-      p.vx = (p.vx + p.ax * h) * pd; p.vy = (p.vy + p.ay * h) * pd;
+      p.vx = (p.vx + p.ax * h) * pd;
+      if (sim.drive) { const vs = -sim.scroll * (sim.scrollScale || 1); p.vy = vs + (p.vy - vs + p.ay * h) * Math.exp(-CFG.DRIVE_K * h); }   // drag works in the moving frame
+      else p.vy = (p.vy + p.ay * h) * pd;
       p.x += p.vx * h; p.y += p.vy * h;
     }
     for (const o of O) {
@@ -502,7 +525,7 @@
       contactOO(sim, a, b);
     }
     if (sim.scroll) {
-      const top = sim.bottom - sim.view, W = sim.level.size.w;
+      const top = Math.max(0, sim.bottom - sim.view), W = sim.level.size.w;
       for (const p of P) {
         const r = rad(p.m);
         if (p.y < top + r) { p.y = top + r; if (p.vy < 0) p.vy = 0; }           // the top of the screen holds you in
@@ -756,6 +779,6 @@
     if (sim.M < CFG.MIN_MASS && sim.status === 'play') { sim.status = 'dead'; toast(sim, 'The swarm dissipated'); }
   }
 
-  const api = { CFG, STATES, createSim, step, transition, eject, availableEdges, rad, addObj, applyState, regroup, passes, describeFilter };
+  const api = { CFG, STATES, createSim, step, transition, eject, availableEdges, edgeKeys, LAYOUT, rad, addObj, applyState, regroup, passes, describeFilter };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.Quanta = Object.assign(root.Quanta || {}, { sim: api });
 })(typeof window !== 'undefined' ? window : globalThis);

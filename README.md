@@ -8,18 +8,19 @@ Open `index.html` in a browser (no build step, no server needed), or serve the f
 
 | Input | Action |
 |---|---|
-| WASD / arrows | move |
-| 1 2 3 | change to one of the states shown on the buttons (the graph in the corner shows where you can go) |
-| Space | eject a particle along your aim (scrolling levels: aim starts straight up) |
+| Left / Right arrows | steer (in the scrolling levels the swarm is carried forward automatically) |
+| Up / Down arrows | scrolling levels: pull the swarm together / let it spread. Free-roam level: move up / down |
+| W A S D | change state; the key sits on each arrow of the state graph in the corner (the graph is a cross, so the direction of the arrow is the key) |
+| Space | eject a particle along your aim (aim starts straight up) |
 | Q / E | rotate the aim left / right (scrolling levels) |
 | mouse click / tap | eject toward the pointer |
-| Shift (or X) / Z (or Ctrl) | pull the swarm together / let it spread |
+| Shift / Z | free-roam level: pull / spread |
 | M | relax / challenge (scroll speed) |
 | R | restart the level |
 | N / Enter | next level after finishing |
 | `[` and `]` | previous / next level |
 
-Touch: drag on the left half to move, tap on the right half to eject toward the tap, and use the buttons for state changes. The game is a vertical scroller: the bottom edge sweeps up and removes anything it touches, so keep moving up. A level can be picked with `?level=3` in the URL.
+Touch: drag on the left half (left / right steers, up / down pulls and spreads), tap on the right half to eject toward the tap, and use the buttons for state changes. The game is a vertical scroller: the bottom edge sweeps up and removes anything it touches, so do not get stuck against a wall. A level can be picked with `?level=3` in the URL.
 
 ## Develop
 

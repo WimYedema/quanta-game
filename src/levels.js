@@ -63,7 +63,7 @@
   const levels = [
     {
       name: '1 · Ascent',
-      hint: 'The world scrolls: the bottom edge sweeps up and takes anything it touches. Move with arrows / WASD. Grey motes are drawn to you. The shimmering door only lets Plus particles through: press 1.',
+      hint: 'You fly forward by yourself: steer with the left and right arrows, and the bottom edge sweeps away anything that gets stuck. Up pulls the swarm together, down lets it spread. The shimmering door only lets Plus particles through: press the key shown on the graph (top right).',
       states: ['N', 'P'], scroll: 60,
       size: { w: W, h: 2400 },
       start: { x: 320, y: 1920, mass: 20 },
@@ -80,9 +80,9 @@
       size: { w: W, h: 3000 },
       start: { x: 320, y: 2400, mass: 22 },
       walls: box(W, 3000).concat(
-        sieve(2300, medium([80, 200, 320, 440, 560])),
-        sieve(1500, tiny([140, 200, 260, 320, 380, 440, 500]).concat(medium([40, 600])))),
-      zones: [{ kind: 'hot', x: 140, y: 1540, w: 360, h: 200, temp: 75 }, goalTop],
+        sieve(2300, medium([56, 92, 128, 164, 200, 236, 272, 308, 344, 380, 416, 452, 488, 524, 560, 596])),
+        sieve(1500, tiny([128, 164, 200, 236, 272, 308, 344, 380, 416, 452, 488, 524]).concat(medium([40, 600])))),
+      zones: [{ kind: 'hot', x: 140, y: 1540, w: 360, h: 560, temp: 75 }, goalTop],
       objs: motes([[320, 2500], [150, 2400], [490, 2400], [320, 2150], [250, 1950], [400, 1950], [320, 1700], [320, 1300], [320, 1000]]),
     },
     {
@@ -135,7 +135,7 @@
       start: { x: 320, y: 2180, mass: 20 },
       startT: 45, leakScale: 0.6, freezeMin: 15,
       walls: box(W, 2600).concat(iceRow(1450, 90)),
-      zones: [{ kind: 'hot', x: 100, y: 1500, w: 440, h: 200, temp: 75 }, { kind: 'hot', x: 100, y: 700, w: 440, h: 200, temp: 75 }, goalTop],
+      zones: [{ kind: 'hot', x: 100, y: 1500, w: 440, h: 560, temp: 75 }, { kind: 'hot', x: 100, y: 700, w: 440, h: 400, temp: 75 }, goalTop],
       objs: motes([[320, 2200], [180, 2000], [460, 2000], [320, 1700], [320, 1250], [320, 900], [320, 500]]),
     },
     {
@@ -148,8 +148,8 @@
       walls: box(W, 3600).concat(
         row(2950, [{ x0: 160, x1: 480, filter: { kind: 'minus' } }]),
         row(2450, [{ x0: 160, x1: 480, filter: { kind: 'heavy', value: 1.8 } }]),
-        sieve(1500, tiny([140, 200, 260, 320, 380, 440, 500]))),
-      zones: [{ kind: 'hot', x: 100, y: 1540, w: 440, h: 200, temp: 75 }, { kind: 'hot', x: 100, y: 700, w: 440, h: 200, temp: 75 }, goalTop],
+        sieve(1500, tiny([128, 164, 200, 236, 272, 308, 344, 380, 416, 452, 488, 524]))),
+      zones: [{ kind: 'hot', x: 100, y: 1540, w: 440, h: 560, temp: 75 }, { kind: 'hot', x: 100, y: 700, w: 440, h: 400, temp: 75 }, goalTop],
       objs: motes([[320, 3100], [320, 2800], [200, 2650], [440, 2650], [320, 2300], [320, 1750], [320, 1200], [320, 800]]),
     },
     {

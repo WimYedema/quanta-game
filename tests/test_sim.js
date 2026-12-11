@@ -228,7 +228,10 @@ function botRun(li, script, maxSecs) {
   const sim = S.createSim(levels[li], 42 + li);
   const ctx = { ph: 0, i: 0 };
   const n = Math.round((maxSecs || 120) / DT);
-  for (let i = 0; i < n && sim.status === 'play'; i++) { script(sim, i * DT, ctx); S.step(sim, DT); }
+  for (let i = 0; i < n && sim.status === 'play'; i++) {
+    script(sim, i * DT, ctx); S.step(sim, DT);
+    if (process.env.TRACE === String(li) && i % 30 === 0) console.log('   trace', (i * DT).toFixed(1), 'cy', sim.cy.toFixed(0), 'cx', sim.cx.toFixed(0), sim.state, 'T', sim.T.toFixed(0), 'M', sim.M.toFixed(1), 'n', sim.parts.length, 'bottom', sim.bottom.toFixed(0), JSON.stringify(sim._dbg || {}));
+  }
   return { sim, ctx };
 }
 function steer(s, x, y, slow) {
@@ -249,152 +252,112 @@ const next = (c) => { c.ph++; c.i = 0; };
 function report(name, r) { return name + ' (t=' + r.sim.t.toFixed(1) + 's, mass ' + r.sim.M.toFixed(1) + ', T=' + r.sim.T.toFixed(0) + ', status ' + r.sim.status + ')'; }
 
 console.log('scripted bots solve the levels');
-// vertical levels: every route is a list of waypoints from the bottom to the top; the bot must outrun the sweep edge
-const TOP = 60;
-function climb(li, script, maxSecs) { return botRun(li, (s, t, c) => { s.input.pull = 1; script(s, t, c); }, maxSecs || 150); }   // bots squeeze the swarm
-const tail = (x) => [[x, TOP]];
-{
-  const r = climb(0, (s, t, c) => {
-    if (s.cy < Y(1250) && s.state === 'N') pick(s, 'P');
-    follow(s, c, [[150, 2000], [150, 1880], [490, 1760], [490, 1600], [150, 1450], [150, 1300], [320, 1120], [320, 1000], [490, 800], [490, 640], [320, 400]].concat(tail(320)), 40);
-  });
-  ok(r.sim.status === 'won', 'level 1: ' + report('Ascent: zigzag and the Plus membrane', r));
+// The swarm is carried forward and only steers sideways, so the bots are autopilots: look at the next row of walls,
+// pick the gap that suits the state they want, plan the transitions, and steer into it.
+const TOP = 60, W = 640;
+function nextBand(s) {
+  let top = -Infinity;
+  for (const w of s.walls) if (!w.dead && !w.side && w.h < 400 && w.y < s.cy + 25 && w.y > top) top = w.y;
+  if (top === -Infinity) return null;
+  const ws = s.walls.filter((w) => !w.dead && !w.side && w.h < 400 && w.y >= top - 31 && w.y <= top + 1);
+  const solids = ws.filter((w) => w.kind !== 'membrane'), mems = ws.filter((w) => w.kind === 'membrane');
+  const cover = solids.concat(mems).map((w) => [w.x, w.x + w.w]).sort((a, b) => a[0] - b[0]);
+  const free = []; let x = 0;
+  for (const [l, r] of cover) { if (l > x + 1) free.push({ cx: (x + l) / 2, w: l - x }); x = Math.max(x, r); }
+  if (x < W - 1) free.push({ cx: (x + W) / 2, w: W - x });
+  const gaps = free.map((g) => Object.assign(g, { filter: null })).concat(mems.map((m) => ({ cx: m.x + m.w / 2, w: m.w, filter: m.filter, shootable: m.shootable })));
+  return { y: top, solids, gaps, ice: solids.find((w) => w.kind === 'ice') };
 }
-{
-  const r = climb(1, (s, t, c) => {
-    const inFurnace = s.zones.some((z) => z.kind === 'hot' && s.cx > z.x && s.cx < z.x + z.w && s.cy > z.y && s.cy < z.y + z.h);
-    if (c.ph === 0) { if (follow(s, c, [[320, 2450], [320, 2200], [320, 1900], [320, 1700]], 40)) next(c); }
-    else if (c.ph === 1) {
-      steer(s, 320, Y(1700), 40);
-      if (s.T >= 44 && s.state === 'N') pick(s, 'P');
-      if (s.T >= 44 && s.state === 'P') pick(s, 'H');
-      if (s.state === 'H' && s.T >= 52) next(c);
-    } else follow(s, c, [[320, 1450], [320, 1300]].concat(tail(320)), 40);
-  });
-  ok(r.sim.status === 'won', 'level 2: ' + report('Sieve: medium holes, furnace, tiny holes', r));
-}
-{
-  const r = climb(2, (s, t, c) => {
-    if (c.ph === 0) { if (follow(s, c, [[320, 2100], [320, 1900]], 40)) next(c); }
-    else if (c.ph === 1) { if (s.cy < Y(1830) && s.state === 'P') pick(s, 'N'); if (follow(s, c, [[320, 1700], [320, 1560]], 40)) next(c); }
-    else { if (s.state === 'N') pick(s, 'M'); follow(s, c, [[320, 1300], [320, 1100], [320, 900]].concat(tail(320)), 45); }
-  });
-  ok(r.sim.status === 'won', 'level 3: ' + report('Ionizer: forced Plus, step down, then Minus', r));
-}
-// Crossfire: pick the polarity opposite to the nearest turret ahead (or stay Neutral for the control run)
-function crossfireBot(neutral) {
-  return (s, t, c) => {
-    if (!neutral) {
-      const ahead = s.objs.filter((o) => o.kind === 'turret' && o.y < s.cy + 60).sort((a, b) => b.y - a.y)[0];
-      const want = ahead ? (ahead.q < 0 ? 'P' : 'M') : 'N';
-      if (want !== s.state) { if (s.state !== 'N') pick(s, 'N'); else pick(s, want); }
+const wantFor = (g, iceAhead) => {
+  if (iceAhead) return 'H';
+  if (!g || !g.filter) return 'N';
+  const f = g.filter;
+  if (f.kind === 'plus') return f.mode === 'block' ? 'N' : 'P';
+  if (f.kind === 'minus') return 'M';
+  if (f.kind === 'heavy') return 'D';
+  if (f.kind === 'tiny') return 'H';
+  if (f.kind === 'fits') return f.value <= 5.5 ? 'H' : 'N';
+  return 'N';
+};
+function route(s, from, to) {            // first step on the shortest path through the state graph
+  if (from === to) return null;
+  const q = [[from, null]], seen = new Set([from]);
+  while (q.length) {
+    const [st, first] = q.shift();
+    for (const nx of S.STATES[st].edges) {
+      if (seen.has(nx) || !s.unlocked.has(nx)) continue; seen.add(nx);
+      const f = first || nx; if (nx === to) return f; q.push([nx, f]);
     }
-    follow(s, c, [[320, 2400], [320, 2000], [320, 1500], [320, 1000], [320, 500]].concat(tail(320)), 50);
-  };
+  }
+  return null;
 }
-{
-  const r = climb(3, crossfireBot(false));
-  const n = climb(3, crossfireBot(true));
-  ok(r.sim.status === 'won', 'level 4: ' + report('Crossfire: opposite polarity absorbs the bolts', r));
-  ok(n.sim.status !== 'won' || n.sim.M < r.sim.M - 3, 'level 4: a Neutral swarm suffers far more (' + n.sim.M.toFixed(1) + ' vs ' + r.sim.M.toFixed(1) + ', ' + n.sim.status + ')');
-}
-{
-  const r = climb(4, (s, t, c) => {
-    if (s.state === 'N') pick(s, 'D');
-    follow(s, c, [[320, 2400], [320, 1900], [320, 1400], [320, 1000], [320, 800]].concat(tail(320)), 50);
-  });
-  ok(r.sim.status === 'won', 'level 5: ' + report('Heavy: Dense eats drifters and passes the heavy door', r));
-}
-{
-  const r = climb(5, (s, t, c) => {
-    if (c.ph === 0) { if (follow(s, c, [[320, 2200], [320, 1950], [320, 1650]], 40)) next(c); }
-    else if (c.ph === 1) {
-      steer(s, 320, Y(1650), 40);
-      if (s.T >= 44 && s.state === 'N') pick(s, 'P');
-      if (s.T >= 44 && s.state === 'P') pick(s, 'H');
-      if (s.state === 'H' && s.T >= 56) next(c);
-    } else follow(s, c, [[320, 1550], [320, 1300]].concat(tail(320)), 40);
-  });
-  ok(r.sim.status === 'won', 'level 6: ' + report('Excitation: furnace, Hot, melt the ice', r));
-}
-{
-  const r = climb(6, (s, t, c) => {
-    if (c.ph === 0) { if (s.state === 'N') pick(s, 'M'); if (follow(s, c, [[320, 3150], [320, 2850], [320, 2700]], 40)) next(c); }
-    else if (c.ph === 1) { if (s.state === 'M') pick(s, 'D'); if (follow(s, c, [[320, 2350], [320, 2100], [320, 1700]], 40)) next(c); }
-    else if (c.ph === 2) { steer(s, 320, Y(1700), 40); if (s.T >= 44 && s.state === 'D') pick(s, 'H'); if (s.state === 'H' && s.T >= 54) next(c); }
-    else follow(s, c, [[320, 1450], [320, 1300]].concat(tail(320)), 40);
-  });
-  ok(r.sim.status === 'won', 'level 7: ' + report('Chain: Minus, Dense, Hot', r));
-}
-
-{
-  // Alternator: pick the polarity of the next door, passing through Neutral between doors
-  const r = climb(7, (s, t, c) => {
-    const door = s.walls.filter((w) => w.filter && w.filter.kind !== 'fits' && w.y < s.cy + 60).sort((a, b) => b.y - a.y)[0];
-    const near = door && s.cy - door.y < 220, want = !door ? 'N' : near ? (door.filter.kind === 'plus' ? 'P' : 'M') : 'N';
-    if (want !== s.state) { if (s.state !== 'N') pick(s, 'N'); else pick(s, want); }
-    follow(s, c, [[320, 2400], [320, 2100], [320, 1800], [320, 1500], [320, 1200], [320, 900], [320, 600], [320, 300]].concat(tail(320)), 50);
-  });
-  ok(r.sim.status === 'won', 'level 8: ' + report('Alternator: Plus, Minus, Plus... through Neutral', r));
-}
-
-{
-  // Shutters: steer through the moving gaps, with the right polarity for the sliding doors
-  const r = climb(8, (s, t, c) => {
-    const rows = [...new Set(s.walls.filter((w) => w.row).map((w) => w.row))].sort((a, b) => b - a);
-    const ahead = rows.filter((y) => y < s.cy + 40)[0], bars = s.walls.filter((w) => w.row === ahead);
-    let gx = 320;
-    if (bars.length) {
-      const mem = bars.find((w) => w.filter), solid = bars.filter((w) => !w.filter).sort((a, b) => a.x - b.x);
-      gx = mem ? mem.x + mem.w / 2 : (solid[0].x + solid[0].w + solid[1].x) / 2;
-      const near = s.cy - ahead < 170, f = mem && mem.filter.kind, want = near && f === 'plus' ? 'P' : near && f === 'minus' ? 'M' : 'N';
-      if (want !== s.state) { if (s.state !== 'N') pick(s, 'N'); else pick(s, want); }
+function autopilot(s, o) {
+  o = o || {};
+  s.input.y = 0;
+  const band = nextBand(s), dist = band ? s.cy - band.y : 1e9;
+  const inField = s.zones.some((z) => z.kind === 'force' && s.cx >= z.x && s.cx <= z.x + z.w && s.cy >= z.y && s.cy <= z.y + z.h);
+  let gx = 320, want = 'N', gap = null;
+  if (band) {
+    const here = s.state;
+    const holes = band.gaps.filter((g) => g.filter && g.filter.kind === 'fits');
+    let cand = band.gaps;
+    if (holes.length) { const tinyOk = o.tiny || here === 'H' || (o.wantHot && s.T > 40); cand = holes.filter((g) => (g.filter.value <= 5.5) === !!tinyOk); if (!cand.length) cand = holes; }
+    else if (band.gaps.some((g) => g.filter)) cand = band.gaps.filter((g) => g.filter);
+    else if (band.ice) cand = [{ cx: 320, w: 640, filter: null }];
+    gap = cand.sort((a, b) => Math.abs(a.cx - s.cx) - Math.abs(b.cx - s.cx))[0] || null;
+    if (gap) gx = gap.cx;
+    want = wantFor(gap, !!band.ice);
+    if (o.base && want === 'N' && !(gap && gap.filter)) want = o.base;
+    if (holes.length && o.tiny !== false && (o.wantHot || o.tiny)) want = 'H';
+    if (gap && gap.shootable) {
+      const mine = s.state === 'M' ? 'minus' : s.state === 'P' ? 'plus' : null;
+      want = mine ? (mine === 'plus' ? 'P' : 'M') : 'M';
+      if (mine && gap.filter.kind !== mine && dist > 60 && dist < 420 && s.cd <= 0) S.eject(s, 0.02 * Math.sign(320 - s.cx), -1);
     }
-    const nearGap = bars.length && s.cy - ahead < 120;
-    steer(s, nearGap ? gx : (s.cx + gx) / 2, ahead ? (nearGap ? ahead - 50 : s.cy - 60) : TOP, 0);
-  });
-  ok(r.sim.status === 'won', 'level 9: ' + report('Shutters: moving gaps, doors and a charged bar', r));
+  }
+  if (o.turrets) {
+    const t = s.objs.filter((q) => q.kind === 'turret' && q.y < s.cy + 60 && q.y > s.cy - 520).sort((a, b) => b.y - a.y)[0];
+    if (t && !(gap && gap.filter)) want = t.alt || t.q === 0 ? 'N' : (t.q < 0 ? 'P' : 'M');
+  }
+  if (o.base && (!band || dist >= (o.lead || 330)) && !(gap && gap.filter)) want = o.base;
+  s._dbg = { want, dist: Math.round(dist), field: inField };
+  if (!o.noStates && !inField && (dist < (o.lead || 330) || o.turrets || o.base) && s.state !== want) {
+    const step = route(s, s.state, want);
+    if (step && !(step === 'H' && s.T < 42) && !s.parts.some((p) => p.tq != null)) S.transition(s, S.availableEdges(s).indexOf(step));
+  }
+  s.input.pull = band && band.gaps.some((g) => g.filter && g.filter.kind === 'fits') && dist < 200 ? (o.sievePull != null ? o.sievePull : 0) : 1;   // loose across a sieve, tight elsewhere
+  s.input.x = Math.max(-1, Math.min(1, (gx - s.cx) / 30));
 }
-
+const auto = (li, o, maxSecs) => botRun(li, (s) => autopilot(s, o), maxSecs || 120);
 {
-  // Catalyst: shoot the door with the polarity it is not, then fly through
-  const r = climb(9, (s, t, c) => {
-    const doors = s.walls.filter((w) => w.shootable && w.y < s.cy + 40).sort((a, b) => b.y - a.y), d = doors[0];
-    if (d) {
-      const near = s.cy - d.y < 520, need = d.filter.kind === 'plus' ? 'minus' : 'plus';   // the swarm must end up matching the door
-      const mine = s.state === 'M' ? 'minus' : s.state === 'P' ? 'plus' : 'none';
-      if (near && mine !== need && mine === 'none') pick(s, need === 'plus' ? 'P' : 'M');
-      if (near && mine !== 'none' && d.filter.kind !== mine && s.cy - d.y < 480 && s.cy - d.y > 120) { S.eject(s, s.cx < 320 ? 0.02 : -0.02, -1); }
-    }
-    steer(s, 320, d ? (s.cy - d.y < 200 && d.filter.kind !== (s.state === 'M' ? 'minus' : s.state === 'P' ? 'plus' : 'x') ? d.y + 150 : d.y - 100) : TOP, 0);
-  });
-  ok(r.sim.status === 'won', 'level 10: ' + report('Catalyst: re-polarize the doors with ejected particles', r));
-}
-
-{
-  const r = climb(9, (s, t, c) => { follow(s, c, [[320, 2300], [320, 1700], [320, 1300], [320, 900], [320, 400], [320, TOP]], 40); }, 90);
-  ok(r.sim.status !== 'won', 'level 10 cannot be passed without shooting the doors (' + r.sim.status + ', t=' + r.sim.t.toFixed(1) + ', state ' + r.sim.state + ', ' + r.sim.toasts.map((t) => t.text).slice(-3).join(' / ') + ')');
+  const r = auto(0); ok(r.sim.status === 'won', 'level 1: ' + report('Ascent: zigzag and the Plus membrane', r));
+  const r2 = auto(1, { wantHot: true }); ok(r2.sim.status === 'won', 'level 2: ' + report('Sieve: medium holes, furnace, tiny holes', r2));
+  const r3 = auto(2); ok(r3.sim.status === 'won', 'level 3: ' + report('Ionizer: forced Plus, step down, then Minus', r3));
+  const tur = auto(3, { turrets: true }), neu = auto(3, { noStates: true });
+  ok(tur.sim.status === 'won', 'level 4: ' + report('Crossfire: opposite polarity absorbs the bolts', tur));
+  ok(neu.sim.status !== 'won' || neu.sim.M < tur.sim.M - 3, 'level 4: a Neutral swarm suffers far more (' + neu.sim.M.toFixed(1) + ' vs ' + tur.sim.M.toFixed(1) + ', ' + neu.sim.status + ')');
+  const r5 = auto(4, { base: 'D' }); ok(r5.sim.status === 'won', 'level 5: ' + report('Heavy: Dense eats drifters and passes the heavy door', r5));
+  const r6 = auto(5); ok(r6.sim.status === 'won', 'level 6: ' + report('Excitation: furnace, Hot, melt the ice', r6));
+  const r7 = auto(6, { wantHot: true }); ok(r7.sim.status === 'won', 'level 7: ' + report('Chain: Minus, Dense, Hot', r7));
+  const r8 = auto(7); ok(r8.sim.status === 'won', 'level 8: ' + report('Alternator: Plus, Minus, Plus... through Neutral', r8));
+  const r9 = auto(8); ok(r9.sim.status === 'won', 'level 9: ' + report('Shutters: moving gaps, doors and a charged bar', r9));
+  const r10 = auto(9); ok(r10.sim.status === 'won', 'level 10: ' + report('Catalyst: re-polarize the doors with ejected particles', r10));
 }
 
 console.log('transitions are required, and the clock is real');
 {
-  const routes = {
-    0: [[150, 2000], [150, 1880], [490, 1760], [490, 1600], [150, 1450], [150, 1300], [320, 1120], [320, 1000], [490, 800], [490, 640], [320, 400], [320, TOP]],
-    2: [[320, 2100], [320, 1900], [320, 1700], [320, 1560], [320, 1300], [320, TOP]],
-    4: [[320, 2400], [320, 1900], [320, 1400], [320, 1000], [320, 800], [320, TOP]],
-    5: [[320, 2200], [320, 1950], [320, 1650], [320, 1550], [320, 1300], [320, TOP]],
-    6: [[320, 3150], [320, 2850], [320, 2700], [320, 2350], [320, 2100], [320, 1700], [320, 1450], [320, 1300], [320, TOP]],
-  };
-  for (const li of Object.keys(routes).map(Number)) {
-    const r = climb(li, (s, t, c) => { follow(s, c, routes[li], 40); }, 120);
-    ok(r.sim.status !== 'won', 'level ' + (li + 1) + ' cannot be passed without changing state (status ' + r.sim.status + ', reached waypoint ' + r.ctx.i + '/' + routes[li].length + ')');
+  for (const li of [0, 2, 4, 5, 6, 7, 8]) {         // (level 2 also has the slow way through its medium holes)
+    const r = auto(li, { noStates: true, wantHot: true }, 90);
+    ok(r.sim.status !== 'won', 'level ' + (li + 1) + ' cannot be passed without changing state (status ' + r.sim.status + ', t=' + r.sim.t.toFixed(0) + ')');
     if (li === 0) ok(r.sim.toasts.some((t) => /Only Plus particles pass/.test(t.text)), 'and the door tells you what it wants');
   }
-  // the clock is real: idle swarms are swept off the bottom after about 12 s (330 px head start at 28-34 px/s)
-  for (let li = 0; li < 10; li++) {
-    const r = botRun(li, () => {}, 300);
-    ok(r.sim.status === 'dead' && r.sim.t > 6 && r.sim.t < 30, 'level ' + (li + 1) + ': an idle swarm is swept away, but not instantly (' + r.sim.t.toFixed(0) + ' s)');
+  {
+    const r = botRun(9, (s) => { s.input.pull = 1; }, 90);
+    ok(r.sim.status !== 'won', 'level 10 cannot be passed without shooting the doors (' + r.sim.status + ')');
   }
+  // the clock is real: the swarm is carried forward, and anything blocked is swept away by the edge
+  const r = botRun(0, (s) => { s.input.x = 0; }, 120);
+  ok(r.sim.status === 'dead' && r.sim.t > 5 && r.sim.t < 40, 'an idle swarm that drives into a wall is swept away (' + r.sim.t.toFixed(0) + ' s)');
 }
 
 console.log('staggered transitions and knocked-out particles');
@@ -428,8 +391,8 @@ console.log('scrolling, bolts, turrets, motes and sieves');
   let sim = S.createSim(scrollLvl(), 51);
   run(sim, 5);
   ok(near(sim.bottom, 2000 - 200, 1) || sim.bottom < 1810, 'the bottom edge rises with time (bottom ' + sim.bottom.toFixed(0) + ')');
-  run(sim, 30);
-  ok(sim.status === 'dead' && sim.fx.concat(sim.toasts).length >= 0, 'an idle swarm is swept off and the run ends (t=' + sim.t.toFixed(1) + ')');
+  run(sim, 100);
+  ok(sim.status === 'dead' && sim.t > 20, 'with nowhere to go the swarm is swept away eventually (t=' + sim.t.toFixed(1) + ')');
   ok(sim.lostBy && sim.lostBy.swept > 10 || sim.lost > 10, 'swept mass is counted as lost');
   sim = S.createSim(scrollLvl(), 52);
   run(sim, 4, (s) => { s.input.y = -1; });

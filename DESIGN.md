@@ -142,6 +142,8 @@ The world scrolls upward (28–34 px/s). The bottom edge sweeps up and removes a
 
 **Compression.** Playtest: it plays better frantic than puzzly, so the vertical distances between challenges in the scrolling levels are compressed to 62% at load (thickness and sieve geometry unchanged; a field still ends at its door). The head start stays at about 8 s. Level data is written in the old, spacious coordinates; `level.mapY` converts.
 
+**Controls (round 3).** In scrolling levels the swarm is carried forward by the scroll and only steers sideways (arrows), so the sweep edge only catches you when you are stuck at a wall. Up / Down arrows pull and spread, W A S D change state, Q / E aim, Space ejects. The state graph is drawn as a cross (N in the middle, P above, M left, D below, H right) so that every transition has a natural direction; each state's transitions are assigned to the closest of W / A / S / D and the key is shown on the arrow. Furnaces are long (about 5 s of flight), because you cannot wait in one any more. Sieves have many holes close together (loose swarm, 36 px pitch) so that a swarm can use several at once; the test autopilots read the next row of walls and pick gap, state and transitions from it.
+
 **Set trajectories.** Any drifter can carry a `track`: a sine sweep or a looping polyline. The track is a soft spring, so charge forces, wells and your ejected particles push the enemy off it and it drifts back. Players learn the pattern and can then exploit it, for example herding a hunter into a wall or another enemy.
 
 ## Levels in the prototype
