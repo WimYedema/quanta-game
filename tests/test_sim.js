@@ -152,53 +152,71 @@ for (let li = 0; li < levels.length; li++) {
   ok(finite(sim), levels[li].name + ': finite after fuzz (status=' + sim.status + ', M=' + sim.M.toFixed(1) + ')');
 }
 
-// ------------------------------------------------------------------ plates, doors, freezing
-console.log('plates, doors and freezing');
+// ------------------------------------------------------------------ membranes, fields, freezing, loss feedback
+console.log('membranes, force fields, freezing and loss feedback');
 {
-  function plateWorld(need, state, extra) {
-    const lvl = blank(Object.assign({
-      start: { x: 1000, y: 1000, mass: 20 },
-      walls: [{ x: 1400, y: 900, w: 40, h: 200, kind: 'door', id: 'dd' }],
-      zones: [Object.assign({ kind: 'plate', x: 920, y: 920, w: 160, h: 160, need, opens: 'dd' }, extra || {})],
-    }));
-    const sim = S.createSim(lvl, 21);
-    if (state && state !== 'N') S.applyState(sim, state);
-    if (state === 'H') sim.T = 60;
-    for (const p of sim.parts) { p.x = 1000 + (p.x - sim.cx) * 0.6; p.y = 1000 + (p.y - sim.cy) * 0.6; p.vx = 0; p.vy = 0; }
-    return sim;
+  // push a swarm of one state at a membrane; report the fraction that ended up on the far side
+  function cross(state, filter, T) {
+    const sim = S.createSim(blank({ walls: [{ x: 1100, y: 800, w: 40, h: 400, kind: 'membrane', filter }] }), 21);
+    if (state !== 'N') S.applyState(sim, state);
+    for (const p of sim.parts) { p.x = 900 + (p.x - sim.cx); p.y = 1000 + (p.y - sim.cy); p.vx = 0; p.vy = 0; }
+    run(sim, 4, (s) => { s.input.x = 1; s.input.y = 0; if (T) s.T = T; });
+    return sim.parts.filter((p) => p.x > 1140).length / Math.max(1, sim.parts.length);
   }
-  const doorOpen = (sim) => !sim.walls.some((w) => w.id === 'dd');
-  let sim = plateWorld('plus', 'P'); run(sim, 1.5);
-  ok(doorOpen(sim), 'a Plus swarm on a Plus plate opens the door');
-  sim = plateWorld('plus', 'N'); run(sim, 3);
-  ok(!doorOpen(sim), 'a Neutral swarm does not');
-  sim = plateWorld('minus', 'P'); run(sim, 3);
-  ok(!doorOpen(sim), 'a Plus swarm does not satisfy a Minus plate');
-  sim = plateWorld('minus', 'M'); run(sim, 1.5);
-  ok(doorOpen(sim), 'a Minus swarm opens a Minus plate');
-  sim = plateWorld('mass', 'D', { value: 4 }); run(sim, 1.5);
-  ok(doorOpen(sim), 'a Dense swarm opens a mass plate');
-  sim = plateWorld('mass', 'N', { value: 4 }); run(sim, 3);
-  ok(!doorOpen(sim), 'a Neutral swarm does not open a mass plate');
-  sim = plateWorld('small', 'H'); run(sim, 1.2);
-  ok(doorOpen(sim), 'a Hot swarm (tiny particles) opens a small plate');
-  sim = plateWorld('small', 'N'); run(sim, 3);
-  ok(!doorOpen(sim), 'a Neutral swarm does not open a small plate');
-  sim = plateWorld('plus', 'P'); run(sim, 1.5);
-  for (const p of sim.parts) p.x += 600;
-  run(sim, 1);
-  ok(doorOpen(sim), 'doors stay open after the swarm leaves (latched)');
+  ok(cross('P', { kind: 'plus' }) > 0.8, 'a Plus swarm passes a Plus-only membrane');
+  ok(cross('N', { kind: 'plus' }) < 0.05, 'a Neutral swarm is stopped by it (neutral gets no free pass)');
+  ok(cross('M', { kind: 'plus' }) < 0.05, 'and so is a Minus swarm');
+  ok(cross('M', { kind: 'minus' }) > 0.8, 'a Minus swarm passes a Minus-only membrane');
+  ok(cross('N', { kind: 'plus', mode: 'block' }) > 0.8, 'a Neutral swarm passes a "no Plus" membrane');
+  ok(cross('P', { kind: 'plus', mode: 'block' }) < 0.05, 'a Plus swarm cannot enter a "no Plus" membrane');
+  ok(cross('D', { kind: 'heavy', value: 2.5 }) > 0.7, 'a Dense swarm passes a heavy-only membrane');
+  ok(cross('N', { kind: 'heavy', value: 2.5 }) < 0.05, 'a Neutral swarm does not');
+  ok(cross('H', { kind: 'tiny' }, 60) > 0.8, 'a Hot swarm (tiny particles) passes a tiny-only membrane');
+  ok(cross('N', { kind: 'tiny' }) < 0.05, 'a Neutral swarm does not');
 }
 {
+  // blocked contact warns and flashes
+  const sim = S.createSim(blank({ walls: [{ x: 1100, y: 800, w: 40, h: 400, kind: 'membrane', filter: { kind: 'plus' } }] }), 22);
+  for (const p of sim.parts) { p.x = 900 + (p.x - sim.cx); p.y = 1000 + (p.y - sim.cy); }
+  let flashed = false;
+  run(sim, 3, (s) => { s.input.x = 1; if (s.walls[0].flash > 0.5) flashed = true; });
+  ok(flashed && sim.toasts.some((t) => /Only Plus particles pass/.test(t.text)), 'a blocked swarm sees the door flash and is told what it wants');
+}
+{
+  // force zone: you cannot stay Neutral inside, and cannot leave while inside
+  const sim = S.createSim(blank({ zones: [{ kind: 'force', to: 'P', x: 1050, y: 900, w: 400, h: 200 }] }), 23);
+  for (const p of sim.parts) { p.x = 800 + (p.x - sim.cx); p.y = 1000 + (p.y - sim.cy); }
+  run(sim, 1.6, (s) => { s.input.x = 1; });
+  ok(sim.state === 'P', 'a force zone ionizes a Neutral swarm into Plus (state ' + sim.state + ')');
+  sim.tcd = 0; sim.input.x = 0;
+  const refused = !S.transition(sim, 0);
+  ok(refused && sim.state === 'P', 'inside the field the state cannot be changed');
+  run(sim, 4, (s) => { s.input.x = 1; });
+  sim.tcd = 0; sim.input.x = 0;
+  ok(S.transition(sim, 0) && sim.state === 'N', 'after leaving the field it can');
+}
+{
+  // freezing
   const lvl = (extra) => blank(Object.assign({ start: { x: 1000, y: 1000, mass: 20 }, startT: 40, leakScale: 0.6 }, extra));
-  let a = S.createSim(lvl({ freezeMin: 15 }), 31); run(a, 60);
+  let a = S.createSim(lvl({ freezeMin: 15 }), 31); let sawRing = false;
+  run(a, 60, (s) => { if (s.fx.some((f) => f.ring)) sawRing = true; });
   let b = S.createSim(lvl({}), 31); run(b, 60);
   ok(a.M < 17 && b.M > 19.9, 'in a freezing level an idle swarm loses mass (' + a.M.toFixed(1) + ') but not elsewhere (' + b.M.toFixed(1) + ')');
+  ok(sawRing, 'continuous losses show up as pop rings');
   a = S.createSim(lvl({ freezeMin: 15, zones: [{ kind: 'hot', x: 900, y: 900, w: 200, h: 200, temp: 70 }] }), 32); run(a, 60);
   ok(a.M > 19.5, 'a furnace keeps a freezing swarm alive (' + a.M.toFixed(1) + ')');
   a = S.createSim(lvl({ freezeMin: 15, walls: [{ x: 0, y: 1060, w: 2000, h: 100 }] }), 33);
   run(a, 60, (s, t) => { s.input.x = Math.sin(t * 0.8); s.input.y = 1; });
   ok(a.M > 17, 'scraping walls keeps a freezing swarm warm enough (' + a.M.toFixed(1) + ', T=' + a.T.toFixed(0) + ')');
+}
+{
+  // a hard impact pops visibly
+  const sim = S.createSim(blank({ walls: [{ x: 1100, y: 800, w: 40, h: 400 }] }), 34);
+  sim.parts = [{ id: 1, x: 1060, y: 1000, vx: 450, vy: 0, m: 1, q: 0, ax: 0, ay: 0 }];
+  for (let i = 0; i < 6; i++) sim.parts.push({ id: 2 + i, x: 600, y: 1000 + i * 15, vx: 0, vy: 0, m: 1, q: 0, ax: 0, ay: 0 });
+  let ring = false, text = false, flash = 0;
+  run(sim, 0.3, (s) => { if (s.fx.some((f) => f.ring)) ring = true; if (s.fx.some((f) => f.text)) text = true; flash = Math.max(flash, s.lossFlash || 0); });
+  ok(ring && text && flash > 0.1, 'a hard impact produces a ring, a floating number and a flash');
 }
 
 // ------------------------------------------------------------------ bots
@@ -219,38 +237,42 @@ function follow(s, c, pts, tol) {          // returns true once every waypoint h
   return c.i >= pts.length;
 }
 function pick(s, name) { const i = S.availableEdges(s).indexOf(name); if (i >= 0) S.transition(s, i); }   // respects the rules
-const closed = (s, id) => s.walls.some((w) => w.id === id);
 const next = (c) => { c.ph++; c.i = 0; };
+function report(name, r) { return name + ' (t=' + r.sim.t.toFixed(1) + 's, mass ' + r.sim.M.toFixed(1) + ', T=' + r.sim.T.toFixed(0) + ', status ' + r.sim.status + ')'; }
 
 console.log('scripted bots solve the levels');
-function report(name, r) { return name + ' (t=' + r.sim.t.toFixed(1) + 's, mass ' + r.sim.M.toFixed(1) + ', T=' + r.sim.T.toFixed(0) + ', status ' + r.sim.status + ')'; }
 {
   const r = botRun(0, (s, t, c) => {
-    if (c.ph === 0) { if (follow(s, c, [[260, 560], [560, 560], [620, 350], [820, 110], [1000, 350], [1220, 600], [1335, 535]], 40)) next(c); }
-    else if (c.ph === 1) { if (s.state === 'N') pick(s, 'P'); steer(s, 1335, 535, 60); if (!closed(s, 'd1')) next(c); }
-    else follow(s, c, [[1380, 350], [1540, 350]], 40);
+    if (s.cx > 1250 && s.state === 'N') pick(s, 'P');
+    follow(s, c, [[260, 560], [560, 560], [620, 350], [820, 110], [1000, 350], [1220, 600], [1340, 540], [1380, 350], [1540, 350]], 40);
   });
-  ok(r.sim.status === 'won', 'level 1: ' + report('Plus plate opens the door', r));
+  ok(r.sim.status === 'won', 'level 1: ' + report('Plus membrane', r));
 }
 {
   const r = botRun(1, (s, t, c) => {
-    if (c.ph === 0) { if (s.state === 'N') pick(s, 'M'); steer(s, 275, 245, 60); if (!closed(s, 'd1')) next(c); }
-    else if (c.ph === 1) { if (s.state === 'M') pick(s, 'N'); else if (s.state === 'N') pick(s, 'P'); if (follow(s, c, [[400, 350], [700, 350], [835, 565]], 40)) next(c); }
-    else if (c.ph === 2) { steer(s, 835, 565, 60); if (!closed(s, 'd2')) next(c); }
-    else follow(s, c, [[1000, 350], [1300, 350], [1610, 350]], 45);
+    if (s.cx < 400 && s.state === 'N') pick(s, 'M');
+    if (s.cx > 640) { if (s.state === 'M') pick(s, 'N'); else if (s.state === 'N') pick(s, 'P'); }
+    follow(s, c, [[400, 350], [700, 350], [1000, 350], [1300, 350], [1610, 350]], 45);
   });
   ok(r.sim.status === 'won', 'level 2: ' + report('Minus, Neutral, Plus', r));
 }
 {
   const r = botRun(2, (s, t, c) => {
-    if (s.state === 'N') pick(s, 'D');
-    if (c.ph === 0) { steer(s, 705, 125, 60); if (!closed(s, 'd1')) next(c); }
-    else follow(s, c, [[1000, 400], [1300, 400], [1430, 400]], 50);
+    if (c.ph === 0) { if (follow(s, c, [[400, 350], [820, 350]], 40)) next(c); }
+    else if (c.ph === 1) { if (s.state === 'P') pick(s, 'N'); if (follow(s, c, [[1100, 350]], 40)) next(c); }
+    else { if (s.state === 'N') pick(s, 'M'); follow(s, c, [[1450, 350], [1610, 350]], 45); }
   });
-  ok(r.sim.status === 'won', 'level 3: ' + report('Dense plate, drifters hunting', r));
+  ok(r.sim.status === 'won', 'level 3: ' + report('forced Plus, step down, then Minus', r));
 }
 {
   const r = botRun(3, (s, t, c) => {
+    if (s.state === 'N') pick(s, 'D');
+    follow(s, c, [[400, 460], [650, 440], [900, 400], [1150, 400], [1340, 400], [1430, 400]], 50);
+  });
+  ok(r.sim.status === 'won', 'level 4: ' + report('Dense eats drifters and passes the heavy door', r));
+}
+{
+  const r = botRun(4, (s, t, c) => {
     const ice = s.walls.some((w) => w.kind === 'ice');
     if (c.ph === 0) {
       if (follow(s, c, [[300, 350], [650, 350]], 40)) steer(s, 650, 350, 60);   // wait in the furnace
@@ -259,34 +281,34 @@ function report(name, r) { return name + ' (t=' + r.sim.t.toFixed(1) + 's, mass 
     } else if (c.ph === 1) { follow(s, c, [[900, 350], [1085, 350]], 20); if (!ice) next(c); }
     else follow(s, c, [[1300, 350], [1570, 350]], 40);
   });
-  ok(r.sim.status === 'won', 'level 4: ' + report('furnace, Hot, melt the ice', r));
+  ok(r.sim.status === 'won', 'level 5: ' + report('furnace, Hot, melt the ice', r));
 }
 {
-  const r = botRun(4, (s, t, c) => {
-    if (c.ph === 0) { if (s.state === 'N') pick(s, 'M'); steer(s, 255, 235, 60); if (!closed(s, 'd1')) next(c); }
-    else if (c.ph === 1) { if (s.state === 'M') pick(s, 'D'); if (follow(s, c, [[400, 350], [780, 350], [775, 545]], 40)) next(c); }
-    else if (c.ph === 2) { steer(s, 775, 545, 60); if (!closed(s, 'd2')) next(c); }
-    else if (c.ph === 3) { if (follow(s, c, [[1000, 350], [1180, 350], [1250, 160]], 40)) { steer(s, 1250, 160, 60); if (s.T >= 44) pick(s, 'H'); } if (s.state === 'H') next(c); }
-    else if (c.ph === 4) { steer(s, 1535, 565, 60); if (!closed(s, 'd3')) next(c); }
+  const r = botRun(5, (s, t, c) => {
+    if (c.ph === 0) { if (s.state === 'N') pick(s, 'M'); if (follow(s, c, [[400, 350], [700, 350]], 40)) next(c); }
+    else if (c.ph === 1) { if (s.state === 'M') pick(s, 'D'); if (follow(s, c, [[900, 350], [1000, 350], [1180, 350], [1250, 160]], 40)) next(c); }
+    else if (c.ph === 2) { steer(s, 1250, 160, 60); if (s.T >= 44 && s.state === 'D') pick(s, 'H'); if (s.state === 'H' && s.T >= 52) next(c); }
     else follow(s, c, [[1560, 350], [1700, 350], [2010, 350]], 45);
   });
-  ok(r.sim.status === 'won', 'level 5: ' + report('Minus, Dense, Hot chain', r));
+  ok(r.sim.status === 'won', 'level 6: ' + report('Minus, Dense, Hot chain', r));
 }
 
 console.log('transitions are required, and the clock is real');
 {
   const routes = [
-    [[260, 560], [560, 560], [620, 350], [820, 110], [1000, 350], [1220, 600], [1335, 535], [1380, 350], [1540, 350]],
-    [[400, 350], [700, 350], [835, 565], [1000, 350], [1300, 350], [1610, 350]],
-    [[705, 125], [1000, 400], [1300, 400], [1430, 400]],
+    [[260, 560], [560, 560], [620, 350], [820, 110], [1000, 350], [1220, 600], [1340, 540], [1380, 350], [1540, 350]],
+    [[400, 350], [700, 350], [1000, 350], [1300, 350], [1610, 350]],
+    [[400, 350], [820, 350], [1100, 350], [1450, 350], [1610, 350]],
+    [[400, 460], [650, 440], [900, 400], [1150, 400], [1340, 400], [1430, 400]],
     [[300, 350], [650, 350], [900, 350], [1085, 350], [1300, 350], [1570, 350]],
     [[400, 350], [780, 350], [1000, 350], [1250, 160], [1535, 565], [1700, 350], [2010, 350]],
   ];
   routes.forEach((route, li) => {
     const r = botRun(li, (s, t, c) => { follow(s, c, route, 40); }, 90);
     ok(r.sim.status !== 'won', 'level ' + (li + 1) + ' cannot be passed without changing state (status ' + r.sim.status + ', reached waypoint ' + r.ctx.i + '/' + route.length + ')');
+    if (li === 0) ok(r.sim.toasts.some((t) => /Only Plus particles pass/.test(t.text)), 'and the door tells you what it wants');
   });
-  for (const li of [1, 3, 4]) {
+  for (const li of [1, 4, 5]) {
     const r = botRun(li, () => {}, 300);
     ok(r.sim.status === 'dead' && r.sim.t > 40, 'level ' + (li + 1) + ': an idle swarm freezes to death, but not instantly (' + r.sim.t.toFixed(0) + ' s)');
   }

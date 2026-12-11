@@ -11,7 +11,7 @@ You are a swarm of small circles in a world where everything — walls, objects,
 ## Pillars
 
 1. **State transition is the core verb.** Match your state to the circumstance, and plan the path through the graph (max 3 transitions out of any state).
-2. **Everything interacts with everything.** Walls, objects and enemies carry the same quantities and obey the same rules as you. Levels are arenas of fields and bodies, not corridors with scripted gates.
+2. **Everything interacts with everything.** Walls, objects and enemies carry the same quantities and obey the same rules as you. Doors are not switched from elsewhere: they react to *you*, particle by particle.
 3. **Conservation as the rulebook.** Mass, charge and momentum are conserved; kinetic energy lost in a collision becomes heat. Players can predict outcomes from intuition.
 4. **Something is always pushing.** Cold drains your heat, hunters close in, Hot decays. Even a puzzle has a clock, but it is a soft one (you lose mass slowly, you don't die instantly).
 5. **Minimal art, procedural glow.** Circles, glow, sparks. Colour = state or charge sign, brightness = heat.
@@ -20,6 +20,7 @@ You are a swarm of small circles in a world where everything — walls, objects,
 
 - The player is a swarm of circles. **Health = total mass.** Death = almost none left.
 - Particle size depends on the state (permeability falls out of this): Hot = many tiny fast circles that squeeze through gaps, Dense = a few heavy ones.
+- Losing mass is always visible: a ring pops where it happens, a floating number rises, the mass bar and the screen edge flash (red for impacts, violet when something eats you, blue for freezing, orange for burning).
 - Changing state regroups the swarm (merging or splitting) while conserving mass and momentum.
 - The swarm can be torn apart by fields; stragglers keep their state. *Planned: deliberate splitting, both halves driven by the same input.*
 
@@ -71,19 +72,15 @@ This applies in both directions: **a heavier enemy will eat your small particles
 - Heat flows hot to cold on contact: carry it to ice to melt it. Ice re-freezes, so a trickle of heat never melts it.
 - Visible as jitter and a white-hot glow; sparks on scrapes.
 
-## Plates and doors: tests on the swarm
+## Membranes and fields: the world tests you directly
 
-A pressure plate opens a door for good once the swarm has satisfied a test for a moment. The tests look at *properties*, not at the state label:
+Playtest lesson: switches and plates felt like a puzzle-game convention that didn't fit. The environment now interacts with the swarm itself, and **Neutral is no longer a safe default**.
 
-| Plate | Needs |
-|---|---|
-| plus / minus | net charge of the swarm on the plate |
-| heavy | one particle above a mass threshold (Dense) |
-| tiny | tiny particles on the plate (Hot) |
-| heat | temperature at or above a value |
-| rock | a rock resting on it |
+- **Membrane doors** are walls that each *particle* either passes or bounces off, based on its own properties: *Plus only*, *Minus only*, *charged only*, *heavy only*, *tiny only*, or the inverse ("no Plus", "no Minus"). Because the test is per particle, a swarm in the wrong state is simply stopped, and a swarm that is only partly right gets torn in two. Each door carries a label, shimmers, and flashes with a message the first time you bump it.
+- **Force fields** are areas that put you in a state and hold you there while you stand in them (the Ionizer forces Plus; the plan is also fields that forbid a state, in the spirit of "you cannot enter a negatively charged area while negatively charged").
+- Neutral and Dense pass no charge test, so "charged only" doors, ionizing fields and hunters all punish staying Neutral. Neutral still wins against ordinary charged walls and fields, which is its job: the safe way to *walk*, never the way to *pass*.
 
-Plates are what forces transitions: a level can demand a sequence of states, and because the graph limits your moves, getting from one demanded state to the next is the puzzle (Minus cannot become Plus directly; Dense is the only way to Hot after Minus).
+Legibility: the next safeguard is a "preview" of what a door wants before you touch it. For now the label is always visible.
 
 ## Ejecting a particle (the only "weapon")
 
@@ -117,12 +114,13 @@ Anti-matter was considered and left out for now.
 
 ## Levels in the prototype
 
-1. **Doors:** a Plus plate opens the exit. Teaches state, plate and door.
-2. **Opposites:** cold level. Minus opens door 1, Plus opens door 2 (via Neutral).
-3. **Heavy:** drifters hunt you; a heavy-particle plate opens the exit. Dense also eats them.
-4. **Excitation:** cold level. Ice only melts for Hot. Heat in the furnace, Neutral → Plus → Hot, and reach the ice before Hot decays.
-5. **Chain:** Minus → Dense → Hot across three doors, with one furnace on the way.
-6. **Playground:** everything at once, no bot, no clock.
+1. **Membrane:** a Plus-only door. Teaches state change and what a door is.
+2. **Opposites:** cold level. Minus-only door, then a Plus-only door, and Minus cannot become Plus directly.
+3. **Ionizer:** a field forces you into Plus, the next door refuses Plus, and the one after wants Minus. Step down the graph in the short gap.
+4. **Heavy:** drifters hunt you; the exit only passes heavy particles. Dense also eats them.
+5. **Excitation:** cold level. Ice only melts for Hot. Heat in the furnace, Neutral → Plus → Hot, and reach the ice before Hot decays.
+6. **Chain:** Minus-only, heavy-only, tiny-only doors, so Minus → Dense → Hot, with one furnace on the way.
+7. **Playground:** everything at once, no bot, no clock.
 
 ## Progression
 
@@ -139,8 +137,8 @@ Each level introduces one state or interaction, in a safe sandbox, and the graph
 
 ## Prototype scope
 
-Built: swarm, 5 states, charge, mass, heat with comfort bands and freezing levels, merge / bounce / damage rules, ejection with recoil, ice, charged walls, gravity wells, furnaces and cold zones, drifters, rocks, plates and doors, 6 levels, timer with best times (stored in the browser), on-screen touch controls.
+Built: swarm, 5 states, charge, mass, heat with comfort bands and freezing levels, merge / bounce / damage rules, ejection with recoil, ice, charged walls, gravity wells, furnaces and cold zones, drifters, rocks, membrane doors, force fields, loss feedback, 7 levels, timer with best times (stored in the browser), on-screen touch controls.
 
-Not built: radiation, spin, resonance, splitting control, scrolling, sound, level editor, menus.
+Not built: radiation, spin, resonance, splitting control, scrolling, sound, level editor, menus, a preview of what a door wants, fields that forbid a state.
 
-Tests (`npm test`) check conservation laws, the interaction rules, plates and freezing, that scripted bots can finish levels 1–5, that none of them can be finished without changing state, and that an idle swarm freezes only after a while. Level 6 is a sandbox without a bot. Bots show a level is solvable, not that it is fun.
+Tests (`npm test`) check conservation laws, the interaction rules, membranes, fields, freezing and loss feedback, that scripted bots can finish levels 1–6, that none of them can be finished without changing state, and that an idle swarm freezes only after a while. Level 7 is a sandbox without a bot. Bots show a level is solvable, not that it is fun.

@@ -132,13 +132,11 @@
         ctx.fillStyle = g; ctx.fillRect(z.x, z.y, z.w, z.h);
         ctx.strokeStyle = 'rgba(' + c + ',0.5)'; ctx.setLineDash([8, 8]); ctx.strokeRect(z.x, z.y, z.w, z.h); ctx.setLineDash([]);
         ctx.fillStyle = 'rgba(' + c + ',0.8)'; ctx.font = '12px system-ui'; ctx.fillText(hot ? 'FURNACE' : 'COLD', z.x + 10, z.y + 18);
-      } else if (z.kind === 'plate') {
-        const spec = { plus: ['#ff6a55', '+ PLUS'], minus: ['#4aa3ff', '− MINUS'], mass: ['#b48cff', 'HEAVY'], heat: ['#ffb347', 'HEAT'], small: ['#ffb347', 'TINY'], rock: ['#9aa7ba', 'ROCK'] }[z.need] || ['#ffffff', '?'];
-        const c = z.done ? '#6dffb0' : spec[0], prog = z.done ? 1 : Math.min(1, (z.t || 0) / (z.hold || 0.6));
-        ctx.fillStyle = rgba(c, 0.08 + 0.22 * prog); ctx.fillRect(z.x, z.y, z.w, z.h);
-        ctx.strokeStyle = rgba(c, z.done ? 0.5 : 0.9); ctx.lineWidth = 2; ctx.setLineDash(z.done ? [] : [7, 6]); ctx.strokeRect(z.x, z.y, z.w, z.h); ctx.setLineDash([]); ctx.lineWidth = 1;
-        ctx.fillStyle = rgba(c, 0.95); ctx.font = '600 12px system-ui'; ctx.fillText(z.done ? '✓ OPEN' : spec[1], z.x + 8, z.y + 18);
-        ctx.fillRect(z.x, z.y + z.h - 5, z.w * prog, 5);
+      } else if (z.kind === 'force') {
+        const c = STATES[z.to].color, pulse = 0.5 + 0.5 * Math.sin(t * 3);
+        ctx.fillStyle = rgba(c, 0.07 + 0.05 * pulse); ctx.fillRect(z.x, z.y, z.w, z.h);
+        ctx.strokeStyle = rgba(c, 0.55); ctx.setLineDash([3, 7]); ctx.strokeRect(z.x, z.y, z.w, z.h); ctx.setLineDash([]);
+        ctx.fillStyle = rgba(c, 0.9); ctx.font = '600 12px system-ui'; ctx.fillText('FIELD · you become ' + STATES[z.to].name, z.x + 10, z.y + Math.min(z.h - 10, Math.max(18, z.h / 2)));
       } else if (z.kind === 'goal') {
         const pulse = 0.5 + 0.5 * Math.sin(t * 2.5);
         ctx.fillStyle = 'rgba(80,255,160,' + (0.10 + 0.08 * pulse) + ')'; ctx.fillRect(z.x, z.y, z.w, z.h);
@@ -155,12 +153,18 @@
     }
     for (const w of sim.walls) {
       if (w.dead) continue;
-      if (w.kind === 'door') {
-        ctx.fillStyle = 'rgba(255,190,80,0.22)'; ctx.fillRect(w.x, w.y, w.w, w.h);
-        ctx.save(); ctx.beginPath(); ctx.rect(w.x, w.y, w.w, w.h); ctx.clip(); ctx.strokeStyle = 'rgba(255,190,80,0.55)'; ctx.beginPath();
-        for (let k = -w.h; k < w.h + w.w; k += 14) { ctx.moveTo(w.x + k, w.y); ctx.lineTo(w.x + k - w.h, w.y + w.h); }
+      if (w.kind === 'membrane') {
+        const f = w.filter, blk = f.mode === 'block';
+        const col = { plus: '#ff6a55', minus: '#4aa3ff', charged: '#e8eefc', heavy: '#b48cff', tiny: '#ffb347' }[f.kind];
+        const word = { plus: '+', minus: '−', charged: 'CHARGED', heavy: 'HEAVY', tiny: 'TINY' }[f.kind];
+        const shimmer = 0.5 + 0.5 * Math.sin(t * 3 + w.y * 0.02), fl = w.flash || 0;
+        ctx.fillStyle = rgba(col, (blk ? 0.10 : 0.16) + 0.10 * shimmer + 0.35 * fl); ctx.fillRect(w.x, w.y, w.w, w.h);
+        ctx.save(); ctx.beginPath(); ctx.rect(w.x, w.y, w.w, w.h); ctx.clip(); ctx.strokeStyle = rgba(col, 0.5 + 0.4 * fl); ctx.beginPath();
+        for (let k = -w.h; k < w.h + w.w; k += blk ? 10 : 18) { ctx.moveTo(w.x + k, w.y); ctx.lineTo(w.x + k + (blk ? w.h : 0), w.y + w.h); if (!blk) { ctx.moveTo(w.x + k + w.w, w.y); ctx.lineTo(w.x + k + w.w, w.y + w.h); } }
         ctx.stroke(); ctx.restore();
-        ctx.strokeStyle = '#ffbe50'; ctx.lineWidth = 2; ctx.strokeRect(w.x, w.y, w.w, w.h); ctx.lineWidth = 1;
+        ctx.strokeStyle = rgba(col, 0.9); ctx.lineWidth = 2; ctx.setLineDash(blk ? [] : [6, 5]); ctx.strokeRect(w.x, w.y, w.w, w.h); ctx.setLineDash([]); ctx.lineWidth = 1;
+        ctx.fillStyle = rgba(col, 0.95); ctx.font = '700 12px system-ui'; ctx.textAlign = 'center';
+        ctx.fillText(blk ? 'NO ' + word : word + ' ONLY', w.x + w.w / 2, w.y - 10); ctx.textAlign = 'left';
       } else if (w.kind === 'ice') {
         const k = 1 - Math.min(1, w.heat / w.cap);
         ctx.fillStyle = 'rgba(150,230,255,' + (0.18 + 0.3 * k) + ')'; ctx.fillRect(w.x, w.y, w.w, w.h);
@@ -221,8 +225,15 @@
     }
     // sparks
     ctx.save(); ctx.globalCompositeOperation = 'lighter';
-    for (const f of sim.fx) { ctx.globalAlpha = Math.max(0, f.life / f.max); ctx.fillStyle = f.color; ctx.fillRect(f.x - 1.5, f.y - 1.5, 3, 3); }
+    for (const f of sim.fx) {
+      const k = Math.max(0, f.life / f.max); ctx.globalAlpha = k;
+      if (f.ring) { ctx.strokeStyle = f.color; ctx.lineWidth = 2.5; ctx.beginPath(); ctx.arc(f.x, f.y, f.r0 + (f.r1 - f.r0) * (1 - k), 0, 6.2832); ctx.stroke(); ctx.lineWidth = 1; }
+      else if (!f.text) { ctx.fillStyle = f.color; ctx.fillRect(f.x - 1.5, f.y - 1.5, 3, 3); }
+    }
     ctx.restore();
+    ctx.font = '700 15px system-ui'; ctx.textAlign = 'center';
+    for (const f of sim.fx) if (f.text) { ctx.globalAlpha = Math.min(1, f.life / f.max * 1.5); ctx.fillStyle = f.color; ctx.fillText(f.text, f.x, f.y); }
+    ctx.globalAlpha = 1; ctx.textAlign = 'left';
   }
   function glyph(o, qv, size) {
     if (!qv) return; ctx.fillStyle = qColor(qv); ctx.font = 'bold ' + Math.round(size * 1.4) + 'px system-ui'; ctx.textAlign = 'center';
@@ -267,6 +278,8 @@
     const need = L.needMass || 0, mx = Math.max(30, need * 1.3, L.start.mass * 1.5);
     ctx.fillStyle = 'rgba(255,255,255,0.08)'; ctx.fillRect(16, 56, 180, 10);
     ctx.fillStyle = st.color; ctx.fillRect(16, 56, 180 * Math.min(1, sim.M / mx), 10);
+    const lf = sim.lossFlash || 0;
+    if (lf > 0) { ctx.fillStyle = 'rgba(255,70,60,' + (0.85 * lf) + ')'; ctx.fillRect(16, 56, 180 * Math.min(1, sim.M / mx), 10); ctx.strokeStyle = 'rgba(255,90,80,' + lf + ')'; ctx.strokeRect(15, 55, 182, 12); }
     if (need) { ctx.fillStyle = '#6dffb0'; ctx.fillRect(16 + 180 * need / mx - 1, 52, 2, 18); }
     ctx.fillStyle = '#9aa7ba'; ctx.fillText('mass ' + sim.M.toFixed(1), 204, 66);
     // temperature gauge with the state's comfort band
@@ -279,6 +292,10 @@
     ctx.fillStyle = hot ? '#ff5a4a' : '#ffcf7a'; ctx.fillRect(gx + 180 * Math.min(1, sim.T / tm) - 2, gy - 3, 4, 16);
     ctx.fillStyle = '#9aa7ba'; ctx.fillText('heat ' + Math.round(sim.T), 204, 92);
     drawGraph(W - 162, 12);
+    if ((sim.lossFlash || 0) > 0.25 && sim.status === 'play') {
+      const a = Math.min(0.45, (sim.lossFlash - 0.25) * 0.6), g = ctx.createRadialGradient(W / 2, H / 2, Math.min(W, H) * 0.4, W / 2, H / 2, Math.max(W, H) * 0.75);
+      g.addColorStop(0, 'rgba(255,60,50,0)'); g.addColorStop(1, 'rgba(255,60,50,' + a + ')'); ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
+    }
     if (L.freezeMin && sim.T < L.freezeMin && sim.status === 'play') {
       const a = Math.min(0.4, (L.freezeMin - sim.T) / L.freezeMin * 0.5) * (0.75 + 0.25 * Math.sin(t * 4));
       const g = ctx.createRadialGradient(W / 2, H / 2, Math.min(W, H) * 0.35, W / 2, H / 2, Math.max(W, H) * 0.7);

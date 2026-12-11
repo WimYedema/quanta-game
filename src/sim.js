@@ -93,6 +93,33 @@
 
   // ---------------------------------------------------------------- helpers
 
+  // Membranes are walls that only some particles feel. A particle either passes or bounces.
+  function matches(f, q, m) {
+    switch (f.kind) {
+      case 'plus': return q >= 0.4 * m;
+      case 'minus': return q <= -0.4 * m;
+      case 'charged': return Math.abs(q) >= 0.4 * m;
+      case 'heavy': return m >= (f.value || 3);
+      case 'tiny': return m <= (f.value || 0.6);
+      default: return false;
+    }
+  }
+  function passes(w, q, m) { const f = w.filter; return f.mode === 'block' ? !matches(f, q, m) : matches(f, q, m); }
+  const FILTER_NAMES = { plus: 'Plus', minus: 'Minus', charged: 'charged', heavy: 'heavy', tiny: 'tiny' };
+  function describeFilter(f) { return f.mode === 'block' ? FILTER_NAMES[f.kind] + ' particles cannot enter here' : 'Only ' + FILTER_NAMES[f.kind] + ' particles pass here'; }
+  function blocked(sim, w, impact) {
+    if (impact < 15) return;
+    w.flash = 1;
+    if (!w.warned) { w.warned = true; toast(sim, describeFilter(w.filter)); }
+  }
+  function zoneFrac(sim, z) {
+    if (!sim.parts.length) return 0; let n = 0;
+    for (const p of sim.parts) if (p.x >= z.x && p.x <= z.x + z.w && p.y >= z.y && p.y <= z.y + z.h) n++;
+    return n / sim.parts.length;
+  }
+  // a force zone holds you in its state while you stand in it
+  function heldBy(sim) { for (const z of sim.zones) if (z.kind === 'force' && sim.state === z.to && zoneFrac(sim, z) >= 0.5) return z; return null; }
+
   function updateStats(sim) {
     let M = 0, cx = 0, cy = 0, px = 0, py = 0;
     for (const p of sim.parts) { M += p.m; cx += p.x * p.m; cy += p.y * p.m; px += p.vx * p.m; py += p.vy * p.m; }
@@ -116,11 +143,42 @@
     sim.T = Math.min(150, sim.T + joules * CFG.HEAT_K / Math.max(sim.M, 5));
   }
 
-  function damage(sim, amount) {
+  // ---- losing mass must be visible: a pop ring, sparks, a floating number and a flash
+  const LOSS_COLOR = { impact: '#ff5a4a', eaten: '#b48cff', freeze: '#6fb6ff', burn: '#ffb347', other: '#ff5a4a' };
+  function pop(sim, x, y, cause, text) {
+    const c = LOSS_COLOR[cause] || LOSS_COLOR.other;
+    if (sim.fx.length < 500) {
+      sim.fx.push({ ring: true, x, y, r0: 5, r1: 28, life: 0.5, max: 0.5, color: c });
+      if (text) sim.fx.push({ text, x: x + 8, y: y - 8, vx: 0, vy: -45, life: 1.1, max: 1.1, color: c });
+    }
+    spark(sim, x, y, c, 5);
+  }
+  function noteLoss(sim, amount, cause, x, y) {
+    if (amount <= 0) return;
+    sim.lossFlash = Math.min(1, (sim.lossFlash || 0) + Math.min(1, 0.3 + amount * 0.5));
+    sim.lossCause = cause;
+    pop(sim, x, y, cause, '−' + (amount >= 0.95 ? Math.round(amount) : amount.toFixed(1)));
+  }
+  function bleed(sim, amount, cause) {          // continuous losses surface as periodic pops
+    const acc = sim.bleedAcc || (sim.bleedAcc = {});
+    acc[cause] = (acc[cause] || 0) + amount;
+    sim.lossFlash = Math.min(1, Math.max(sim.lossFlash || 0, 0.35)); sim.lossCause = cause;
+    if (acc[cause] >= 0.5 && sim.parts.length) {
+      acc[cause] -= 0.5;
+      const p = sim.parts[Math.floor(sim.rng() * sim.parts.length)];
+      sim.bleedTxt = (sim.bleedTxt || 0) + 0.5;
+      const showText = sim.bleedTxt >= 1; if (showText) sim.bleedTxt -= 1;
+      pop(sim, p.x, p.y, cause, showText ? '−1' : null);
+    }
+  }
+
+  function damage(sim, amount, cause) {
     if (amount <= 0 || sim.M <= 0) return;
+    const taken = Math.min(amount, sim.M);
     const f = Math.max(0, 1 - amount / sim.M);
     for (const p of sim.parts) { p.m *= f; p.q *= f; }
-    sim.lost += Math.min(amount, sim.M);
+    sim.lost += taken;
+    bleed(sim, taken, cause || 'other');
   }
 
   // ---------------------------------------------------------------- state graph
@@ -135,6 +193,8 @@
     if (!target) return false;
     if (!force) {
       if (sim.tcd > 0) return false;
+      const hz = heldBy(sim);
+      if (hz) { toast(sim, hz.holdMsg || ('The field holds you in ' + STATES[sim.state].name)); return false; }
       if (target === 'H' && sim.T < CFG.HOT_ENTRY) { toast(sim, 'Too cold to excite: need temperature ' + CFG.HOT_ENTRY + '+'); return false; }
     }
     applyState(sim, target);
@@ -230,7 +290,9 @@
       frameUpdate(sim, dt);
     }
     // visual effects always run
-    for (const f of sim.fx) { f.x += f.vx * dt; f.y += f.vy * dt; f.vx *= 0.96; f.vy *= 0.96; f.life -= dt; }
+    sim.lossFlash = Math.max(0, (sim.lossFlash || 0) - dt * 1.6);
+    for (const w of sim.walls) if (w.flash > 0) w.flash = Math.max(0, w.flash - dt * 3);
+    for (const f of sim.fx) { if (!f.ring) { f.x += f.vx * dt; f.y += f.vy * dt; if (!f.text) { f.vx *= 0.96; f.vy *= 0.96; } } f.life -= dt; }
     sim.fx = sim.fx.filter((f) => f.life > 0);
   }
 
@@ -314,8 +376,10 @@
     // --- collisions
     for (const p of P) for (const w of sim.walls) {
       if (w.dead) continue;
+      if (w.filter && passes(w, p.q, p.m)) continue;
       const hit = wallHit(p.x, p.y, rad(p.m), w); if (!hit) continue;
       const res = bounce(p, hit, w, p.m);
+      if (w.filter) blocked(sim, w, res.impact);
       if (res.heat > 0) { addHeat(sim, res.heat); if (res.heat > 1500 && sim.rng() < 0.4) spark(sim, p.x - hit.nx * rad(p.m), p.y - hit.ny * rad(p.m), '#ffd9a0', 1); }
       if (w.kind === 'ice') {
         const q = CFG.ICE_K * st.melt * sim.T * h;
@@ -323,11 +387,12 @@
       }
       if (res.impact > CFG.V_HARD && w.kind !== 'ice') {
         const loss = p.m * 0.25; p.m -= loss; p.q *= 0.75; sim.lost += loss;
-        spark(sim, p.x, p.y, '#ff5a4a', 4); if (!sim.hardWarned) { sim.hardWarned = true; toast(sim, 'Hard impact! Slow down near walls'); }
+        noteLoss(sim, loss, 'impact', p.x, p.y); if (!sim.hardWarned) { sim.hardWarned = true; toast(sim, 'Hard impact! Slow down near walls'); }
       }
     }
     for (const o of O) for (const w of sim.walls) {
       if (w.dead) continue;
+      if (w.filter && passes(w, o.q, o.m)) continue;
       const hit = wallHit(o.x, o.y, o.r, w); if (!hit) continue;
       bounce(o, hit, w, o.m, o.kind === 'shot' ? 0.6 : null);
       if (w.kind === 'ice' && o.heat > 0) { w.heat += o.heat; o.heat = 0; spark(sim, o.x, o.y, '#9fe7ff', 5); }
@@ -419,14 +484,14 @@
         // the object eats the particle
         o.x = (o.x * o.m + p.x * p.m) / (o.m + p.m); o.y = (o.y * o.m + p.y * p.m) / (o.m + p.m);
         const pr = rad(p.m); const tmp = { vx: p.vx, vy: p.vy, m: p.m, q: p.q, r: pr, dead: false };
-        mergeInto(sim, o, tmp, false); p.dead = true;
+        mergeInto(sim, o, tmp, false); p.dead = true; sim.lost += tmp.m; noteLoss(sim, tmp.m, 'eaten', p.x, p.y);
         if (!sim.eatenWarned) { sim.eatenWarned = true; toast(sim, 'Something heavier absorbed part of you'); }
       }
       return;
     }
     const lost = elastic(p, o, nx, ny, o.kind === 'rock' ? 0.3 : 0.5, rr - d);
     addHeat(sim, lost);
-    if (closing > CFG.V_HARD && o.kind !== 'mote') { const loss = p.m * 0.25; p.m -= loss; p.q *= 0.75; sim.lost += loss; spark(sim, p.x, p.y, '#ff5a4a', 4); }
+    if (closing > CFG.V_HARD && o.kind !== 'mote') { const loss = p.m * 0.25; p.m -= loss; p.q *= 0.75; sim.lost += loss; noteLoss(sim, loss, 'impact', p.x, p.y); }
   }
 
   function contactOO(sim, a, b) {
@@ -440,22 +505,6 @@
       if (shot.q * dr.q <= 0) { dr.heat += shot.heat; mergeInto(sim, dr, shot, false); return; }
     }
     elastic(a, b, nx, ny, 0.5, rr - d);
-  }
-
-  // Plate conditions are tests on the swarm's properties, not on the state label.
-  function plateOK(sim, z) {
-    const inside = (b) => b.x >= z.x && b.x <= z.x + z.w && b.y >= z.y && b.y <= z.y + z.h;
-    if (z.need === 'rock') return sim.objs.some((o) => o.kind === 'rock' && inside(o));
-    let n = 0, mi = 0, qi = 0, big = false;
-    for (const p of sim.parts) if (inside(p)) { n++; mi += p.m; qi += p.q; if (p.m >= (z.value || 4)) big = true; }
-    if (!n) return false;
-    if (z.need === 'mass') return big;                         // a single heavy particle on the plate
-    if (mi < 0.25 * sim.M) return false;                        // a good part of the swarm must be on it
-    if (z.need === 'plus') return qi / mi >= 0.4;
-    if (z.need === 'minus') return qi / mi <= -0.4;
-    if (z.need === 'heat') return sim.T >= (z.value || 50);
-    if (z.need === 'small') return mi / n <= 0.6;               // many tiny particles
-    return false;
   }
 
   function frameUpdate(sim, dt) {
@@ -482,22 +531,18 @@
     const fz = sim.level.freezeMin;
     if (fz) {
       if (sim.T < fz) {
-        damage(sim, 0.06 * (fz - sim.T) * dt);
+        damage(sim, 0.06 * (fz - sim.T) * dt, 'freeze');
         if (!sim.freezeFlag) { sim.freezeFlag = true; toast(sim, 'Freezing! Scrape walls or find a furnace to get warm'); }
       } else if (sim.T > fz + 3) sim.freezeFlag = false;
     }
 
-    // pressure plates test the swarm's state and open doors for good
+    // force zones push the swarm into a state while it stands in them
     for (const z of sim.zones) {
-      if (z.kind !== 'plate' || z.done) continue;
-      const ok = plateOK(sim, z);
-      z.t = ok ? (z.t || 0) + dt : Math.max(0, (z.t || 0) - dt * 2);
-      z.ok = ok;
-      if (z.t >= (z.hold || 0.6)) {
-        z.done = true;
-        for (const w of sim.walls) if (w.id && w.id === z.opens && !w.dead) { w.dead = true; spark(sim, w.x + w.w / 2, w.y + w.h / 2, '#ffd27a', 20); }
-        toast(sim, 'A door opens');
-      }
+      if (z.kind !== 'force' || sim.state === z.to || !sim.unlocked.has(z.to)) continue;
+      if (z.from && z.from.indexOf(sim.state) < 0) continue;
+      if (zoneFrac(sim, z) < 0.5) continue;
+      toast(sim, z.msg || ('The field forces you into ' + STATES[z.to].name));
+      applyState(sim, z.to);
     }
 
     // charge relaxes toward the state's native charge, shedding heat
@@ -509,7 +554,7 @@
     // comfort band: excitation decays, overheating forces a transition or burns mass
     if (sim.T > st.band[1]) {
       if (st.over && sim.unlocked.has(st.over)) { toast(sim, st.name + ' overheats into ' + STATES[st.over].name); applyState(sim, st.over); }
-      else { damage(sim, 0.05 * (sim.T - st.band[1]) * dt); if (!sim.overheatFlag) { sim.overheatFlag = true; toast(sim, 'Overheating! You are burning away'); } }
+      else { damage(sim, 0.05 * (sim.T - st.band[1]) * dt, 'burn'); if (!sim.overheatFlag) { sim.overheatFlag = true; toast(sim, 'Overheating! You are burning away'); } }
     } else sim.overheatFlag = false;
     if (sim.T < st.band[0] && st.under && sim.unlocked.has(st.under)) { toast(sim, st.name + ' decays into ' + STATES[st.under].name); applyState(sim, st.under); }
 
@@ -540,6 +585,6 @@
     if (sim.M < CFG.MIN_MASS && sim.status === 'play') { sim.status = 'dead'; toast(sim, 'The swarm dissipated'); }
   }
 
-  const api = { CFG, STATES, createSim, step, transition, eject, availableEdges, rad, addObj, applyState, regroup, plateOK };
+  const api = { CFG, STATES, createSim, step, transition, eject, availableEdges, rad, addObj, applyState, regroup, passes, describeFilter };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.Quanta = Object.assign(root.Quanta || {}, { sim: api });
 })(typeof window !== 'undefined' ? window : globalThis);
