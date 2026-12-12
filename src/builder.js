@@ -79,7 +79,7 @@
   const SETTINGS = [
     { k: 'name', l: 'name', t: 'text', d: 'My level' }, { k: 'hint', l: 'hint (shown at the start)', t: 'area', d: '' },
     { k: 'length', l: 'length (px)', t: 'num', d: 2000 }, { k: 'head', l: 'start height above the bottom', t: 'num', d: 80 }, { k: 'startX', l: 'start x', t: 'num', d: 70 },
-    { k: 'startMass', l: 'start mass', t: 'num', d: 22 }, { k: 'needMass', l: 'mass needed at the exit', t: 'num', d: 10 },
+    { k: 'startMass', l: 'start mass', t: 'num', d: 22 }, { k: 'needMass', l: 'mass to save at the exit', t: 'num', d: 10 },
   ];
   const defaults = (type) => { const o = { type }; for (const f of ITEMS[type].fields) o[f.k] = f.d; return o; };
   const newSpec = () => { const sp = { states: ['N', 'P', 'M'], items: [] }; for (const f of SETTINGS) sp[f.k] = f.d; return sp; };

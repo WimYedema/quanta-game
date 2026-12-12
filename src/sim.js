@@ -66,7 +66,7 @@
       fx: [], toasts: [], nextId: 1,
       input: { x: 0, y: 0, pull: 0 }, cd: 0, tcd: 0,
       cx: 0, cy: 0, M: 0, vx: 0, vy: 0,
-      lost: 0, goalWarn: 0, overheatFlag: false,
+      lost: 0, saved: 0, goalWarn: 0, overheatFlag: false,
       unlocked: new Set(level.states), coast: !!level.coast,
       scroll: level.scroll || 0, drive: !!level.scroll && level.drive !== false, view: level.view || 760, bottom: level.size.h,
     };
@@ -804,17 +804,22 @@
       }
     }
 
-    // goal and death
+    // goal: every particle that reaches the exit is saved (it leaves the swarm and counts); save enough mass and the level is won. Lose too much and it cannot be won any more
+    const need = Math.max(1, sim.level.needMass || 0);
     for (const z of sim.zones) {
       if (z.kind !== 'goal') continue;
-      const f = frac(z);
-      if (f >= 0.5) {
-        const need = sim.level.needMass || 0;
-        if (sim.M >= need) { sim.status = 'won'; toast(sim, 'Level complete'); }
-        else if (sim.t - sim.goalWarn > 3) { sim.goalWarn = sim.t; toast(sim, 'The exit needs mass ' + need + ' (you have ' + sim.M.toFixed(1) + ')'); }
+      for (let i = sim.parts.length - 1; i >= 0; i--) {
+        const p = sim.parts[i];
+        if (p.x < z.x || p.x > z.x + z.w || p.y < z.y || p.y > z.y + z.h) continue;
+        sim.saved += p.m; sim.parts.splice(i, 1);
+        for (let k = 0; k < 3; k++) sim.fx.push({ x: p.x, y: p.y, vx: (sim.rng() - 0.5) * 80, vy: -40 - sim.rng() * 60, life: 0.6, max: 0.6, color: '#6dffb0' });
       }
     }
-    if (sim.M < CFG.MIN_MASS && sim.status === 'play') { sim.status = 'dead'; toast(sim, 'The swarm dissipated'); }
+    if (sim.status === 'play') {
+      updateStats(sim);
+      if (sim.saved >= need) { sim.status = 'won'; toast(sim, 'Level complete'); }
+      else if (sim.M + sim.saved < need) { sim.status = 'dead'; toast(sim, 'Too few made it: ' + sim.saved.toFixed(0) + ' saved, ' + need + ' needed'); }
+    }
   }
 
   // ---- look-ahead: copy a sim (cheaply) and run it forward. Used for the path preview and by the solver in the tests.

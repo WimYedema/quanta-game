@@ -15,7 +15,8 @@ for (const L of levels.filter((l) => !l.custom)) {
     const g = Ghost.make(lv, r.plan, 1), pts = [];
     for (let i = 0; i < 60 * 120 && g.sim.status === 'play'; i++) { g.step(1 / 60); if (i % 12 === 0) pts.push([Math.round(g.sim.cx), Math.round(g.sim.cy), g.sim.state]); }
     if (g.sim.status !== 'won') { console.log(L.name, cfg, 'replay did not win'); continue; }
-    pts.push([Math.round(g.sim.cx), Math.round(g.sim.cy), g.sim.state]);
+    const gz = L.zones.find((z) => z.kind === 'goal');                       // the run ends when enough of the swarm has been saved; the route carries on into the exit
+    pts.push([Math.round(g.sim.cx), Math.round(g.sim.cy), g.sim.state], [Math.round(g.sim.cx), Math.round(gz.y + gz.h * 0.6), g.sim.state]);
     spec.routes[cfg] = { dt: 0.2, pts }; if (isMain) plans[L.name] = r.plan;
     console.log(L.name, cfg, r.plan.length, 'changes,', pts.length, 'points', isMain ? '(as it starts)' : '');
   }

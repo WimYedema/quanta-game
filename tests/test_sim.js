@@ -293,7 +293,7 @@ function coastBot(seedN, o) {
   ok(coastBot(1, { script: (s, go) => { if (s.t < 0.2) go('P'); } }).status === 'play', 'turning Plus once and never again does not win');
   ok(coastBot(1, { script: (s, go) => { if (s.state === 'N') go('M'); } }).status === 'play', 'staying Minus does not win');
   ok(coastBot(1, { noD: true }).status !== 'won', 'without the Dense state the Dense door stops you');
-  let mass = 0, n = 0; for (let i = 1; i <= 5; i++) { const s = coastBot(i); if (s.status === 'won') { mass += s.M; n++; } }
+  let mass = 0, n = 0; for (let i = 1; i <= 5; i++) { const s = coastBot(i); if (s.status === 'won') { mass += s.M + s.saved; n++; } }
   ok(n === 0 || mass / n >= 18, 'a good run keeps its mass (' + (n ? (mass / n).toFixed(1) : '-') + ')');
 }
 {
@@ -387,7 +387,7 @@ console.log('flow: routes are precomputed; marks follow the state of the gates')
   ok(p0.won === 0 && p0.cycled >= 3, 'Points as it starts: nobody gets through (' + p0.cycled + ' carried back)');
   ok(p1.won >= 5, 'Points once flipped: the flow goes straight up (' + p1.won + ')');
   const free = run3(levels[0], undefined, 90); ok(free.won >= 5 && free.cycled >= 1, 'Coast: most get through (' + free.won + '), a few make mistakes (' + free.cycled + ')');
-  ok(free.marks.length <= 46, 'the flow stays within its size');
+  ok(free.marks.length <= 150, 'the flow stays within its size');
   const tr = free.trail(free.marks[0], 9, 1.1); ok(tr.length === 9 && tr.every((p) => isFinite(p.x) && isFinite(p.y) && 'NPMD'.includes(p.st)), 'a ribbon is a list of points with a state');
 }
 
@@ -405,7 +405,7 @@ function playScript(level, seedN, steps, secs) {
 }
 const stepP = (s, go) => go('P'), stepN = (s, go) => go('N'), stepM = (s, go) => go('M');
 const POINTS_STEPS = [stepP, (s, go) => s.cy < 1200 && s.cx > 520 && go('N'), stepM, (s, go) => s.cx < 130 && s.cy > 2050 && go('N'), stepP];
-const RELAY_STEPS = [stepP, (s, go) => s.cy < 1200 && go('N'), stepM, (s, go) => s.walls.some((w) => w.gate && w.open) && go('N'), stepP];   // the shut gate's current carries you back to the pad; Minus wakes it; then Plus runs through
+const RELAY_STEPS = [stepP, (s, go) => s.cy < 1200 && go('N'), (s, go) => s.walls.some((w) => w.gate && w.open) && go('P')];   // Plus up the shaft, then Neutral: the stream carries you to the pad, which opens the gate; then Plus runs through
 console.log('level "Points" (railway points)');
 {
   let w = 0; for (let i = 1; i <= 8; i++) if (playScript(POINTS, i, POINTS_STEPS).status === 'won') w++;
@@ -421,8 +421,8 @@ console.log('level "Relay" (a pad opens a gate)');
 {
   let w = 0; for (let i = 1; i <= 8; i++) if (playScript(RELAY, i, RELAY_STEPS).status === 'won') w++;
   ok(w >= 6, 'going to the pad and coming back wins ' + w + '/8');
-  { const g = playScript(RELAY, 1, [stepP], 50); ok(g.status === 'play' && g.cx < 460, 'Plus alone is carried back from the shut gate (x=' + g.cx.toFixed(0) + ')'); }
-  ok(playScript(RELAY, 1, RELAY_STEPS.slice(0, 3), 50).status === 'play', 'hitting the pad but not going through does not win');
+  { const g = playScript(RELAY, 1, [stepP], 50); ok(g.status === 'play' && g.cx < 460, 'Plus alone only creeps against the stream and is stopped by the shut gate (x=' + g.cx.toFixed(0) + ')'); }
+  ok(playScript(RELAY, 1, RELAY_STEPS.slice(0, 2), 50).status === 'play', 'hitting the pad but not going through does not win');
   const Sv = require('../src/solver.js'); const r = Sv.solve(RELAY, { width: 50 });
   ok(r && r.t < 40, 'the solver finds a way through Relay' + (r ? ' (' + r.t + ' s)' : ''));
 }

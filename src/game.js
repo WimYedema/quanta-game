@@ -187,7 +187,7 @@
         const pulse = 0.5 + 0.5 * Math.sin(t * 2.5);
         ctx.fillStyle = 'rgba(80,255,160,' + (0.10 + 0.08 * pulse) + ')'; ctx.fillRect(z.x, z.y, z.w, z.h);
         ctx.strokeStyle = 'rgba(80,255,160,0.8)'; ctx.lineWidth = 2; ctx.strokeRect(z.x, z.y, z.w, z.h); ctx.lineWidth = 1;
-        ctx.fillStyle = 'rgba(120,255,190,0.9)'; ctx.font = '13px system-ui'; ctx.fillText('EXIT' + (L.needMass ? ' · mass ' + L.needMass : ''), z.x + 10, z.y + z.h - 10);
+        ctx.fillStyle = 'rgba(120,255,190,0.9)'; ctx.font = '13px system-ui'; ctx.fillText('EXIT' + (L.needMass ? ' · save ' + L.needMass : ''), z.x + 10, z.y + z.h - 10);
       }
     }
     for (const w of sim.walls) {
@@ -224,7 +224,7 @@
         const tr = ghost.trail(m, 9, 1.1, m.tr || (m.tr = [])), fade = (m.mode === 'back' || m.mode === 'done') ? Math.max(0, 1 - m.fade / 1.3) : Math.min(1, m.u / 0.6 + 0.2);
         const d = Math.hypot(tr[0].x - sim.cx, tr[0].y - sim.cy), prox = 0.35 + 0.65 * Math.max(0, Math.min(1, 1 - (d - 300) / 600));   // close to you the hint is clear, far away only a hint of flow
         for (let k = 0; k < 8; k++) {
-          ctx.strokeStyle = STATES[tr[k].st].color; ctx.globalAlpha = (m.mode === 'back' ? 0.18 : 0.42) * fade * prox * (1 - k / 9);
+          ctx.strokeStyle = STATES[tr[k].st].color; ctx.globalAlpha = (m.mode === 'back' ? 0.14 : 0.32) * fade * prox * (1 - k / 9);
           ctx.beginPath(); ctx.moveTo(tr[k].x, tr[k].y); ctx.lineTo(tr[k + 1].x, tr[k + 1].y); ctx.stroke();
         }
       }
@@ -319,10 +319,11 @@
     const need = L.needMass || 0, mx = Math.max(30, need * 1.3, L.start.mass * 1.2);
     ctx.fillStyle = 'rgba(255,255,255,0.08)'; ctx.fillRect(16, 56, 180, 10);
     ctx.fillStyle = st.color; ctx.fillRect(16, 56, 180 * Math.min(1, sim.M / mx), 10);
+    if (sim.saved > 0) { ctx.fillStyle = '#6dffb0'; const x0 = 16 + 180 * Math.min(1, sim.M / mx); ctx.fillRect(x0, 56, Math.min(196 - x0, 180 * sim.saved / mx), 10); }
     const lf = sim.lossFlash || 0;
     if (lf > 0) { ctx.fillStyle = 'rgba(255,70,60,' + (0.85 * lf) + ')'; ctx.fillRect(16, 56, 180 * Math.min(1, sim.M / mx), 10); }
     if (need) { ctx.fillStyle = '#6dffb0'; ctx.fillRect(16 + 180 * need / mx - 1, 52, 2, 18); }
-    ctx.fillStyle = '#9aa7ba'; ctx.fillText('mass ' + sim.M.toFixed(1), 204, 66);
+    ctx.fillStyle = '#9aa7ba'; ctx.fillText(need ? 'saved ' + sim.saved.toFixed(0) + ' / ' + need : 'mass ' + sim.M.toFixed(1), 204, 66);
     const sk = swipe.on ? swipeKey() : null, es = S.availableEdges(sim), ek = S.edgeKeys(sim);
     drawGraph(W - 162, 12, sk != null ? es[ek[sk]] : null);
     // progress strip: how far up the level you are

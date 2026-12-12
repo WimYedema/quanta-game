@@ -45,6 +45,6 @@ GitHub Pages: Settings → Pages → deploy from branch `main`, folder `/ (root)
 
 1. **Coast**: navigate by charge, momentum and drag.
 2. **Points**: railway points. The pad flips the fork, so the way back is not the way out.
-3. **Relay**: a charge-sensitive pad opens a gate.
+3. **Relay**: a stream carries you to a pad that opens the gate; charge only nudges you off the stream.
 
 The editor has gate and switch items (a switch can flip two gates at once).

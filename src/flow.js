@@ -32,7 +32,7 @@
 
   function create(level, spec, opts) {
     opts = opts || {};
-    const rnd = mulberry(opts.seed || 11), max = opts.max || 46, every = opts.every || 0.32;
+    const rnd = mulberry(opts.seed || 11), max = opts.max || 150, every = opts.every || 0.1;
     const routes = {}; for (const k of Object.keys(spec.routes)) routes[k] = prepare(level, spec.routes[k]);
     const f = { marks: [], won: 0, cycled: 0, timer: 0, spec, routes };
     const cfgOf = (gates) => spec.gates.map((g) => (gates && gates[g] === undefined ? spec.start[g] : gates && gates[g]) ? 'o' : 'c').join('');
