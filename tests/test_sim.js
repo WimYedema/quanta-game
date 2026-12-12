@@ -368,18 +368,27 @@ console.log('ghosts: the stored plans replay to a win');
   }
 }
 
-console.log('crowd: only the player works the pads; stuck packs cycle until the gates are open');
+console.log('flow: routes are precomputed; marks follow the state of the gates');
 {
-  const Gh = require('../src/ghost.js'), plans = globalThis.Quanta.ghostPlans;
-  const run2 = (L, gates, secs) => { const c = Gh.crowd(L, plans[L.name], { seed: 3 }); for (let i = 0; i < 60 * secs; i++) c.step(DT, gates); return c; };
-  const R = levels[2], P2 = levels[1];
-  const shut = run2(R, { a: false }, 120), opened = run2(R, { a: true }, 120);
-  ok(shut.won === 0 && shut.cycled >= 3, 'Relay, gate shut: nobody gets through, ' + shut.cycled + ' cycled back');
-  ok(opened.won >= 3, 'Relay, gate opened by the player: the flow gets through (' + opened.won + ')');
-  const pts0 = run2(P2, { a: true, b: false }, 120);
-  ok(pts0.won === 0 && pts0.cycled >= 3, 'Points, as set at the start: nobody gets through, ' + pts0.cycled + ' cycled back');
-  const co = Gh.crowd(levels[0], plans.Coast, { seed: 3 }); for (let i = 0; i < 60 * 150; i++) co.step(DT);
-  ok(co.won >= 3 && co.cycled >= 2 && co.packs.length <= co.max, 'Coast: some get through (' + co.won + '), some go round again (' + co.cycled + ')');
+  const F = require('../src/flow.js'), spec = globalThis.Quanta.flowRoutes;
+  for (const L of levels.filter((l) => !l.custom)) {
+    ok(!!spec[L.name], L.name + ' has flow routes');
+    for (const [cfg, r] of Object.entries(spec[L.name].routes)) {
+      const last = r.pts[r.pts.length - 1], goal = L.zones.find((z) => z.kind === 'goal');
+      ok(last[0] >= goal.x && last[0] <= goal.x + goal.w && last[1] >= goal.y - 20 && last[1] <= goal.y + goal.h + 100, L.name + ' route ' + cfg + ' ends at the exit (the run is won once most of the swarm is in)');
+    }
+  }
+  const run3 = (L, gates, secs) => { const f = F.create(L, spec[L.name], { seed: 5 }); for (let i = 0; i < 60 * secs; i++) f.step(DT, gates); return f; };
+  const shut = run3(levels[2], { a: false }, 60), opened = run3(levels[2], { a: true }, 60);
+  ok(shut.won === 0 && shut.cycled >= 3, 'Relay, gate shut: nobody gets through, ' + shut.cycled + ' carried back');
+  ok(opened.won >= 8, 'Relay, gate open: the flow pours through (' + opened.won + ')');
+  ok(opened.routeFor({ a: true }) !== shut.routeFor({ a: false }), 'new marks take the route made for the current gates');
+  const p0 = run3(levels[1], { a: true, b: false }, 80), p1 = run3(levels[1], { a: false, b: true }, 40);
+  ok(p0.won === 0 && p0.cycled >= 3, 'Points as it starts: nobody gets through (' + p0.cycled + ' carried back)');
+  ok(p1.won >= 5, 'Points once flipped: the flow goes straight up (' + p1.won + ')');
+  const free = run3(levels[0], undefined, 90); ok(free.won >= 5 && free.cycled >= 1, 'Coast: most get through (' + free.won + '), a few make mistakes (' + free.cycled + ')');
+  ok(free.marks.length <= 46, 'the flow stays within its size');
+  const tr = free.trail(free.marks[0], 9, 1.1); ok(tr.length === 9 && tr.every((p) => isFinite(p.x) && isFinite(p.y) && 'NPMD'.includes(p.st)), 'a ribbon is a list of points with a state');
 }
 
 // ------------------------------------------------------------------ levels 2 and 3

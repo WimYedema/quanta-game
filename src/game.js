@@ -35,7 +35,7 @@
   function startLevel(i) {
     levelIndex = (i + levels.length) % levels.length; keyHint();
     sim = S.createSim(levels[levelIndex], (Math.random() * 1e9) | 0);
-    ghost = Q.ghost && Q.ghostPlans && Q.ghostPlans[sim.level.name] ? Q.ghost.crowd(sim.level, Q.ghostPlans[sim.level.name], { seed: (Math.random() * 1e9) | 0 }) : null;
+    ghost = Q.flow && Q.flowRoutes && Q.flowRoutes[sim.level.name] ? Q.flow.create(sim.level, Q.flowRoutes[sim.level.name], { seed: (Math.random() * 1e9) | 0 }) : null;
     updateScale(); cam.x = sim.level.size.w / 2; cam.y = sim.cy - 120; uiKey = ''; preview = null; slow = 0; sim.best = readBest(levelIndex);
     try { history.replaceState(null, '', '?level=' + (levelIndex + 1)); } catch (e) { /* file:// */ }
   }
@@ -217,13 +217,16 @@
 
     drawPreview();
 
-    // a flow of other swarms sets off after you, muted. They follow the route with their own mistakes: some get through, some are carried back
+    // the flow: wavy ribbons along the route that works, coloured by the state you should be in there. They pile up at a shut gate and are carried back; open it and they pour through
     if (ghost && ghostsOn) {
-      ctx.save(); ctx.globalCompositeOperation = 'lighter';
-      for (const pk of ghost.packs) {
-        const gs = pk.sim, gc = STATES[gs.state].color, fade = pk.out ? Math.max(0, 1 - pk.fade / 2) : Math.min(1, gs.t / 0.8);
-        const lost = pk.out === 2;
-        for (const p of gs.parts) { const r = S.rad(p.m); ctx.fillStyle = gc; ctx.globalAlpha = 0.05 * fade; ctx.beginPath(); ctx.arc(p.x, p.y, r * 2.1, 0, 6.2832); ctx.fill(); ctx.globalAlpha = (lost ? 0.14 : 0.26) * fade; ctx.beginPath(); ctx.arc(p.x, p.y, r * 0.8, 0, 6.2832); ctx.fill(); }
+      ctx.save(); ctx.globalCompositeOperation = 'lighter'; ctx.lineCap = 'round'; ctx.lineWidth = 2.8;
+      for (const m of ghost.marks) {
+        const tr = ghost.trail(m, 9, 1.1, m.tr || (m.tr = [])), fade = (m.mode === 'back' || m.mode === 'done') ? Math.max(0, 1 - m.fade / 1.3) : Math.min(1, m.u / 0.6 + 0.2);
+        const d = Math.hypot(tr[0].x - sim.cx, tr[0].y - sim.cy), prox = 0.35 + 0.65 * Math.max(0, Math.min(1, 1 - (d - 300) / 600));   // close to you the hint is clear, far away only a hint of flow
+        for (let k = 0; k < 8; k++) {
+          ctx.strokeStyle = STATES[tr[k].st].color; ctx.globalAlpha = (m.mode === 'back' ? 0.18 : 0.42) * fade * prox * (1 - k / 9);
+          ctx.beginPath(); ctx.moveTo(tr[k].x, tr[k].y); ctx.lineTo(tr[k + 1].x, tr[k + 1].y); ctx.stroke();
+        }
       }
       ctx.restore();
     }
