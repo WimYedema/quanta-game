@@ -28,6 +28,35 @@
     for (let i = 0; i < 60 * (maxT || 120) && g.sim.status === 'play'; i++) g.step(DT);
     return { status: g.sim.status, t: g.sim.t };
   }
-  const api = { make, check };
+  // A crowd: packs of particles keep setting off from the start and follow the plan with their own mistakes (late or early changes, an occasional missed one).
+  // Each pack is a small swarm in a sim of its own, so the gates, currents and pads treat it like the real thing and some get through while others are carried back.
+  function crowd(level, plan, opts) {
+    opts = opts || {};
+    let seed = (opts.seed || 7) >>> 0;
+    const rnd = () => { seed = (seed + 0x6D2B79F5) >>> 0; let t = seed; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+    const gauss = () => (rnd() + rnd() + rnd() - 1.5) * 2;
+    const lvl = Object.assign({}, level, { start: Object.assign({}, level.start, { mass: opts.mass || level.start.mass }) });
+    const total = plan.length ? plan[plan.length - 1][0] + 25 : 40, maxAge = opts.maxAge || Math.max(45, total * 1.5);
+    const c = { packs: [], won: 0, lost: 0, spawned: 0, timer: 0, every: opts.every || 3, max: opts.max || 7 };
+    function spawn() {
+      const skill = rnd(), sigma = 0.05 + 0.5 * skill * skill;       // most are decent, a few are poor
+      const ev = []; for (const e of plan) if (rnd() > 0.03 + 0.1 * skill) ev.push({ t: Math.max(0, e[0] + gauss() * sigma), to: e[1], done: false });
+      ev.sort((a, b) => a.t - b.t);
+      c.packs.push({ sim: S.createSim(lvl, (rnd() * 1e9) | 0), ev, fade: 0, out: 0 }); c.spawned++;
+    }
+    c.step = function (dt) {
+      c.timer -= dt;
+      if (c.timer <= 0 && c.packs.length < c.max) { spawn(); c.timer = c.every * (0.7 + 0.6 * rnd()); }
+      for (let i = c.packs.length - 1; i >= 0; i--) {
+        const p = c.packs[i], sim = p.sim;
+        if (sim.status === 'play' && sim.t < maxAge) {
+          for (const e of p.ev) if (!e.done && sim.t >= e.t) { const k = S.availableEdges(sim).indexOf(e.to); if (k >= 0 && S.transition(sim, k, false)) e.done = true; else if (sim.t > e.t + 1.5) e.done = true; break; }
+          S.step(sim, dt);
+        } else { if (!p.out) { p.out = 1; if (sim.status === 'won') c.won++; else c.lost++; } p.fade += dt; if (p.fade > 2) c.packs.splice(i, 1); }
+      }
+    };
+    return c;
+  }
+  const api = { make, check, crowd };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.Quanta = Object.assign(root.Quanta || {}, { ghost: api });
 })(typeof window !== 'undefined' ? window : globalThis);

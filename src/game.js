@@ -35,7 +35,7 @@
   function startLevel(i) {
     levelIndex = (i + levels.length) % levels.length; keyHint();
     sim = S.createSim(levels[levelIndex], (Math.random() * 1e9) | 0);
-    ghost = Q.ghost && Q.ghostPlans && Q.ghostPlans[sim.level.name] ? Q.ghost.make(sim.level, Q.ghostPlans[sim.level.name], 1) : null;
+    ghost = Q.ghost && Q.ghostPlans && Q.ghostPlans[sim.level.name] ? Q.ghost.crowd(sim.level, Q.ghostPlans[sim.level.name], { seed: (Math.random() * 1e9) | 0 }) : null;
     updateScale(); cam.x = sim.level.size.w / 2; cam.y = sim.cy - 120; uiKey = ''; preview = null; slow = 0; sim.best = readBest(levelIndex);
     try { history.replaceState(null, '', '?level=' + (levelIndex + 1)); } catch (e) { /* file:// */ }
   }
@@ -216,12 +216,14 @@
 
     drawPreview();
 
-    // a ghost swarm drifts along the route that works, muted; a ring marks each time it changes state
-    if (ghost && ghostsOn && ghost.sim.parts.length) {
-      const gs = ghost.sim, gc = STATES[gs.state].color, fade = gs.status === 'play' ? 1 : Math.max(0, 1 - ghost.idle / 2.5);
+    // a flow of other swarms sets off after you, muted. They follow the route with their own mistakes: some get through, some are carried back
+    if (ghost && ghostsOn) {
       ctx.save(); ctx.globalCompositeOperation = 'lighter';
-      for (const p of gs.parts) { ctx.globalAlpha = 0.07 * fade; ctx.fillStyle = gc; ctx.beginPath(); ctx.arc(p.x, p.y, S.rad(p.m) * 2.2, 0, 6.2832); ctx.fill(); ctx.globalAlpha = 0.28 * fade; ctx.beginPath(); ctx.arc(p.x, p.y, S.rad(p.m) * 0.8, 0, 6.2832); ctx.fill(); }
-      if (ghost.flash > 0) { ctx.globalAlpha = 0.5 * ghost.flash * fade; ctx.strokeStyle = gc; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.arc(gs.cx, gs.cy, 30 + 50 * (1 - ghost.flash), 0, 6.2832); ctx.stroke(); ctx.lineWidth = 1; }
+      for (const pk of ghost.packs) {
+        const gs = pk.sim, gc = STATES[gs.state].color, fade = pk.out ? Math.max(0, 1 - pk.fade / 2) : Math.min(1, gs.t / 0.8);
+        const lost = pk.out && gs.status !== 'won';
+        for (const p of gs.parts) { const r = S.rad(p.m); ctx.fillStyle = gc; ctx.globalAlpha = 0.05 * fade; ctx.beginPath(); ctx.arc(p.x, p.y, r * 2.1, 0, 6.2832); ctx.fill(); ctx.globalAlpha = (lost ? 0.14 : 0.26) * fade; ctx.beginPath(); ctx.arc(p.x, p.y, r * 0.8, 0, 6.2832); ctx.fill(); }
+      }
       ctx.restore();
     }
 
@@ -380,6 +382,7 @@
     drawWorld(sim.t);
     ctx.restore();
     drawHUD(sim.t);
+    if (ghost && ghostsOn && ghost.won + ghost.lost > 0) { ctx.font = '12px system-ui'; ctx.fillStyle = 'rgba(160,175,205,0.7)'; ctx.fillText('the flow: ' + ghost.won + ' of ' + (ghost.won + ghost.lost) + ' got through', 16, H - 48); }
     requestAnimationFrame(frame);
   }
   requestAnimationFrame(frame);

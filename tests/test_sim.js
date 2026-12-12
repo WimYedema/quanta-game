@@ -368,6 +368,16 @@ console.log('ghosts: the stored plans replay to a win');
   }
 }
 
+console.log('crowd: packs follow the plan with mistakes, so some get through and some do not');
+{
+  const Gh = require('../src/ghost.js'), plans = globalThis.Quanta.ghostPlans;
+  for (const L of levels.filter((l) => !l.custom)) {
+    const c = Gh.crowd(L, plans[L.name], { seed: 3 }); for (let i = 0; i < 60 * 150; i++) c.step(DT);
+    ok(c.won >= 2 && c.lost >= 2, L.name + ': ' + c.won + ' got through, ' + c.lost + ' did not');
+    ok(c.packs.length <= c.max, 'the crowd stays within its size');
+  }
+}
+
 // ------------------------------------------------------------------ levels 2 and 3
 const POINTS = levels[1], RELAY = levels[2];
 // a human-like script for a level: acts when the swarm is somewhere, looking every 0.1 s
