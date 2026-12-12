@@ -38,5 +38,51 @@
     },
   ];
 
+  // Levels 2 and 3 are written as editor specs, so they are also a check that the editor can express a real level.
+  const D = B.defaults, it = (t, o) => Object.assign(D(t), o);
+  // Level 2: railway points. The fork is set towards a loop; passing the pad flips it for the way back.
+  const points = B.compile({
+    name: 'Points', length: 2200, head: 70, startX: 110, startMass: 22, needMass: 12, states: ['N', 'P', 'M', 'D'],
+    hint: 'The way up is shut (amber) and Plus only pushes you into it. The track forks: Minus is pushed the other way, down the open branch. Pass the pad and the points flip. Then come back.',
+    items: [
+      it('field', { x: 0, y: 1300, w: 200, h: 900, dir: 'up', strength: 0.4 }),                          // shaft one, right at the start: Plus climbs
+      it('field', { x: 200, y: 1930, w: 440, h: 270, dir: 'right', strength: 0.7 }),                     // the bottom: Minus is pushed back to the left
+      it('row', { y: 1900, x0: 0, x1: 200, x0b: 490, x1b: 640 }),                                        // roof of the bottom room, two openings
+      it('vwall', { x: 345, y: 1270, w: 290, h: 630 }),                                                  // the block in the middle of the loop
+      it('row', { y: 1270, x0: 0, x1: 200, x0b: 490, x1b: 640 }),                                        // floor of the corridor, two openings
+      it('field', { x: 0, y: 1000, w: 490, h: 270, dir: 'right', strength: 0.55 }),                      // corridor: Plus goes right
+      it('field', { x: 490, y: 1000, w: 150, h: 270, dir: 'up', strength: 0.5 }),                        // the fork: Plus is lifted, Minus is pressed down
+      it('field', { x: 490, y: 1300, w: 150, h: 900, dir: 'up', strength: 0.3 }),                        // the down branch: Minus falls (gently)
+      it('gate', { x: 490, y: 1270, w: 150, h: 30, id: 'a', open: 'open' }),                             // down branch: open to start with
+      it('gate', { x: 490, y: 970, w: 150, h: 30, id: 'b', open: 'closed' }),                            // up branch: shut to start with
+      it('switch', { x: 490, y: 1450, w: 150, h: 60, needs: 'any', need: 6, id: 'a', id2: 'b', act: 'toggle' }),
+      it('row', { y: 970, x0: 490, x1: 640 }),
+      it('field', { x: 490, y: 500, w: 150, h: 470, dir: 'up', strength: 0.6 }),
+      it('vwall', { x: 475, y: 560, h: 410 }),
+      it('exit', { x: 0, y: 360, w: 640, h: 200 }),
+    ],
+  });
+  points.custom = false; levels.push(points);
+
+  // Level 3: a pad (a button) opens a gate. The gate is in the way, the pad is the other way.
+  const relay = B.compile({
+    name: 'Relay', length: 2200, head: 70, startX: 320, startMass: 22, needMass: 12, states: ['N', 'P', 'M', 'D'],
+    hint: 'The amber gate is shut and Plus only pushes you into it. A pad reacts to one charge: the blue \u2212 pad on the far wall wakes when enough Minus particles reach it. Go the other way, hit the pad, then come back.',
+    items: [
+      it('field', { x: 240, y: 1300, w: 160, h: 900, dir: 'up', strength: 0.4 }),                       // the shaft is right above the start: Plus climbs
+      it('row', { y: 1900, x0: 240, x1: 400 }),
+      it('vwall', { x: 225, y: 1270, h: 630 }), it('vwall', { x: 415, y: 1270, h: 630 }),
+      it('row', { y: 1270, x0: 240, x1: 400 }),                                                          // floor of the corridor
+      it('field', { x: 0, y: 1000, w: 460, h: 270, dir: 'right', strength: 0.55 }),                      // corridor: Plus goes right, Minus goes left
+      it('gate', { x: 460, y: 1000, w: 30, h: 270, id: 'a' }),
+      it('switch', { x: 0, y: 1000, w: 44, h: 270, needs: 'M', need: 4, id: 'a', act: 'open' }),
+      it('row', { y: 970, x0: 490, x1: 640 }),                                                           // roof, open over the far end
+      it('field', { x: 490, y: 500, w: 150, h: 770, dir: 'up', strength: 0.6 }),                         // far end: Plus rises
+      it('vwall', { x: 475, y: 560, h: 410 }),
+      it('exit', { x: 0, y: 360, w: 640, h: 200 }),
+    ],
+  });
+  relay.custom = false; levels.push(relay);
+
   if (typeof module !== 'undefined' && module.exports) module.exports = levels; else root.Quanta = Object.assign(root.Quanta || {}, { levels });
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -70,11 +70,11 @@
       scroll: level.scroll || 0, drive: !!level.scroll && level.drive !== false, view: level.view || 760, bottom: level.size.h,
     };
     for (const w of level.walls || []) {
-      sim.walls.push(Object.assign({ kind: 'solid', mu: 0.5, e: 0.25, q: 0, heat: 0, cap: 30 }, w,
+      sim.walls.push(Object.assign({ kind: 'solid', mu: 0.5, e: 0.25, q: 0, heat: 0, cap: 30 }, w, w.gate ? { open: !!w.startOpen } : {},
         w.kind === 'ice' ? { mu: w.mu != null ? w.mu : 0.2, e: w.e != null ? w.e : 0.2 } : {},
         w.filter ? { filter: Object.assign({}, w.filter) } : {}));      // doors can be re-polarized: never share the level's data
     }
-    for (const z of level.zones || []) sim.zones.push(Object.assign({}, z));
+    for (const z of level.zones || []) sim.zones.push(Object.assign({}, z, z.kind === 'switch' ? { armed: true, fired: false, flash: 0, cnt: 0, rearm: 0 } : {}));
     for (const w of level.wells || []) sim.wells.push(Object.assign({}, w));
     for (const o of level.objs || []) addObj(sim, o);
     const n = Math.round(level.start.mass / STATES.N.unit);
@@ -374,6 +374,7 @@
         const tg = trackTarget(w, sim.t); w.x = tg.x; w.y = tg.y; w.vx = tg.vx; w.vy = tg.vy;
       }
     }
+    for (const z of sim.zones) if (z.flash > 0) z.flash = Math.max(0, z.flash - dt * 2.5);
     for (const f of sim.fx) { if (!f.ring) { f.x += f.vx * dt; f.y += f.vy * dt; if (!f.text) { f.vx *= 0.96; f.vy *= 0.96; } } f.life -= dt; }
     sim.fx = sim.fx.filter((f) => f.life > 0);
   }
@@ -495,7 +496,7 @@
     // --- collisions
     // several passes, so that a circle wedged between two corners is stopped instead of squeezing through a slot that is too narrow
     for (let it = 0; it < 4; it++) for (const p of P) for (const w of sim.walls) {
-      if (w.dead) continue;
+      if (w.dead || w.open) continue;
       if (w.filter && passes(w, p.q, p.m)) continue;
       const hit = wallHit(p.x, p.y, rad(p.m), w); if (!hit) continue;
       const res = bounce(p, hit, w, p.m);
@@ -511,7 +512,7 @@
       }
     }
     for (const o of O) for (const w of sim.walls) {
-      if (w.dead) continue;
+      if (w.dead || w.open) continue;
       if (o.fixed) continue;
       if (o.kind === 'shot' && (w.shootable || w.chargeable) && wallHit(o.x, o.y, o.r, w)) { reactWall(sim, w, o); continue; }
       if (w.filter && o.kind !== 'bolt' && passes(w, o.q, o.m)) continue;
@@ -721,6 +722,24 @@
       } else if (sim.T > fz + 3) sim.freezeFlag = false;
     }
 
+    // switches: a pad that reacts when enough particles of the right kind are on it, and then opens / closes / flips gates
+    for (const z of sim.zones) {
+      if (z.kind !== 'switch') continue;
+      const need = z.need || 4; let n = 0;
+      for (const p of P) {
+        if (p.x < z.x || p.x > z.x + z.w || p.y < z.y || p.y > z.y + z.h) continue;
+        const nd = z.needs || 'any';
+        if (nd === 'any' || (nd === 'P' && p.q >= 0.4 * p.m) || (nd === 'M' && p.q <= -0.4 * p.m) || (nd === 'D' && p.m >= 2.5)) n++;
+      }
+      z.cnt = n;
+      if (n >= need && z.armed !== false) {
+        z.armed = false; z.fired = true; z.flash = 1; z.rearm = 0;
+        for (const a of z.acts || []) for (const w of sim.walls) if (w.gate === a.gate) w.open = a.to === 'open' ? true : a.to === 'close' ? false : !w.open;
+        toast(sim, z.msg || 'Click: a gate moves');
+      }
+      if (n === 0) { z.rearm = (z.rearm || 0) + dt; if (z.rearm > 0.5) z.armed = true; } else z.rearm = 0;
+    }
+
     // force zones push the swarm into a state while it stands in them
     for (const z of sim.zones) {
       if (z.kind !== 'force' || sim.state === z.to || !sim.unlocked.has(z.to)) continue;
@@ -799,7 +818,7 @@
     c.parts = sim.parts.map((p) => Object.assign({}, p));
     c.objs = sim.objs.map((o) => Object.assign({}, o));
     c.walls = sim.walls.map((w) => Object.assign({}, w, w.filter ? { filter: Object.assign({}, w.filter) } : {}));
-    c.zones = sim.zones.slice(); c.wells = sim.wells.slice();
+    c.zones = sim.zones.map((z) => (z.kind === 'switch' ? Object.assign({}, z) : z)); c.wells = sim.wells.slice();
     c.fx = []; c.toasts = []; c.input = Object.assign({}, sim.input);
     return c;
   }

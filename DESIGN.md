@@ -203,3 +203,13 @@ Rules in coast levels (`level.coast`): no input acceleration, per-state drag, `f
 Design checks (all in `tests/test_sim.js`): a closed-loop bot with blurred thresholds wins most runs, idling / one state / skipping Dense never wins, and the solver (`src/solver.js`, beam search over state changes with a walking-distance heuristic to the exit) finds a solution that uses Plus, Minus and Dense. The same solver powers "Can it be beaten?" in the editor. A quick throttle trick (flicking Neutral and Minus) first made Dense optional, hence the Dense-only door and the cool-down between changes.
 
 Next, in order: playtest this one level; then splitting (a swipe that starts on part of the cloud changes only those particles, so the cloud divides into two states, each with its own heat and mass, merging when they touch in the same state); more rooms and hazards (moving walls) only once the one level is fun.
+
+## Gates, switches and railway points
+
+Coast gets a second verb besides "pick the right charge": **change the track.**
+
+- **Gate**: a wall that is open or shut (`gate:'a'`, `startOpen`). Shut gates block, open ones are skipped by collisions. Drawn as a striped barrier (shut) or a dotted outline (open) in the gate's colour (a amber, b green, c cyan, d pink).
+- **Switch (pad)**: a zone that reacts when at least `need` particles of the right kind are on it (`P`, `M`, `D` or `any`). It then opens, closes or toggles one or two gates. It re-arms once the pad has been empty for half a second, so lingering does not flicker it.
+- **Railway points** are one pad that toggles two gates, one starting open and one shut. The swarm goes down the open branch, hits the pad, and the points flip, so the way that was shut is open on the way back. Passing the pad in the other direction flips them again.
+- **Levels**: 1 Coast (charge navigation), 2 Points (loop out through the open branch, come back through the other), 3 Relay (a Minus pad far from the exit opens the amber gate).
+- **Solver**: the guide treats wall cells as impassable and shut gates as blocked. When the goal is unreachable it heads for the nearest unfired pad first, then re-plans.

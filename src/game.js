@@ -123,6 +123,33 @@
     ctx.strokeStyle = 'rgba(160,140,200,0.22)'; ctx.setLineDash([4, 8]); ctx.strokeRect(z.x, z.y, z.w, z.h); ctx.setLineDash([]);
   }
 
+  const GC = Q.builder.GATE_COLORS;
+  // a switch pad: coloured like the gate it moves, marked with the charge it reacts to
+  function drawSwitch(z, t) {
+    const gid = z.acts && z.acts[0] ? z.acts[0].gate : 'a', c = GC[gid] || '#fff', fl = z.flash || 0, pulse = 0.5 + 0.5 * Math.sin(t * 4);
+    const nc = z.needs === 'P' ? '#ff6a55' : z.needs === 'M' ? '#4aa3ff' : z.needs === 'D' ? '#b48cff' : '#cdd6e4', glyph = z.needs === 'P' ? '+' : z.needs === 'M' ? '−' : z.needs === 'D' ? 'D' : '•';
+    ctx.save(); ctx.shadowColor = c; ctx.shadowBlur = 14 + 20 * fl;
+    ctx.fillStyle = rgba(c, 0.14 + 0.10 * pulse + 0.5 * fl); ctx.fillRect(z.x, z.y, z.w, z.h); ctx.restore();
+    ctx.strokeStyle = rgba(c, 0.9); ctx.lineWidth = 2; ctx.setLineDash([2, 5]); ctx.strokeRect(z.x, z.y, z.w, z.h); ctx.setLineDash([]); ctx.lineWidth = 1;
+    ctx.fillStyle = nc; ctx.font = '700 22px system-ui'; ctx.textAlign = 'center';
+    const n = Math.max(1, Math.floor(Math.max(z.w, z.h) / 70));
+    for (let i = 0; i < n; i++) { const fx = z.w >= z.h ? z.x + (i + 0.5) * z.w / n : z.x + z.w / 2, fy = z.w >= z.h ? z.y + z.h / 2 + 7 : z.y + (i + 0.5) * z.h / n + 7; ctx.fillText(glyph, fx, fy); }
+    ctx.textAlign = 'left';
+    // a faint line to the gate(s) it moves
+    ctx.strokeStyle = rgba(c, 0.25); ctx.setLineDash([3, 8]);
+    for (const a of z.acts || []) for (const w of sim.walls) if (w.gate === a.gate) { ctx.beginPath(); ctx.moveTo(z.x + z.w / 2, z.y + z.h / 2); ctx.lineTo(w.x + w.w / 2, w.y + w.h / 2); ctx.stroke(); }
+    ctx.setLineDash([]);
+  }
+  function drawGate(w, t) {
+    const c = GC[w.gate] || '#fff';
+    if (w.open) { ctx.strokeStyle = rgba(c, 0.35); ctx.setLineDash([3, 6]); ctx.strokeRect(w.x, w.y, w.w, w.h); ctx.setLineDash([]); return; }
+    ctx.fillStyle = rgba(c, 0.22 + 0.10 * Math.sin(t * 3 + w.y * 0.01)); ctx.fillRect(w.x, w.y, w.w, w.h);
+    ctx.save(); ctx.beginPath(); ctx.rect(w.x, w.y, w.w, w.h); ctx.clip(); ctx.strokeStyle = rgba(c, 0.55); ctx.beginPath();
+    for (let k = -w.h; k < w.w + w.h; k += 12) { ctx.moveTo(w.x + k, w.y); ctx.lineTo(w.x + k + w.h, w.y + w.h); }
+    ctx.stroke(); ctx.restore();
+    ctx.strokeStyle = rgba(c, 0.95); ctx.lineWidth = 2; ctx.strokeRect(w.x, w.y, w.w, w.h); ctx.lineWidth = 1;
+  }
+
   function drawWorld(t) {
     const L = sim.level;
     ctx.fillStyle = '#080b12'; ctx.fillRect(-100, -100, L.size.w + 200, L.size.h + 200);
@@ -133,6 +160,7 @@
 
     for (const z of sim.zones) {
       if (z.kind === 'field') drawField(z, t);
+      else if (z.kind === 'switch') drawSwitch(z, t);
       else if (z.kind === 'hot' || z.kind === 'cold') {
         const c = z.kind === 'hot' ? '255,120,40' : '80,170,255';
         ctx.fillStyle = 'rgba(' + c + ',0.14)'; ctx.fillRect(z.x, z.y, z.w, z.h);
@@ -148,6 +176,7 @@
     }
     for (const w of sim.walls) {
       if (w.dead) continue;
+      if (w.gate) { drawGate(w, t); continue; }
       if (w.kind === 'membrane') {
         const f = w.filter, blk = f.mode === 'block';
         const col = { plus: '#ff6a55', minus: '#4aa3ff', charged: '#e8eefc', heavy: '#b48cff', tiny: '#ffb347', fits: '#9ec5ff' }[f.kind] || '#fff';

@@ -318,6 +318,66 @@ function coastBot(seedN, o) {
   ok(used.has('P') && used.has('M') && used.has('D'), 'the solution needs Plus, Minus and Dense (' + [...used].join(',') + ')');
 }
 
+// ------------------------------------------------------------------ switches and gates
+console.log('switches: pads react to one charge, gates open, close and flip');
+{
+  const gate = (id, x, open) => ({ x, y: 900, w: 30, h: 200, gate: id, startOpen: !!open });
+  const pad = (needs, acts, extra) => Object.assign({ kind: 'switch', x: 1940, y: 900, w: 60, h: 200, needs, need: 4, acts }, extra || {});
+  const lvl = (zones, walls, st) => coastLevel([Object.assign({}, FIELD_RIGHT)].concat(zones), { walls, start: { x: 1700, y: 1000, mass: 22 } });
+  const gates = (sim) => sim.walls.filter((w) => w.gate).map((w) => (w.open ? 'o' : 'c')).join('');
+  let sim = S.createSim(lvl([pad('P', [{ gate: 'a', to: 'open' }])], [gate('a', 100)]), 1); toState(sim, 'P'); run(sim, 8);
+  ok(gates(sim) === 'o', 'a Plus pad opens its gate when Plus particles reach it');
+  sim = S.createSim(lvl([pad('M', [{ gate: 'a', to: 'open' }])], [gate('a', 100)]), 1); toState(sim, 'P'); run(sim, 8);
+  ok(gates(sim) === 'c', 'but a Minus pad ignores Plus particles');
+  sim = S.createSim(lvl([pad('any', [{ gate: 'a', to: 'toggle' }, { gate: 'b', to: 'toggle' }])], [gate('a', 100, true), gate('b', 200, false)]), 1);
+  ok(gates(sim) === 'oc', 'railway points start with one branch open and the other shut'); toState(sim, 'P'); run(sim, 8);
+  ok(gates(sim) === 'co', 'touching the pad flips both gates, once, however long you stay on it (' + gates(sim) + ')');
+  { const d = sim.cx - 1500; for (const q of sim.parts) { q.x -= d; q.vx = 0; q.vy = 0; } } run(sim, 1.2);   // step off the pad (it re-arms), then step back on
+  { const d = 1970 - sim.cx; for (const q of sim.parts) { q.x += d; q.vx = 0; q.vy = 0; } } run(sim, 0.2);
+  ok(gates(sim) === 'oc', 'leaving the pad and coming back flips them again (' + gates(sim) + ')');
+  const shut = S.createSim(coastLevel([FIELD_RIGHT], { walls: [{ x: 1800, y: 900, w: 30, h: 200, gate: 'a' }], start: { x: 1500, y: 1000, mass: 22 } }), 1); toState(shut, 'P'); run(shut, 6);
+  const open = S.createSim(coastLevel([FIELD_RIGHT], { walls: [{ x: 1800, y: 900, w: 30, h: 200, gate: 'a', startOpen: true }], start: { x: 1500, y: 1000, mass: 22 } }), 1); toState(open, 'P'); run(open, 6);
+  ok(shut.cx < 1800 && open.cx > 1850, 'a shut gate stops the swarm, an open one does not (' + shut.cx.toFixed(0) + ' vs ' + open.cx.toFixed(0) + ')');
+  const c = S.cloneSim(sim); const z0 = sim.zones.find((z) => z.kind === 'switch'); c.zones.find((z) => z.kind === 'switch').armed = !z0.armed;
+  ok(z0.armed !== c.zones.find((z) => z.kind === 'switch').armed, 'a cloned sim has its own switches');
+}
+
+// ------------------------------------------------------------------ levels 2 and 3
+const POINTS = levels[1], RELAY = levels[2];
+// a human-like script for a level: acts when the swarm is somewhere, looking every 0.1 s
+function playScript(level, seedN, steps, secs) {
+  const s = S.createSim(level, seedN), go = (to) => { const e = S.availableEdges(s).indexOf(to); return e >= 0 && S.transition(s, e, false); };
+  let stage = 0;
+  for (let k = 0; k < 60 * (secs || 60) && s.status === 'play'; k++) {
+    if (k % 6 === 0) { const f = steps[stage]; if (f && f(s, go)) stage++; }
+    S.step(s, DT);
+  }
+  s.stage = stage; return s;
+}
+const stepP = (s, go) => go('P'), stepN = (s, go) => go('N'), stepM = (s, go) => go('M');
+const POINTS_STEPS = [stepP, (s, go) => s.cy < 1200 && s.cx > 520 && go('N'), stepM, (s, go) => s.cx < 130 && s.cy > 2050 && go('N'), stepP];
+const RELAY_STEPS = [stepP, (s, go) => s.cy < 1200 && s.cx > 420 && go('N'), stepM, (s, go) => s.cx < 100 && go('N'), stepP];
+console.log('level "Points" (railway points)');
+{
+  let w = 0; for (let i = 1; i <= 8; i++) if (playScript(POINTS, i, POINTS_STEPS).status === 'won') w++;
+  ok(w >= 6, 'going round the loop and back wins ' + w + '/8');
+  const g = playScript(POINTS, 1, POINTS_STEPS); const gs = g.walls.filter((x) => x.gate).map((x) => (x.open ? 'o' : 'c')).join('');
+  ok(gs === 'co', 'and leaves the points flipped (' + gs + ')');
+  const plus = playScript(POINTS, 1, [stepP], 50);
+  ok(plus.status === 'play' && plus.cy > 900, 'Plus alone ends pressed against the shut branch (y=' + plus.cy.toFixed(0) + ')');
+  const noLoop = playScript(POINTS, 1, POINTS_STEPS.slice(0, 3), 60);
+  ok(noLoop.status === 'play', 'going down the open branch but not coming back does not win');
+}
+console.log('level "Relay" (a pad opens a gate)');
+{
+  let w = 0; for (let i = 1; i <= 8; i++) if (playScript(RELAY, i, RELAY_STEPS).status === 'won') w++;
+  ok(w >= 6, 'going to the pad and coming back wins ' + w + '/8');
+  ok(playScript(RELAY, 1, [stepP], 50).status === 'play', 'Plus alone is stopped by the gate');
+  ok(playScript(RELAY, 1, RELAY_STEPS.slice(0, 3), 50).status === 'play', 'hitting the pad but not coming back does not win');
+  const Sv = require('../src/solver.js'); const r = Sv.solve(RELAY, { width: 50 });
+  ok(r && r.t < 40, 'the solver finds a way through Relay' + (r ? ' (' + r.t + ' s)' : ''));
+}
+
 // ------------------------------------------------------------------ editor: compiled levels
 console.log('editor: compile');
 {
@@ -341,6 +401,11 @@ console.log('editor: compile');
   ok(T.walls.some((w) => w.h === 400 && w.w === 30 && w.x === 305), 'vertical wall is centred on x');
   ok(T.walls.filter((w) => w.y === 800).every((w) => w.x + w.w <= 300.01), 'a row can span part of the width');
   const f = T.zones.find((z) => z.kind === 'field'); ok(f && f.x === 320 && f.w === 320 && f.fy === -1 && f.fx === 0 && f.strength === 0.4, 'field keeps its place, direction and strength');
+  const gs = B.newSpec(); gs.items.push(Object.assign(B.defaults('gate'), { id: 'b', open: 'open' }), Object.assign(B.defaults('gate'), { id: 'a' }),
+    Object.assign(B.defaults('switch'), { needs: 'P', id: 'a', id2: 'b', act: 'toggle' }));
+  const GL = B.compile(gs), sw = GL.zones.find((z) => z.kind === 'switch');
+  ok(GL.walls.filter((w) => w.gate).length === 2 && GL.walls.find((w) => w.gate === 'b').startOpen === true && GL.walls.find((w) => w.gate === 'a').startOpen === false, 'gates compile with their id and starting position');
+  ok(sw && sw.needs === 'P' && sw.acts.length === 2 && sw.acts.every((a) => a.to === 'toggle'), 'a switch can flip two gates (railway points)');
   // a first level made in the editor (the one the editor starts with) can be beaten
   const st = B.newSpec(); st.length = 1400; st.states = ['N', 'P', 'M']; st.head = 80; st.startX = 70;
   st.items.push(Object.assign(B.defaults('field'), { x: 0, y: 1100, w: 440, h: 300, dir: 'right', strength: 0.5 }), Object.assign(B.defaults('row'), { y: 1000, x0: 440, x1: 640 }),

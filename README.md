@@ -40,3 +40,11 @@ The earlier shooter prototype (scrolling levels, turrets, eject) is in git histo
 ## Deploy
 
 GitHub Pages: Settings → Pages → deploy from branch `main`, folder `/ (root)`.
+
+## Levels
+
+1. **Coast**: navigate by charge, momentum and drag.
+2. **Points**: railway points. The pad flips the fork, so the way back is not the way out.
+3. **Relay**: a charge-sensitive pad opens a gate.
+
+The editor has gate and switch items (a switch can flip two gates at once).

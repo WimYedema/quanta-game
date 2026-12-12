@@ -60,6 +60,17 @@
     exit: { label: 'Exit', fields: [
       { k: 'x', l: 'from x', t: 'num', d: 0 }, { k: 'y', l: 'y (top)', t: 'num', d: 0 }, { k: 'w', l: 'width', t: 'num', d: 640 }, { k: 'h', l: 'height', t: 'num', d: 120 }] },
   };
+  const GATE_IDS = [['a', 'A (amber)'], ['b', 'B (green)'], ['c', 'C (cyan)'], ['d', 'D (pink)']];
+  const GATE_COLORS = { a: '#ffd36b', b: '#6dffb0', c: '#6fe0ff', d: '#ff8ad8' };
+  ITEMS.gate = { label: 'Gate (a wall a switch can open)', fields: [
+    { k: 'x', l: 'from x', t: 'num', d: 300 }, { k: 'y', l: 'y (top)', t: 'num', d: 1000 }, { k: 'w', l: 'width', t: 'num', d: 30 }, { k: 'h', l: 'height', t: 'num', d: 250 },
+    { k: 'id', l: 'gate', t: 'sel', d: 'a', o: GATE_IDS }, { k: 'open', l: 'starts', t: 'sel', d: 'closed', o: [['closed', 'closed'], ['open', 'open']] }] };
+  ITEMS.switch = { label: 'Switch pad (touch it with the right charge)', fields: [
+    { k: 'x', l: 'from x', t: 'num', d: 0 }, { k: 'y', l: 'y (top)', t: 'num', d: 1000 }, { k: 'w', l: 'width', t: 'num', d: 44 }, { k: 'h', l: 'height', t: 'num', d: 250 },
+    { k: 'needs', l: 'reacts to', t: 'sel', d: 'M', o: [['M', 'Minus particles'], ['P', 'Plus particles'], ['D', 'Dense particles'], ['any', 'any particles']] },
+    { k: 'need', l: 'how many particles', t: 'num', d: 4 },
+    { k: 'id', l: 'moves gate', t: 'sel', d: 'a', o: GATE_IDS }, { k: 'id2', l: 'and also gate', t: 'sel', d: '', o: [['', '(none)']].concat(GATE_IDS) },
+    { k: 'act', l: 'it', t: 'sel', d: 'open', o: [['open', 'opens them'], ['close', 'closes them'], ['toggle', 'flips them (railway points)']] }] };
   const SETTINGS = [
     { k: 'name', l: 'name', t: 'text', d: 'My level' }, { k: 'hint', l: 'hint (shown at the start)', t: 'area', d: '' },
     { k: 'length', l: 'length (px)', t: 'num', d: 2000 }, { k: 'head', l: 'start height above the bottom', t: 'num', d: 80 }, { k: 'startX', l: 'start x', t: 'num', d: 70 },
@@ -95,6 +106,10 @@
       } else if (it.type === 'movingrow') {
         const f = FILTERS[v.filter];
         walls.push(...movingRow(y, num(v.center, 320), Math.max(60, num(v.gap, 200)), num(v.amp, 150), Math.max(1, num(v.period, 5)), num(v.phase, 0), f ? Object.assign({}, f) : null));
+      } else if (it.type === 'gate') {
+        walls.push({ x: num(v.x, 300), y, w: Math.max(8, num(v.w, 30)), h: Math.max(8, num(v.h, 250)), gate: String(v.id || 'a'), startOpen: v.open === 'open' });
+      } else if (it.type === 'switch') {
+        zones.push({ kind: 'switch', x: num(v.x, 0), y, w: Math.max(10, num(v.w, 44)), h: Math.max(10, num(v.h, 250)), needs: v.needs || 'M', need: Math.max(1, num(v.need, 4)), acts: [{ gate: String(v.id || 'a'), to: v.act || 'open' }].concat(v.id2 ? [{ gate: String(v.id2), to: v.act || 'open' }] : []) });
       } else if (it.type === 'field' || it.type === 'exit') {
         const zx = Math.max(0, Math.min(W - 40, num(v.x, 0)));
         const z = { x: zx, y, w: Math.max(40, Math.min(W - zx, num(v.w, W))), h: Math.max(40, num(v.h, 300)) };
@@ -113,6 +128,6 @@
     };
   }
 
-  const api = { W, box, row, movingRow, goalTop, compile, ITEMS, SETTINGS, FILTER_OPTIONS, defaults, newSpec, STATES_ALL };
+  const api = { W, box, row, movingRow, goalTop, compile, GATE_COLORS, ITEMS, SETTINGS, FILTER_OPTIONS, defaults, newSpec, STATES_ALL };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.Quanta = Object.assign(root.Quanta || {}, { builder: api });
 })(typeof window !== 'undefined' ? window : globalThis);

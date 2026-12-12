@@ -109,6 +109,13 @@
     ctx.font = '10px system-ui'; ctx.textAlign = 'left';
     for (let y = 0; y <= H; y += 100) { ctx.strokeStyle = y % 500 ? 'rgba(120,150,210,.07)' : 'rgba(120,150,210,.18)'; ctx.beginPath(); ctx.moveTo(X(0), Y(y)); ctx.lineTo(X(640), Y(y)); ctx.stroke(); ctx.fillStyle = '#566a94'; ctx.fillText(String(y), X(0) - 34, Y(y) + 3); }
     for (const z of L.zones) {
+      if (z.kind === 'switch') {
+        const gc = B.GATE_COLORS[(z.acts && z.acts[0] ? z.acts[0].gate : 'a')] || '#fff';
+        ctx.fillStyle = gc + '33'; ctx.fillRect(X(z.x), Y(z.y), z.w * sc, z.h * sc); ctx.strokeStyle = gc; ctx.setLineDash([2, 4]); ctx.strokeRect(X(z.x), Y(z.y), z.w * sc, z.h * sc); ctx.setLineDash([]);
+        ctx.fillStyle = z.needs === 'P' ? '#ff6a55' : z.needs === 'M' ? '#4aa3ff' : z.needs === 'D' ? '#b48cff' : '#cdd6e4'; ctx.font = '700 14px system-ui';
+        ctx.fillText((z.needs === 'P' ? '+' : z.needs === 'M' ? '\u2212' : z.needs === 'D' ? 'D' : '\u2022') + (z.acts && z.acts.some((a) => a.to === 'toggle') ? ' \u21c4' : ''), X(z.x) + 4, Y(z.y) + 16); ctx.font = '10px system-ui';
+        continue;
+      }
       const goal = z.kind === 'goal', c = goal ? '80,255,160' : '255,106,85';
       ctx.fillStyle = 'rgba(' + c + ',' + (goal ? 0.14 : 0.10) + ')'; ctx.fillRect(X(z.x), Y(z.y), z.w * sc, z.h * sc);
       ctx.strokeStyle = 'rgba(' + c + ',0.35)'; ctx.strokeRect(X(z.x), Y(z.y), z.w * sc, z.h * sc);
@@ -125,6 +132,7 @@
       if (wl.side || (wl.y < 0 && wl.h <= 40) || wl.y >= H) continue;
       if (wl.kind === 'membrane') { const f = wl.filter, c = COL[f.kind] || '#fff'; ctx.fillStyle = c + (f.kind === 'fits' ? '88' : '55'); ctx.fillRect(X(wl.x), Y(wl.y), wl.w * sc, Math.max(2, wl.h * sc)); if (f.kind !== 'fits') { ctx.strokeStyle = c; ctx.strokeRect(X(wl.x), Y(wl.y), wl.w * sc, wl.h * sc); } }
       else if (wl.kind === 'ice') { ctx.fillStyle = 'rgba(150,230,255,.45)'; ctx.fillRect(X(wl.x), Y(wl.y), wl.w * sc, wl.h * sc); }
+      else if (wl.gate) { const gc = B.GATE_COLORS[wl.gate] || '#fff'; ctx.fillStyle = gc + (wl.startOpen ? '22' : '66'); ctx.fillRect(X(wl.x), Y(wl.y), wl.w * sc, wl.h * sc); ctx.strokeStyle = gc; ctx.setLineDash(wl.startOpen ? [3, 4] : []); ctx.strokeRect(X(wl.x), Y(wl.y), wl.w * sc, wl.h * sc); ctx.setLineDash([]); }
       else { ctx.fillStyle = wl.track ? '#33405f' : '#27324d'; ctx.fillRect(X(wl.x), Y(wl.y), wl.w * sc, Math.max(1.5, wl.h * sc)); }
     }
     for (const o of L.objs) {
@@ -141,7 +149,7 @@
     statusEl.textContent = (note ? note + ' · ' : '') + 'length ' + H + ' px · ' + L.walls.length + ' walls, ' + L.zones.length + ' zones';
   }
   // ---- direct manipulation: hit-test the items under the pointer, drag them (or their gap / edges)
-  const RECT = { field: 1, exit: 1 };
+  const RECT = { field: 1, exit: 1, gate: 1, switch: 1 };
   const SNAP = (v) => Math.round(v / 10) * 10;
   const clampX = (v) => Math.max(0, Math.min(640, v));
   function toWorld(e) { const r = cv.getBoundingClientRect(); return { x: (e.clientX - r.left - cv.clientWidth / 2) / sc + 320, y: (e.clientY - r.top) / sc + scrollY }; }
