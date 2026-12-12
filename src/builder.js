@@ -49,7 +49,7 @@
       { k: 'sx0', l: 'wall spans from x', t: 'num', d: 0 }, { k: 'sx1', l: 'wall spans to x', t: 'num', d: 640 },
       { k: 'x0b', l: '2nd gap from x (0 = none)', t: 'num', d: 0 }, { k: 'x1b', l: '2nd gap to x', t: 'num', d: 0 }, { k: 'filterb', l: '2nd gap is', t: 'sel', d: 'none', o: FILTER_OPTIONS }] },
     vwall: { label: 'Vertical wall (tunnel side)', fields: [
-      { k: 'x', l: 'x', t: 'num', d: 320 }, { k: 'y', l: 'y (top)', t: 'num', d: 1000 }, { k: 'h', l: 'height', t: 'num', d: 400 }, { k: 'w', l: 'thickness', t: 'num', d: 30 },
+      { k: 'x', l: 'x', t: 'num', d: 320 }, { k: 'y', l: 'y (top)', t: 'num', d: 1000 }, { k: 'h', l: 'height', t: 'num', d: 400 }, { k: 'w', l: 'thickness', t: 'num', d: 30 }, { k: 'q', l: 'charge (+ repels Plus, − repels Minus)', t: 'num', d: 0 },
       { k: 'filter', l: 'wall is', t: 'sel', d: 'none', o: [['none', 'solid'], ['plus', 'door: Plus only'], ['minus', 'door: Minus only'], ['heavy', 'door: Dense only']] }] },
     movingrow: { label: 'Moving gap', fields: [
       { k: 'y', l: 'y', t: 'num', d: 1000 }, { k: 'center', l: 'centre x', t: 'num', d: 320 }, { k: 'gap', l: 'gap width', t: 'num', d: 200 }, { k: 'amp', l: 'swing', t: 'num', d: 150 },
@@ -114,7 +114,8 @@
         }
       } else if (it.type === 'vwall') {
         const x = num(v.x, 320), w = Math.max(8, num(v.w, 30)), h = Math.max(20, num(v.h, 400)), f = FILTERS[v.filter];
-        walls.push(f ? { x: x - w / 2, y, w, h, kind: 'membrane', filter: Object.assign({}, f) } : { x: x - w / 2, y, w, h });
+        const wq = Math.max(-8, Math.min(8, num(v.q, 0)));
+        walls.push(f ? { x: x - w / 2, y, w, h, kind: 'membrane', filter: Object.assign({}, f) } : Object.assign({ x: x - w / 2, y, w, h }, wq ? { q: wq } : {}));
       } else if (it.type === 'movingrow') {
         const f = FILTERS[v.filter];
         walls.push(...movingRow(y, num(v.center, 320), Math.max(60, num(v.gap, 200)), num(v.amp, 150), Math.max(1, num(v.period, 5)), num(v.phase, 0), f ? Object.assign({}, f) : null));

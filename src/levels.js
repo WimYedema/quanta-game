@@ -10,6 +10,18 @@
   const door = (x, y, w, h, kind) => ({ x, y, w, h, kind: 'membrane', filter: { kind } });
 
   const levels = [];
+  // charged walls: the tall solid walls (the sides of the tunnels) are split into segments of alternating charge, so Plus and Minus are pushed to one side or the other
+  // and you can steer a little inside the tunnel. A positive wall repels Plus and attracts Minus. `phase` shifts the pattern per level.
+  function chargeWalls(level, phase, q) {
+    const out = []; let n = phase || 0;
+    for (const w of level.walls) {
+      if (w.gate || (w.kind && w.kind !== 'solid') || w.x < 0 || w.x + w.w > 640 || w.h < w.w * 3 || w.h < 240 || w.q) { out.push(w); continue; }
+      const k = Math.max(1, Math.round(w.h / 300)), seg = w.h / k;
+      for (let i = 0; i < k; i++) out.push(Object.assign({}, w, { y: w.y + seg * i, h: seg, q: ((n + i + Math.round(w.x / 300)) % 2 ? -1 : 1) * (q || 1) }));
+      n += k;
+    }
+    level.walls = out; return level;
+  }
 
   // The levels are written as editor specs, so they are also a check that the editor can express a real level.
   const D = B.defaults, it = (t, o) => Object.assign(D(t), o);
@@ -34,7 +46,7 @@
       it('exit', { x: 0, y: 360, w: 640, h: 200 }),
     ],
   });
-  relay.custom = false; levels.push(relay);
+  relay.custom = false; chargeWalls(relay, 0); levels.push(relay);
 
   // Level 2: a fork in the river. The stream splits round a divider; charge decides which way you go, and the wrong branch is a drain.
   const fork = B.compile({
@@ -49,10 +61,10 @@
       it('stream', { x1: 320, y1: 1420, x2: 450, y2: 1180, width: 240, speed: 130 }), it('stream', { x1: 450, y1: 1180, x2: 450, y2: 450, width: 230, speed: 130 }),
       it('field', { x: 70, y: 1250, w: 500, h: 270, dir: 'left', strength: 0.25 }),
       it('exit', { x: 0, y: 360, w: 640, h: 200 }),
-      it('drain', { x: 430, y: 1000, w: 50, h: 70 }), it('drain', { x: 410, y: 700, w: 50, h: 70 }), it('drain', { x: 80, y: 900, w: 35, h: 70 }),   // small drains: the right lane has three in the middle, the left one a single one at the edge
+      it('drain', { x: 512, y: 1000, w: 30, h: 60 }), it('drain', { x: 352, y: 750, w: 30, h: 60 }), it('drain', { x: 80, y: 900, w: 35, h: 70 }),   // small drains: the right lane has three in the middle, the left one a single one at the edge
     ],
   });
-  fork.custom = false; levels.push(fork);
+  fork.custom = false; chargeWalls(fork, 1); levels.push(fork);
 
   // Level 3: sorting. A Minus-only door, then a fork whose two lanes are sorted by weight: only Dense particles are carried into the right branch (the exit).
   const sort = B.compile({
@@ -71,7 +83,7 @@
     ],
   });
   sort.hintPlan = [[6, 'D']];      // the solver cannot find this one (the beam loses it behind the door), so the flow follows this hand-made route
-  sort.custom = false; levels.push(sort);
+  sort.custom = false; chargeWalls(sort, 0); levels.push(sort);
 
   const SL = (x1, y1, x2, y2, width, extra) => it('stream', Object.assign({ x1, y1, x2, y2, width, speed: 170 }, extra || {}));
 
@@ -104,7 +116,7 @@
       it('exit',{x:0,y:360,w:640,h:200}),
     ],
   });
-  delta.custom = false; levels.push(delta);
+  delta.custom = false; chargeWalls(delta, 1, 0.55); levels.push(delta);
 
   if (typeof module !== 'undefined' && module.exports) module.exports = levels; else root.Quanta = Object.assign(root.Quanta || {}, { levels });
 })(typeof window !== 'undefined' ? window : globalThis);

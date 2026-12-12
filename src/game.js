@@ -232,7 +232,16 @@
         ctx.strokeStyle = 'rgba(190,240,255,' + (0.4 + 0.5 * k) + ')'; ctx.strokeRect(w.x, w.y, w.w, w.h);
       } else {
         ctx.fillStyle = '#161c2b'; ctx.fillRect(w.x, w.y, w.w, w.h);
-        ctx.strokeStyle = '#2f3b58'; ctx.strokeRect(w.x, w.y, w.w, w.h);
+        if (w.q) {                                           // a charged wall: tinted, with a glow and a mark, red repels Plus, blue repels Minus
+          const c = w.q > 0 ? '255,106,85' : '74,163,255', a = Math.min(1, Math.abs(w.q) / 3);
+          ctx.fillStyle = 'rgba(' + c + ',' + (0.10 + 0.12 * a) + ')'; ctx.fillRect(w.x, w.y, w.w, w.h);
+          const gl = ctx.createLinearGradient(w.x - 40, 0, w.x + w.w + 40, 0); gl.addColorStop(0, 'rgba(' + c + ',0)'); gl.addColorStop(0.5 * (40 / (w.w + 80)) * 2 * 0.5 + 0.25, 'rgba(' + c + ',' + (0.10 * a + 0.04) + ')'); gl.addColorStop(1, 'rgba(' + c + ',0)');
+          ctx.fillStyle = gl; ctx.fillRect(w.x - 40, w.y, w.w + 80, w.h);
+          ctx.fillStyle = 'rgba(' + c + ',0.8)'; ctx.font = '700 13px system-ui'; ctx.textAlign = 'center';
+          for (let yy = w.y + 24; yy < w.y + w.h - 8; yy += 56) ctx.fillText(w.q > 0 ? '+' : '−', w.x + w.w / 2, yy);
+          ctx.textAlign = 'left';
+        }
+        ctx.strokeStyle = w.q ? 'rgba(' + (w.q > 0 ? '255,106,85' : '74,163,255') + ',0.55)' : '#2f3b58'; ctx.strokeRect(w.x, w.y, w.w, w.h);
       }
     }
     for (const o of sim.objs) { ctx.fillStyle = o.q > 0 ? '#ff6a55' : o.q < 0 ? '#4aa3ff' : 'rgba(205,214,228,0.75)'; ctx.beginPath(); ctx.arc(o.x, o.y, o.r, 0, 6.2832); ctx.fill(); }
