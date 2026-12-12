@@ -15,7 +15,7 @@
   const D = B.defaults, it = (t, o) => Object.assign(D(t), o);
   // Level 1: a sluice. A pad opens a gate, and the gate re-routes the water.
   const relay = B.compile({
-    name: 'Sluice', length: 2200, head: 70, startX: 320, startMass: 22, needMass: 12, states: ['N', 'P', 'M', 'D'],
+    name: 'Sluice', length: 2200, head: 70, startX: 320, startMass: 22, needMass: 12, states: ['P', 'M', 'D'], startState: 'P',
     hint: 'You are in a stream. While the amber gate is shut it flows back along the corridor to the pad on the far wall; touch the pad and it reverses and carries you through the gate. Charge only nudges you across the stream.',
     items: [
       it('field', { x: 240, y: 1300, w: 160, h: 900, dir: 'up', strength: 0.4 }),                       // the shaft is right above the start: Plus climbs
@@ -38,8 +38,8 @@
 
   // Level 2: a fork in the river. The stream splits round a divider; charge decides which way you go, and the wrong branch is a drain.
   const fork = B.compile({
-    name: 'Fork', length: 2200, head: 70, startX: 320, startMass: 22, needMass: 14, states: ['N', 'P', 'M', 'D'],
-    hint: 'The river splits. The left branch leads to the exit, the right one to a drain. A field in the junction pushes Plus left and Minus right; Neutral just goes where the water takes it, half and half. Plus is the safe choice.',
+    name: 'Fork', length: 2200, head: 70, startX: 320, startMass: 22, needMass: 14, states: ['P', 'M', 'D'], startState: 'M',
+    hint: 'The river splits, and both branches reach the exit. A field in the junction pushes Plus left and Minus right. The right branch has small drains in it, so it costs you particles. You start as Minus: change in time.',
     items: [
       it('row', { y: 1560, x0: 220, x1: 420 }),
       it('vwall', { x: 320, y: 700, w: 30, h: 650 }),                                                    // the divider
@@ -48,15 +48,16 @@
       it('stream', { x1: 320, y1: 1420, x2: 190, y2: 1180, width: 240, speed: 130 }), it('stream', { x1: 190, y1: 1180, x2: 190, y2: 450, width: 230, speed: 130 }),
       it('stream', { x1: 320, y1: 1420, x2: 450, y2: 1180, width: 240, speed: 130 }), it('stream', { x1: 450, y1: 1180, x2: 450, y2: 450, width: 230, speed: 130 }),
       it('field', { x: 70, y: 1250, w: 500, h: 270, dir: 'left', strength: 0.25 }),
-      it('exit', { x: 0, y: 360, w: 320, h: 200 }), it('drain', { x: 320, y: 360, w: 320, h: 200 }),
+      it('exit', { x: 0, y: 360, w: 640, h: 200 }),
+      it('drain', { x: 430, y: 1000, w: 50, h: 70 }), it('drain', { x: 410, y: 700, w: 50, h: 70 }), it('drain', { x: 80, y: 900, w: 35, h: 70 }),   // small drains: the right lane has three in the middle, the left one a single one at the edge
     ],
   });
   fork.custom = false; levels.push(fork);
 
   // Level 3: sorting. A Minus-only door, then a fork whose two lanes are sorted by weight: only Dense particles are carried into the right branch (the exit).
   const sort = B.compile({
-    name: 'Sort', length: 2200, head: 70, startX: 320, startMass: 22, needMass: 10, states: ['N', 'P', 'M', 'D'],
-    hint: 'First the door: only Minus passes. After it the river splits into two lanes by weight. The left lane is for light particles and ends in a drain; the right (violet) lane is for heavy ones and leads to the exit. Become Dense after the door, before the fork.',
+    name: 'Sort', length: 2200, head: 70, startX: 320, startMass: 22, needMass: 13, states: ['P', 'M', 'D'], startState: 'M',
+    hint: 'First the door: only Minus passes. After it the river splits into two lanes by weight. Heavy particles take the right (violet) lane; light ones the left, which has small drains in it. Become Dense after the door, before the fork.',
     items: [
       it('row', { y: 1750, x0: 220, x1: 420, filter: 'minus' }),
       it('row', { y: 1560, x0: 220, x1: 420 }),
@@ -65,18 +66,19 @@
       it('stream', { x1: 320, y1: 2190, x2: 320, y2: 1420, width: 220, speed: 130 }),
       it('stream', { x1: 320, y1: 1420, x2: 190, y2: 1180, width: 240, speed: 130, for: 'light' }), it('stream', { x1: 190, y1: 1180, x2: 190, y2: 450, width: 230, speed: 130, for: 'light' }),
       it('stream', { x1: 320, y1: 1420, x2: 450, y2: 1180, width: 240, speed: 130, for: 'heavy' }), it('stream', { x1: 450, y1: 1180, x2: 450, y2: 450, width: 230, speed: 130, for: 'heavy' }),
-      it('drain', { x: 0, y: 360, w: 320, h: 200 }), it('exit', { x: 320, y: 360, w: 320, h: 200 }),
+      it('exit', { x: 0, y: 360, w: 640, h: 200 }),
+      it('drain', { x: 130, y: 900, w: 40, h: 70 }), it('drain', { x: 215, y: 650, w: 40, h: 70 }), it('drain', { x: 535, y: 900, w: 30, h: 70 }),
     ],
   });
-  sort.hintPlan = [[0, 'M'], [6, 'D']];      // the solver cannot find this one (the beam loses it behind the door), so the flow follows this hand-made route
+  sort.hintPlan = [[6, 'D']];      // the solver cannot find this one (the beam loses it behind the door), so the flow follows this hand-made route
   sort.custom = false; levels.push(sort);
 
   const SL = (x1, y1, x2, y2, width, extra) => it('stream', Object.assign({ x1, y1, x2, y2, width, speed: 170 }, extra || {}));
 
   // Level 4: the delta. Everything at once: a Minus-only door; a fork where charge picks the way; a pad that opens a sluice and reverses the water; lanes sorted by weight.
   const delta = B.compile({
-    name: 'Delta', length: 2900, head: 70, startX: 320, startMass: 22, needMass: 8, states: ['N', 'P', 'M', 'D'],
-    hint: 'Minus gets you through the door. At the fork the right branch is a drain: be Plus, which the field pushes left, into the pool. The pad there opens the sluice and the water flushes you back, now straight on. Be Dense for the last fork: heavy particles take the right lane to the exit, light ones the drain.',
+    name: 'Delta', length: 2900, head: 70, startX: 320, startMass: 22, needMass: 8, states: ['P', 'M', 'D'], startState: 'M',
+    hint: 'Minus gets you through the door. At the fork the field pushes Plus left, Minus right; each side has a pool with a pad, and either opens the sluice, but the right side has more drains. The water then flushes you back, now straight on. Be Dense for the last fork: heavy particles take the right lane, light ones the left, with drains.',
     items: [
 
       it('row',{y:2600,x0:220,x1:420,filter:'minus'}),
@@ -88,18 +90,20 @@
       it('gate',{x:245,y:2130,w:150,h:24,id:'a',open:'closed'}),
       SL(320,2890,320,2220,200),
       SL(320,2220,145,2080,190,{gate:'a',when:'closed'}), SL(145,2080,145,1330,150,{gate:'a',when:'closed'}),
-      SL(145,1330,145,2080,150,{gate:'a',when:'open'}), SL(145,2080,320,2220,190,{gate:'a',when:'open'}),
+      SL(145,1220,145,2080,150,{gate:'a',when:'open'}), SL(145,2080,320,2220,190,{gate:'a',when:'open'}),
       SL(320,2220,495,2080,190,{gate:'a',when:'closed'}), SL(495,2080,495,1290,150,{gate:'a',when:'closed'}),
       SL(320,2220,320,1300,150,{gate:'a',when:'open'}), SL(320,1300,320,1050,150,{gate:'a',when:'open'}),
       SL(320,1050,190,900,240,{gate:'a',when:'open',for:'light'}), SL(190,900,190,450,230,{gate:'a',when:'open',for:'light'}),
       SL(320,1050,450,900,240,{gate:'a',when:'open',for:'heavy'}), SL(450,900,450,450,230,{gate:'a',when:'open',for:'heavy'}),
       it('field',{x:70,y:2150,w:500,h:150,dir:'left',strength:0.25}),
       it('switch',{x:70,y:1260,w:145,h:60,needs:'any',need:6,id:'a',act:'open'}),
-      it('drain',{x:425,y:1250,w:145,h:100}),
-      it('drain',{x:0,y:360,w:320,h:200}), it('exit',{x:320,y:360,w:320,h:200}),
+      it('switch',{x:430,y:1260,w:145,h:60,needs:'any',need:6,id:'a',act:'open'}),
+      SL(495,1220,495,2080,150,{gate:'a',when:'open'}), SL(495,2080,320,2220,190,{gate:'a',when:'open'}),
+      it('drain',{x:425,y:1700,w:40,h:80}), it('drain',{x:525,y:1500,w:40,h:80}), it('drain',{x:85,y:1700,w:35,h:80}),
+      it('drain',{x:100,y:800,w:40,h:70}), it('drain',{x:225,y:620,w:40,h:70}),
+      it('exit',{x:0,y:360,w:640,h:200}),
     ],
   });
-  delta.hintPlan = [[0, 'M'], [3.25, 'N'], [4, 'P'], [17.5, 'N'], [28, 'D']];
   delta.custom = false; levels.push(delta);
 
   if (typeof module !== 'undefined' && module.exports) module.exports = levels; else root.Quanta = Object.assign(root.Quanta || {}, { levels });

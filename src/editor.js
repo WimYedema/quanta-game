@@ -15,7 +15,7 @@
   let cur = Math.min(specs.length - 1, Math.max(0, parseInt(new URLSearchParams(location.search).get('edit') || '0', 10) || 0)), sel = -1, scrollY = 0, sc = 1, dragging = false, io = '';
 
   function starter() {
-    const sp = B.newSpec(); sp.name = 'My level'; sp.length = 1400; sp.states = ['N', 'P', 'M'];
+    const sp = B.newSpec(); sp.name = 'My level'; sp.length = 1400; sp.states = ['P', 'M', 'D'];
     sp.items = [Object.assign(B.defaults('field'), { x: 0, y: 1100, w: 440, h: 300, dir: 'right', strength: 0.5 }),
       Object.assign(B.defaults('row'), { y: 1000, x0: 440, x1: 640 }), Object.assign(B.defaults('field'), { x: 440, y: 700, w: 200, h: 700, dir: 'up', strength: 0.5 }),
       Object.assign(B.defaults('exit'), { y: 0, h: 600 })];
@@ -58,7 +58,7 @@
       c.addEventListener('change', () => { sp.states = c.checked ? sp.states.concat(s) : sp.states.filter((x) => x !== s); save(); });
       return el('label', { className: 'check' }, [c, { P: 'Plus', M: 'Minus', D: 'Dense' }[s]]);
     }));
-    side.append(el('h3', { textContent: 'States the player may use (Neutral always)' }), stRow);
+    side.append(el('h3', { textContent: 'States the player may use (the first one is where you start)' }), stRow);
     side.append(el('h3', { textContent: 'Items (' + sp.items.length + ')' }));
     sp.items.forEach((it, i) => side.append(el('button', { className: 'item' + (i === sel ? ' sel' : ''), textContent: B.ITEMS[it.type].label + (it.y != null ? '  ·  y ' + Math.round(it.y) : ''), onclick: () => { sel = i; renderSide(); draw(); } })));
     const add = el('select', { style: 'flex:1' }); for (const [k, v] of Object.entries(B.ITEMS)) add.append(el('option', { value: k, textContent: v.label }));

@@ -16,7 +16,7 @@ Open `index.html` in a browser (no build step, no server needed), or serve the f
 | N / Enter | play again after finishing |
 | `[` and `]` | previous / next level (custom levels follow the built-in one) |
 
-Plus follows a field's red arrows, Minus goes against them (blue arrows), Neutral is not pushed and keeps its speed, Dense is heavy and brakes hard. Changing state takes a moment (the swarm converts particle by particle) and there is a short cool-down between changes. Go from Plus to Minus by way of Neutral.
+Plus follows a field's red arrows, Minus goes against them (blue arrows), Dense is not pushed and is heavy, so it brakes hard. There is no Neutral: you are always one of the three, so you always have to choose. Changing state takes a moment (the swarm converts particle by particle) and there is a short cool-down between changes.  The three states are connected in a triangle; Plus is up, Minus down, Dense left.
 
 ## Level editor
 

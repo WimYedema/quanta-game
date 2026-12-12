@@ -247,3 +247,9 @@ A stream can be the lane of heavy (Dense) or light particles (`for`): particles 
 The Coast and Points levels were dropped: they were built for steering by charge alone and did not fit the flow idea. The levels are now Sluice, Fork, Sort and Delta, all streams. Delta combines the lot: a Minus-only door, a charge fork (Plus goes left into the pad pool), a pad that opens the gate and reverses the water, then weight lanes (heavy and light) so that a late switch to Dense is needed. Its `hintPlan` is `M, N, P, N, D`; the solver cannot find it by itself yet (as with Sort). Gate-flow currents are still supported but no level uses them.
 
 Ribbon fix: the sideways wave of a route ribbon takes its direction from a wide window of the route and fades out over the last 1.5 s, so a swarm standing at the exit no longer makes the ribbons fan out.
+
+## No Neutral, drains are small
+
+Neutral is gone from the levels: you start as Plus or Minus (`level.startState`) and the three states Plus, Minus and Dense are all connected to each other (swipe up = Plus, down = Minus, left = Dense). Because a field always pushes Plus or Minus, doing nothing is now a choice with consequences. Neutral and Hot still exist in the engine (editor, tests), but no built-in level unlocks them.
+
+Drains used to end the wrong branch, which made a direction in which you always lose. Now every lane ends at the exit and the drains are small pockets along the way: the bad lane has more of them, so a wrong choice costs particles (and may cost the level when the mass left cannot reach `needMass`), but it is never a certain death. Delta's two pools each have a pad.

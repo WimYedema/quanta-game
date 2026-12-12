@@ -39,9 +39,9 @@
   // Max 3 outgoing edges per state.
   const STATES = {
     N: { name: 'Neutral', unit: 1,   q: 0,   accel: 1.0,  band: [0, 70],   over: null, under: null, edges: ['P', 'M', 'D'], color: '#cdd6e4', melt: 0.12, leak: CFG.LEAK, cdrag: 0.25 },
-    P: { name: 'Plus',    unit: 1,   q: 1,   accel: 1.0,  band: [0, 55],   over: 'H',  under: null, edges: ['N', 'H'],      color: '#ff6a55', melt: 0.12, leak: CFG.LEAK, cdrag: 0.25 },
-    M: { name: 'Minus',   unit: 1,   q: -1,  accel: 1.0,  band: [0, 55],   over: 'N',  under: null, edges: ['N', 'D'],      color: '#4aa3ff', melt: 0.12, leak: CFG.LEAK, cdrag: 0.25 },
-    D: { name: 'Dense',   unit: 5,   q: 0,   accel: 0.6,  band: [0, 80],   over: 'H',  under: null, edges: ['N', 'H'],      color: '#b48cff', melt: 0.3, leak: 0.07, cdrag: 0.7 },
+    P: { name: 'Plus',    unit: 1,   q: 1,   accel: 1.0,  band: [0, 55],   over: 'H',  under: null, edges: ['M', 'D', 'H'], color: '#ff6a55', melt: 0.12, leak: CFG.LEAK, cdrag: 0.25 },
+    M: { name: 'Minus',   unit: 1,   q: -1,  accel: 1.0,  band: [0, 55],   over: 'N',  under: null, edges: ['P', 'D', 'N'],      color: '#4aa3ff', melt: 0.12, leak: CFG.LEAK, cdrag: 0.25 },
+    D: { name: 'Dense',   unit: 5,   q: 0,   accel: 0.6,  band: [0, 80],   over: 'H',  under: null, edges: ['P', 'M', 'N'], color: '#b48cff', melt: 0.3, leak: 0.07, cdrag: 0.7 },
     H: { name: 'Hot',     unit: 0.5, q: 0.5, accel: 1.15, band: [35, 100], over: null, under: 'P',  edges: ['P', 'N'],      color: '#ffb347', melt: 1.5, leak: 0.25, cdrag: 0.12 },
   };
 
@@ -84,6 +84,7 @@
       const a = rng() * TAU, d = Math.sqrt(rng()) * Math.sqrt(n) * CFG.R0 * 1.3;
       sim.parts.push({ id: sim.nextId++, x: level.start.x + Math.cos(a) * d, y: level.start.y + Math.sin(a) * d, vx: 0, vy: 0, m: 1, q: 0, ax: 0, ay: 0 });
     }
+    if (level.startState && level.startState !== 'N') applyState(sim, level.startState, false);
     updateStats(sim);
     return sim;
   }
@@ -106,7 +107,7 @@
   }
 
   // The state graph is drawn as a cross, so that every transition has a natural direction: W / A / S / D.
-  const LAYOUT = { N: [0, 0], P: [0, -1], M: [-1, 0], D: [0, 1], H: [1, 0] };
+  const LAYOUT = { N: [0, 0], P: [0, -1], M: [0, 1], D: [-1, 0], H: [1, 0] };
   const KEY_ANGLE = { w: -90, a: 180, s: 90, d: 0 };
   // assign each available transition the key whose direction is closest (all edges of a state get different keys)
   function edgeKeys(sim) {

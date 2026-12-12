@@ -6,8 +6,8 @@
   const DT = 1 / 60, TICK = 0.25, PER = Math.round(TICK / DT);
 
   function make(level, plan, seed) {
-    const g = { sim: null, k: 0, idle: 0, flash: 0, lastState: 'N', plan: plan || [] };
-    g.restart = function () { g.sim = S.createSim(level, seed || 1); g.k = 0; g.idle = 0; g.lastState = 'N'; };
+    const g = { sim: null, k: 0, idle: 0, flash: 0, lastState: level.startState || 'N', plan: plan || [] };
+    g.restart = function () { g.sim = S.createSim(level, seed || 1); g.k = 0; g.idle = 0; g.lastState = level.startState || 'N'; };
     g.step = function (dt) {                                           // dt is a fixed 1/60
       const sim = g.sim;
       if (sim.status !== 'play') { g.idle += dt; if (g.idle > 2.5) g.restart(); return; }

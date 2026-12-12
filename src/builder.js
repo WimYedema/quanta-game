@@ -89,7 +89,7 @@
     { k: 'startMass', l: 'start mass', t: 'num', d: 22 }, { k: 'needMass', l: 'mass to save at the exit', t: 'num', d: 10 },
   ];
   const defaults = (type) => { const o = { type }; for (const f of ITEMS[type].fields) o[f.k] = f.d; return o; };
-  const newSpec = () => { const sp = { states: ['N', 'P', 'M'], items: [] }; for (const f of SETTINGS) sp[f.k] = f.d; return sp; };
+  const newSpec = () => { const sp = { states: ['P', 'M', 'D'], items: [] }; for (const f of SETTINGS) sp[f.k] = f.d; return sp; };
 
   function compile(spec) {
     const num = (v, d) => (Number.isFinite(+v) ? +v : d);
@@ -147,9 +147,9 @@
       }
     }
     if (!hasExit) zones.push(goalTop);
-    const states = STATES_ALL.filter((s) => s !== 'H' && (s === 'N' || (spec.states || []).includes(s)));
+    const states = STATES_ALL.filter((s) => s !== 'H' && (spec.states || []).includes(s)), startState = (spec.startState && states.includes(spec.startState)) ? spec.startState : (states[0] || 'N');
     return {
-      name: String(spec.name || 'Custom level'), hint: String(spec.hint || ''), states, custom: true, coast: true, heatless: true,
+      name: String(spec.name || 'Custom level'), hint: String(spec.hint || ''), states, startState, custom: true, coast: true, heatless: true,
       needMass: Math.max(0, num(spec.needMass, 10)),
       size: { w: W, h: H }, start: { x: Math.max(40, Math.min(W - 40, num(spec.startX, 70))), y: H - Math.max(50, num(spec.head, 80)), mass: Math.max(6, num(spec.startMass, 22)) },
       walls, zones, objs,

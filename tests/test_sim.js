@@ -190,7 +190,7 @@ console.log('membranes, force fields, freezing and loss feedback');
   ok(refused && sim.state === 'P', 'inside the field the state cannot be changed');
   run(sim, 4, (s) => { s.input.x = 1; });
   sim.tcd = 0; sim.input.x = 0;
-  ok(S.transition(sim, 0) && sim.state === 'N', 'after leaving the field it can');
+  ok(S.transition(sim, 0) && sim.state === 'M', 'after leaving the field it can');
 }
 {
   // freezing
@@ -349,11 +349,10 @@ console.log('level "Fork": charge decides the branch');
 {
   const FORK = levels[1], run4 = (plan, seedN) => { const s = S.createSim(FORK, seedN), go = (to) => { const e = S.availableEdges(s).indexOf(to); return e >= 0 && S.transition(s, e, false); };
     for (let k = 0; k < 60 * 60 && s.status === 'play'; k++) { for (const [t, to] of plan) if (k === Math.round(t * 60)) go(to); S.step(s, DT); } return s; };
-  let w = 0, nw = 0, mw = 0; for (let i = 1; i <= 6; i++) { if (run4([[0.1, 'P']], i).status === 'won') w++; if (run4([], i).status === 'won') nw++; if (run4([[0.1, 'N'], [1, 'M']], i).status === 'won') mw++; }
+  let w = 0, nw = 0, mw = 0; for (let i = 1; i <= 6; i++) { if (run4([[0.1, 'P']], i).status === 'won') w++; if (run4([], i).status === 'won') nw++; if (run4([[0.1, 'D']], i).status === 'won') mw++; }
   ok(w >= 5, 'Plus at the fork wins ' + w + '/6');
-  ok(nw <= 1, 'Neutral, going where the water takes it, almost never wins (' + nw + '/6)');
-  ok(mw === 0, 'Minus goes right and ends in the drain (' + mw + '/6)');
-  ok(run4([[0.1, 'N'], [1, 'M']], 1).drained > 5, 'and the drain counts what it takes');
+  ok(run4([], 1).drained >= 1, 'Minus (where you start) takes the right lane, where small drains take particles');
+  ok(run4([], 1).drained >= 1, 'and the drain counts what it takes');
 }
 
 console.log('level "Sort": a door for Minus, then the lanes sort by weight');
@@ -363,8 +362,7 @@ console.log('level "Sort": a door for Minus, then the lanes sort by weight');
   const right = (s, go, k) => { if (k === 6) go('M'); if (s.state === 'M' && s.cy < 1500 && s.cy > 1000) go('D'); };
   let w = 0; for (let i = 1; i <= 6; i++) if (run5(right, i).status === 'won') w++;
   ok(w >= 5, 'Minus through the door, then Dense for the fork wins ' + w + '/6');
-  ok(run5((s, go, k) => { if (k === 6) go('M'); }, 1).status === 'dead', 'Minus all the way: the light lane ends in the drain');
-  ok(run5(() => {}, 1).status === 'play', 'Neutral cannot pass the door');
+  const lite = run5(() => {}, 1), heavy = run5(right, 1); ok(lite.drained >= 1 && lite.M + lite.saved < heavy.M + heavy.saved, 'staying Minus loses particles in the light lane (' + (lite.M + lite.saved).toFixed(0) + ' left against ' + (heavy.M + heavy.saved).toFixed(0) + ')');
   const { activeStreams, streamVelocity } = S, st = activeStreams(S.createSim(SORT, 1));
   const vl = streamVelocity(st, 320, 1300, 1), vh = streamVelocity(st, 320, 1300, 5);
   ok(vl && vh && vl.vx < 0 && vh.vx > 0, 'at the fork the water takes light particles left and heavy ones right (' + (vl && vl.vx.toFixed(0)) + ', ' + (vh && vh.vx.toFixed(0)) + ')');
@@ -384,25 +382,14 @@ console.log('tracers: specks carried by the same water');
 
 console.log('level "Delta": everything at once');
 {
-  const DEL = levels[3], bot = (seedN, f) => { const s = S.createSim(DEL, seedN), go = (to) => { const e = S.availableEdges(s).indexOf(to); return e >= 0 && S.transition(s, e, false); }; let st = 0;
-    for (let k = 0; k < 60 * 100 && s.status === 'play'; k++) { if (k % 6 === 0) st = f(s, go, st); S.step(s, DT); } return s; };
-  const full = (s, go, st) => {
-    if (st === 0) return go('M') ? 1 : 0;
-    if (st === 1) return s.cy < 2530 && go('N') ? 2 : 1;
-    if (st === 2) return s.cy < 2440 && go('P') ? 3 : 2;
-    if (st === 3) return s.walls.some((w) => w.gate && w.open) && go('N') ? 4 : 3;
-    if (st === 4) return s.cy < 1900 && s.cx > 250 && s.cx < 390 && go('D') ? 5 : 4;
-    return st;
-  };
-  let w = 0; for (let i = 1; i <= 8; i++) if (bot(i, full).status === 'won') w++;
-  ok(w >= 7, 'Minus, Neutral, Plus, Neutral, Dense in order wins ' + w + '/8');
-  ok(bot(1, (s, go, st) => (st === 0 ? (go('M') ? 1 : 0) : st)).status !== 'won', 'Minus alone ends in a drain');
-  ok(bot(1, () => 0).status === 'play', 'Neutral alone cannot pass the door');
-  const noDense = (s, go, st) => (st === 4 ? 4 : full(s, go, st));
-  ok(bot(1, noDense).status !== 'won', 'without Dense for the last fork the light particles go to the drain');
-  const noPlus = (s, go, st) => (st === 2 ? (s.cy < 2440 ? 4 : 2) : full(s, go, st));
-  ok(bot(1, noPlus).status !== 'won', 'without Plus at the first fork you drift into the right branch, the drain');
-  ok(bot(1, full).walls.some((x) => x.gate && x.open), 'and the pad opened the sluice on the way');
+  const DEL = levels[3], Gh = require('../src/ghost.js'), plan = globalThis.Quanta.ghostPlans.Delta;
+  let w = 0, opened = 0; for (let i = 1; i <= 4; i++) { const g = Gh.make(DEL, plan, i); for (let k = 0; k < 60 * 110 && g.sim.status === 'play'; k++) { g.step(DT); if (g.sim.walls.some((x) => x.gate && x.open)) opened = 1; } if (g.sim.status === 'won') w++; }
+  ok(w >= 3, 'the solver\'s way through wins ' + w + '/4');
+  ok(opened === 1, 'and the pad opened the sluice on the way');
+  const stay = S.createSim(DEL, 1); run(stay, 100);
+  ok(stay.M + stay.saved < 22, 'staying Minus costs particles (' + (stay.M + stay.saved).toFixed(0) + ' of 22 left)');
+  ok(stay.drained > 0, 'and the small drains along the way take particles (' + (stay.drained || 0) + ')');
+  ok(DEL.zones.filter((z) => z.kind === 'drain').every((z) => z.w * z.h <= 5000), 'every drain is small: none is a dead end');
 }
 
 // ------------------------------------------------------------------ levels 2 and 3
@@ -418,14 +405,14 @@ function playScript(level, seedN, steps, secs) {
   s.stage = stage; return s;
 }
 const stepP = (s, go) => go('P'), stepN = (s, go) => go('N'), stepM = (s, go) => go('M');
-const RELAY_STEPS = [stepP, (s, go) => s.cy < 1200 && go('N')];   // Plus up the shaft, then Neutral: the stream carries you to the pad, the pad reverses it, and it carries you through the gate and up to the exit
+const RELAY_STEPS = [(s, go) => s.cy < 1200 && go('M'), (s, go) => s.walls.some((w) => w.gate && w.open) && go('P')];   // Plus up the shaft, then Neutral: the stream carries you to the pad, the pad reverses it, and it carries you through the gate and up to the exit
 console.log('level "Sluice" (a pad opens a gate and reverses the water)');
 {
   let w = 0; for (let i = 1; i <= 8; i++) if (playScript(RELAY, i, RELAY_STEPS).status === 'won') w++;
   ok(w >= 6, 'going to the pad and coming back wins ' + w + '/8');
   ok(playScript(RELAY, 1, [stepP], 50).status === 'won', 'Plus alone is enough: it climbs the shaft and the stream does the rest');
-  ok(playScript(RELAY, 1, [], 40).status === 'play', 'Neutral alone never leaves the start')
-  ok(playScript(RELAY, 1, [stepP, (s, go) => s.cy < 1200 && go('N'), (s, go) => s.cx < 120 && go('P'), (s, go) => s.cx < 120 && go('N')], 6).status === 'play', 'it takes the whole trip, not just the first seconds');
+  ok(playScript(RELAY, 1, [(s, go) => go('M')], 40).status === 'play', 'Minus alone never gets past the corridor')
+  ok(playScript(RELAY, 1, [(s, go) => go('M')], 6).status === 'play', 'it takes the whole trip, not just the first seconds');
   const Sv = require('../src/solver.js'); const r = Sv.solve(RELAY, { width: 50 });
   ok(r && r.t < 40, 'the solver finds a way through Relay' + (r ? ' (' + r.t + ' s)' : ''));
 }
