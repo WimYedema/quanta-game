@@ -44,10 +44,25 @@ GitHub Pages: Settings → Pages → deploy from branch `main`, folder `/ (root)
 
 ## Levels
 
-1. **Sluice**: you are in a stream; a pad reverses it so it carries you through the gate.
-2. **Fork**: the river splits; charge decides the branch.
-3. **Sort**: a Minus-only door, then lanes that sort by weight.
-4. **Delta**: everything at once: door, charge fork, pad and sluice, weight lanes.
-5. **Tug**: a cargo. Tow it out of its bay as Minus, shove it into the socket with Plus (the gate is open only while it sits there), go round the loop and leave as Dense. All bent streams.
+Every level is a river; every wrong branch loops back to the start, so a mistake costs a lap (and a few particles), not the level.
 
-The editor has gates (optionally swinging back after a few seconds), switch pads (latching or hold-while-occupied; a pad can flip two gates, or be a socket that wants a cargo), bent streams (`bends through` points with rounded corners), cargo, drains with a capacity, and fields that come and go with a gate.
+1. **River**: charge picks the branch. Plus at the fork goes to the exit.
+2. **Gauntlet**: drains only swallow small particles, so Dense passes over them; but Dense is heavy and cannot take the sharp bend after them.
+3. **Tug**: a cargo. Tow it as Minus, shove it into the socket with Plus (the gate is open only while it sits there), go round, leave as Dense.
+4. **Spring**: you start too small. The source feeds only Minus; then drains only Dense passes; then a fork only Plus takes.
+5. **Magnet**: moving charges curve, Plus clockwise and Minus anticlockwise. Rising into the first basin Plus turns out; falling into the second, Minus does.
+
+What each state does:
+
+| | Plus | Minus | Dense |
+|---|---|---|---|
+| field | pushed with it | pushed against it | not pushed |
+| magnet | curves clockwise | curves anticlockwise | goes straight |
+| cloud | wide (like charges keep apart) | wide | tight, a few heavy particles |
+| drains (default) | swallowed | swallowed | passes over |
+| sources | fed by a Plus source | fed by a Minus source | fed by a Dense source |
+| mass | light: turns with the water | light | heavy: slow to speed up and to stop, swings wide in a bend |
+
+Growing has a cost: a big swarm changes state more slowly and is carried less tightly, and a big charged cloud sheds strays at its edge (Dense holds it together).
+
+The editor has all of it: bent streams, fields and magnets (optionally tied to a gate), drains (capacity, what they swallow), sources, cargo, pads (latching, hold, or sockets for cargo) and gates (optionally swinging back on a timer).

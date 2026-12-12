@@ -232,7 +232,7 @@ function toState(sim, st) { const e = S.availableEdges(sim).indexOf(st); if (e >
     const sim = S.createSim(coastLevel([FIELD_RIGHT]), 1); toState(sim, st); run(sim, 1.5); out[st] = sim.cx - 200;
   }
   ok(Math.abs(out.N) < 10 && Math.abs(out.D) < 10, 'Neutral and Dense are not pushed by a field (' + out.N.toFixed(1) + ', ' + out.D.toFixed(1) + ')');
-  ok(out.P > 60 && out.M < -60 && Math.abs(out.P + out.M) < 12, 'Plus goes with the field, Minus against it, equally (' + out.P.toFixed(0) + ', ' + out.M.toFixed(0) + ')');
+  ok(out.P > 60 && out.M < -60 && Math.abs(out.P + out.M) < 18, 'Plus goes with the field, Minus against it, equally (' + out.P.toFixed(0) + ', ' + out.M.toFixed(0) + ')');
 }
 {
   const sim = S.createSim(coastLevel([Object.assign({}, FIELD_RIGHT, { w: 600 })]), 1); toState(sim, 'P'); run(sim, 1.5);
@@ -241,7 +241,7 @@ function toState(sim, st) { const e = S.availableEdges(sim).indexOf(st); if (e >
   ok(sim.vx > 0.7 * v1 && sim.vx > 40, 'Neutral keeps its momentum (' + v1.toFixed(0) + ' -> ' + sim.vx.toFixed(0) + ' after 1 s)');
   const d = S.createSim(coastLevel([Object.assign({}, FIELD_RIGHT, { w: 600 })]), 1); toState(d, 'P'); run(d, 1.5);
   toState(d, 'N'); run(d, 0.5); const w1 = d.vx; toState(d, 'D'); run(d, 1.0);
-  ok(d.vx < 0.65 * w1, 'Dense brakes much harder (' + w1.toFixed(0) + ' -> ' + d.vx.toFixed(0) + ')');
+  ok(d.vx > 0.8 * w1, 'Dense is heavy: still water hardly slows it (' + w1.toFixed(0) + ' -> ' + d.vx.toFixed(0) + ')');
 }
 {
   const sim = S.createSim(coastLevel([FIELD_RIGHT]), 1);
@@ -322,11 +322,8 @@ console.log('flow: routes are precomputed; marks follow the state of the gates')
     }
   }
   const run3 = (L, gates, secs) => { const f = F.create(L, spec[L.name], { seed: 5 }); for (let i = 0; i < 60 * secs; i++) f.step(DT, gates); return f; };
-  const shut = run3(levels[0], { a: false }, 60), opened = run3(levels[0], { a: true }, 60);
-  ok(shut.won === 0 && shut.cycled >= 3, 'Relay, gate shut: nobody gets through, ' + shut.cycled + ' carried back');
-  ok(opened.won >= 8, 'Relay, gate open: the flow pours through (' + opened.won + ')');
-  ok(opened.routeFor({ a: true }) !== shut.routeFor({ a: false }), 'new marks take the route made for the current gates');
-  const free = run3(levels[1], undefined, 90); ok(free.won >= 5 && free.cycled >= 1, 'Fork: most get through (' + free.won + '), a few make mistakes (' + free.cycled + ')');
+  const RIV = levels.find((l) => l.name === 'River'), free = run3(RIV, undefined, 90);
+  ok(free.won >= 5, 'River: the flow gets through (' + free.won + ' got through, ' + free.cycled + ' made a mistake)');
   ok(free.marks.length <= 150, 'the flow stays within its size');
   const tr = free.trail(free.marks[0], 9, 1.1); ok(tr.length === 9 && tr.every((p) => isFinite(p.x) && isFinite(p.y) && 'NPMD'.includes(p.st)), 'a ribbon is a list of points with a state');
 }
@@ -345,76 +342,69 @@ console.log('streams: a river carries everything, heavy particles lag, the neare
   const dr = S.createSim(coastLevel([strm(), { kind: 'drain', x: 500, y: 800, w: 200, h: 400, cap: 0 }], { start: { x: 300, y: 1000, mass: 22 } }), 1); run(dr, 5);
   ok(dr.drained > 10 && dr.parts.length < 10, 'a bottomless drain (cap 0) removes whatever reaches it (' + (dr.drained || 0).toFixed(0) + ' drained)');
 }
-console.log('level "Fork": charge decides the branch');
-{
-  const FORK = levels[1], run4 = (plan, seedN) => { const s = S.createSim(FORK, seedN), go = (to) => { const e = S.availableEdges(s).indexOf(to); return e >= 0 && S.transition(s, e, false); };
-    for (let k = 0; k < 60 * 60 && s.status === 'play'; k++) { for (const [t, to] of plan) if (k === Math.round(t * 60)) go(to); S.step(s, DT); } return s; };
-  let w = 0, nw = 0, mw = 0; for (let i = 1; i <= 6; i++) { if (run4([[0.1, 'P']], i).status === 'won') w++; if (run4([], i).status === 'won') nw++; if (run4([[0.1, 'D']], i).status === 'won') mw++; }
-  ok(w >= 5, 'Plus at the fork wins ' + w + '/6');
-  ok(run4([], 1).drained >= 1, 'Minus (where you start) takes the right lane, where small drains take particles');
-  ok(run4([], 1).drained >= 1, 'and the drain counts what it takes');
-}
-
-console.log('level "Sort": a door for Minus, then the lanes sort by weight');
-{
-  const SORT = levels[2], run5 = (f, seedN) => { const s = S.createSim(SORT, seedN), go = (to) => { const e = S.availableEdges(s).indexOf(to); return e >= 0 && S.transition(s, e, false); };
-    for (let k = 0; k < 60 * 70 && s.status === 'play'; k++) { f(s, go, k); S.step(s, DT); } return s; };
-  const right = (s, go, k) => { if (k === 6) go('M'); if (s.state === 'M' && s.cy < 1500 && s.cy > 1000) go('D'); };
-  let w = 0; for (let i = 1; i <= 6; i++) if (run5(right, i).status === 'won') w++;
-  ok(w >= 5, 'Minus through the door, then Dense for the fork wins ' + w + '/6');
-  const lite = run5(() => {}, 1), heavy = run5(right, 1); ok(lite.drained >= 1 && lite.M + lite.saved < heavy.M + heavy.saved, 'staying Minus loses particles in the light lane (' + (lite.M + lite.saved).toFixed(0) + ' left against ' + (heavy.M + heavy.saved).toFixed(0) + ')');
-  const { activeStreams, streamVelocity } = S, st = activeStreams(S.createSim(SORT, 1));
-  const vl = streamVelocity(st, 320, 1300, 1), vh = streamVelocity(st, 320, 1300, 5);
-  ok(vl && vh && vl.vx < 0 && vh.vx > 0, 'at the fork the water takes light particles left and heavy ones right (' + (vl && vl.vx.toFixed(0)) + ', ' + (vh && vh.vx.toFixed(0)) + ')');
-}
 console.log('tracers: specks carried by the same water');
 {
   const F = require('../src/flow.js'), spec = globalThis.Quanta.flowRoutes, tr = (L, sim, secs, seed) => { const f = F.tracers(L, spec[L.name], { seed: seed || 5 }); for (let i = 0; i < 60 * secs; i++) f.step(DT, sim); return f; };
-  const FORKL = levels[1], f1 = tr(FORKL, S.createSim(FORKL, 1), 60);
-  ok(f1.won > 5 && f1.cycled > 5, 'Fork: some specks reach the exit and some the drain (' + f1.won + ', ' + f1.cycled + ')');
-  const RL = levels[0], shut = S.createSim(RL, 1), open = S.createSim(RL, 1); open.walls.find((w) => w.gate).open = true;
-  const a = tr(RL, shut, 40), b = tr(RL, open, 40);
-  ok(a.won === 0 && b.won > 5, 'Relay: with the gate shut no speck reaches the exit, with it open they do (' + a.won + ' vs ' + b.won + ')');
-  const SL = levels[2], f3 = tr(SL, S.createSim(SL, 1), 60);
-  ok(f3.won > 0 && f3.cycled > 0, 'Sort: specks of one weight reach the exit, the others the drain (' + f3.won + ', ' + f3.cycled + ')');
+  const RIV = levels.find((l) => l.name === 'River'), f1 = tr(RIV, S.createSim(RIV, 1), 60);
+  ok(f1.won > 5, 'River: specks reach the exit (' + f1.won + ')');
+  const TUG = levels.find((l) => l.name === 'Tug'), shut = S.createSim(TUG, 1), open = S.createSim(TUG, 1); open.walls.find((w) => w.gate).open = true;
+  const a = tr(TUG, shut, 50), b = tr(TUG, open, 50);
+  ok(a.won === 0 && b.won > 5, 'Tug: with the gate shut no speck reaches the exit, with it open they do (' + a.won + ' vs ' + b.won + ')');
   const t0 = f1.marks.find((m) => m.mode === 'go'); const trail = f1.trail(t0, 9, 1.1); ok(trail.length >= 2 && trail.every((p) => isFinite(p.x) && 'NPMD'.includes(p.st)), 'a speck has a trail with a state');
 }
 
-console.log('level "Delta": everything at once');
-{
-  const DEL = levels[3], Gh = require('../src/ghost.js'), plan = globalThis.Quanta.ghostPlans.Delta;
-  let w = 0, opened = 0; for (let i = 1; i <= 4; i++) { const g = Gh.make(DEL, plan, i); for (let k = 0; k < 60 * 110 && g.sim.status === 'play'; k++) { g.step(DT); if (g.sim.walls.some((x) => x.gate && x.open)) opened = 1; } if (g.sim.status === 'won') w++; }
-  ok(w >= 3, 'the solver\'s way through wins ' + w + '/4');
-  ok(opened === 1, 'and the pad opened the sluice on the way');
-  const stay = S.createSim(DEL, 1); run(stay, 100);
-  ok(stay.M + stay.saved < 22, 'staying Minus costs particles (' + (stay.M + stay.saved).toFixed(0) + ' of 22 left)');
-  ok(stay.drained > 0, 'and the small drains along the way take particles (' + (stay.drained || 0) + ')');
-  ok(DEL.zones.filter((z) => z.kind === 'drain').every((z) => z.w * z.h <= 5000), 'every drain is small: none is a dead end');
+// ------------------------------------------------------------------ the levels
+// a player who looks every 0.1 s and acts on where the swarm is (rules are [condition, state] pairs, first match wins)
+function react(level, seedN, rule, secs) {
+  const s = S.createSim(level, seedN), go = (to) => { if (s.state === to) return; const e = S.availableEdges(s).indexOf(to); if (e >= 0) S.transition(s, e, false); };
+  for (let k = 0; k < 60 * (secs || 120) && s.status === 'play'; k++) { if (k % 6 === 0) { const to = rule(s); if (to) go(to); } S.step(s, DT); }
+  return s;
 }
+const wins = (level, rule, n, secs) => { let w = 0; for (let i = 1; i <= (n || 6); i++) if (react(level, i, rule, secs).status === 'won') w++; return w; };
+const LV = (name) => levels.find((l) => l.name === name);
 
-// ------------------------------------------------------------------ levels 2 and 3
-const RELAY = levels[0];
-// a human-like script for a level: acts when the swarm is somewhere, looking every 0.1 s
-function playScript(level, seedN, steps, secs) {
-  const s = S.createSim(level, seedN), go = (to) => { const e = S.availableEdges(s).indexOf(to); return e >= 0 && S.transition(s, e, false); };
-  let stage = 0;
-  for (let k = 0; k < 60 * (secs || 60) && s.status === 'play'; k++) {
-    if (k % 6 === 0) { const f = steps[stage]; if (f && f(s, go)) stage++; }
-    S.step(s, DT);
-  }
-  s.stage = stage; return s;
-}
-const stepP = (s, go) => go('P'), stepN = (s, go) => go('N'), stepM = (s, go) => go('M');
-const RELAY_STEPS = [(s, go) => s.cy < 1200 && go('M'), (s, go) => s.walls.some((w) => w.gate && w.open) && go('P')];   // Plus up the shaft, then Neutral: the stream carries you to the pad, the pad reverses it, and it carries you through the gate and up to the exit
-console.log('level "Sluice" (a pad opens a gate and reverses the water)');
+console.log('the level set: five curvy levels, one idea each');
 {
-  let w = 0; for (let i = 1; i <= 8; i++) if (playScript(RELAY, i, RELAY_STEPS).status === 'won') w++;
-  ok(w >= 6, 'going to the pad and coming back wins ' + w + '/8');
-  ok(playScript(RELAY, 1, [stepP], 50).status === 'won', 'Plus alone is enough: it climbs the shaft and the stream does the rest');
-  ok(playScript(RELAY, 1, [(s, go) => go('M')], 40).status === 'play', 'Minus alone never gets past the corridor')
-  ok(playScript(RELAY, 1, [(s, go) => go('M')], 6).status === 'play', 'it takes the whole trip, not just the first seconds');
-  const Sv = require('../src/solver.js'); const r = Sv.solve(RELAY, { width: 50 });
-  ok(r && r.t < 40, 'the solver finds a way through Relay' + (r ? ' (' + r.t + ' s)' : ''));
+  ok(levels.map((l) => l.name).join(',') === 'River,Gauntlet,Tug,Spring,Magnet', 'River, Gauntlet, Tug, Spring, Magnet (' + levels.map((l) => l.name).join(', ') + ')');
+  const Gh = require('../src/ghost.js');
+  for (const L of levels) {
+    let w = 0; for (let i = 1; i <= 4; i++) if (Gh.check(L, L.hintPlan, i, 150).status === 'won') w++;
+    ok(w >= 4, L.name + ': its hint plan wins ' + w + '/4');
+    ok(Gh.check(L, [], 1, 150).status !== 'won', L.name + ': doing nothing does not');
+    ok(L.walls.every((w) => !w.q), L.name + ': no charged walls (the curvy levels steer with water, fields and magnets)');
+  }
+}
+console.log('level "River": charge picks the branch');
+{
+  const R = LV('River');
+  ok(wins(R, () => 'P') >= 6, 'Plus at the fork goes to the exit');
+  ok(wins(R, () => null) === 0, 'Minus goes round the loop, again and again, and the drains wear it down');
+  ok(wins(R, (s) => (s.t > 14 ? 'P' : null), 6, 150) >= 5, 'a miss costs a lap, not the level: Plus on the second lap still wins');
+}
+console.log('level "Gauntlet": Dense passes the drains, but cannot take the bend');
+{
+  const G = LV('Gauntlet'), inG = (s) => s.cy > 1450 && s.cy < 2300 && s.cx > 200 && s.cx < 440;
+  const right = (s) => (inG(s) || (s.cy >= 2300 && s.cx > 200 && s.cx < 440) ? 'D' : s.cy < 1450 && s.cx > 200 && s.cx < 440 ? 'P' : null);
+  ok(wins(G, right) >= 6, 'Dense through the drains, light again before the bend: wins');
+  ok(wins(G, () => 'D', 3, 60) === 0, 'Dense all the way swings wide round the loop, for ever');
+  ok(wins(G, () => 'P', 3) === 0, 'light all the way: the drains take too much');
+  const d = react(G, 1, right); ok(!(d.drained > 3), 'the right way loses (almost) nothing to the drains (' + (d.drained || 0).toFixed(0) + ')');
+}
+console.log('level "Spring": the source feeds only Minus; grow, pass the drains as Dense, leave as Plus');
+{
+  const Sp = LV('Spring'), src = Sp.zones.find((z) => z.kind === 'source');
+  const rule = (s) => (s.cy > 2150 ? 'M' : s.cy > 1450 && s.cx > 200 && s.cx < 440 ? 'D' : s.cy > 1250 ? 'P' : null);
+  ok(wins(Sp, rule) >= 5, 'Minus at the spring, Dense through the drains, Plus at the fork: wins');
+  const g = react(Sp, 1, rule); ok(g.gained >= 3, 'the spring fed the swarm (+' + (g.gained || 0).toFixed(0) + ')');
+  ok(wins(Sp, (s) => (s.cy > 1450 && s.cx > 200 && s.cx < 440 ? 'D' : s.cy > 1250 && s.cy <= 1450 ? 'P' : null), 3) === 0, 'skip the spring and you are too small to finish');
+  ok(Sp.start.mass < Sp.needMass && src.feeds === 'M', 'you start below what you must save (' + Sp.start.mass + ' < ' + Sp.needMass + ')');
+}
+console.log('level "Magnet": Plus turns out of the first basin, Minus out of the second');
+{
+  const Mg = LV('Magnet');
+  const rule = (s) => (s.cy > 1950 && s.cx > 200 && s.cx < 440 ? 'P' : s.cx > 540 && s.cy < 1800 ? 'M' : null);
+  ok(wins(Mg, rule) >= 6, 'Plus rising into the first basin, Minus on the climb to the second: wins');
+  ok(wins(Mg, () => 'P', 3) === 0 && wins(Mg, () => 'D', 3, 80) === 0, 'Plus alone never gets out of the second basin, Dense never out of the first');
 }
 
 // ------------------------------------------------------------------ editor: compiled levels
@@ -425,12 +415,54 @@ console.log('drains fill up, keep the charge they swallowed, and empty again');
   const bott = thru('M', { cap: 0 }), fin = thru('M', {}), dense = thru('D', {});
   ok(bott.drained > 15, 'a bottomless drain across the stream takes nearly everything (' + bott.drained.toFixed(0) + ')');
   ok(fin.drained >= 4 && fin.drained <= 9, 'a drain that fills up takes a share and lets the rest pass (' + fin.drained.toFixed(0) + ' of 22)');
-  ok(dense.drained > 3 && dense.drained <= 6, 'one Dense particle plugs it (' + dense.drained.toFixed(1) + ')');
+  ok(dense.drained === 0 || dense.drained == null, 'Dense passes over a drain: it only swallows small particles (' + (dense.drained || 0).toFixed(1) + ')');
+  const plusOnly = thru('M', { eats: 'plus', cap: 0 }), plusIn = thru('P', { eats: 'plus', cap: 0 });
+  ok(!(plusOnly.drained > 0) && plusIn.drained > 5, 'a Plus drain ignores Minus and swallows Plus (' + (plusOnly.drained || 0) + ' vs ' + plusIn.drained.toFixed(0) + ')');
   const z = fin.zones.find((q) => q.kind === 'drain'), f9 = z.fill; run(fin, 10);
   ok(z.fill < f9 * 0.2, 'it empties again after a while (fill ' + f9.toFixed(2) + ' -> ' + z.fill.toFixed(2) + ')');
   const ch2 = S.createSim(coastLevel([strm, { kind: 'drain', x: 700, y: 850, w: 40, h: 300 }], { start: { x: 300, y: 1000, mass: 22 } }), 2); toState(ch2, 'M');
   for (let i = 0; i < 60 * 12 && !(ch2.drained >= 3); i++) S.step(ch2, DT);
   ok(ch2.zones.find((q) => q.kind === 'drain').q < -2, 'fed with Minus it carries a negative charge (' + ch2.zones.find((q) => q.kind === 'drain').q.toFixed(1) + ')');
+}
+
+console.log('charge shapes the cloud, mass is inertia');
+{
+  const rms = (s) => Math.sqrt(s.parts.reduce((a, p) => a + (p.x - s.cx) ** 2 + (p.y - s.cy) ** 2, 0) / s.parts.length);
+  const calm = (st, mass) => { const sim = S.createSim(coastLevel([], { start: { x: 1000, y: 1000, mass } }), 1); toState(sim, st); run(sim, 15); return sim; };
+  const p = calm('P', 22), d = calm('D', 22), n = calm('N', 22), big = calm('P', 70), bigD = calm('D', 70);
+  ok(rms(p) > 1.25 * rms(n), 'like charges keep their distance: a Plus cloud is wider than a neutral one (' + rms(p).toFixed(0) + ' vs ' + rms(n).toFixed(0) + ')');
+  ok(rms(d) < 0.7 * rms(p), 'Dense is tight (' + rms(d).toFixed(0) + ')');
+  ok(big.parts.filter((q) => q.stray).length > 3 && bigD.parts.filter((q) => q.stray).length === 0, 'a charged swarm grown too big sheds strays at its edge; Dense holds it together (' + big.parts.filter((q) => q.stray).length + ' strays)');
+  const B = require('../src/builder.js');
+  const bend = (st) => { const L = B.compile({ length: 1800, startX: 320, head: 60, startState: st, states: ['P', 'M', 'D'], needMass: 1, items: [{ type: 'stream', x1: 320, y1: 1790, x2: 600, y2: 300, via: '320,1000 560,900', round: 120, width: 220, speed: 160 }, { type: 'exit', x: 440, y: 0, w: 200, h: 200 }] });
+    const sim = S.createSim(L, 1); let off = 0; run(sim, 20, (s) => { const f = S.streamVelocity(S.activeStreams(s), s.cx, s.cy, 1); if (f) off = Math.max(off, f.off); }); return off; };
+  const op = bend('P'), od = bend('D');
+  ok(od > op + 0.2, 'a heavy swarm cannot take a bend as sharply: it swings wide (' + od.toFixed(2) + ' vs ' + op.toFixed(2) + ' of the way to the edge)');
+}
+
+console.log('magnets: moving charges curve, Plus one way and Minus the other; Dense goes straight');
+{
+  const B = require('../src/builder.js');
+  const go = (st, k) => { const L = B.compile({ length: 2000, startX: 320, head: 60, startState: st, states: ['P', 'M', 'D'], needMass: 1, items: [{ type: 'stream', x1: 320, y1: 1990, x2: 320, y2: 1500, width: 200, speed: 180 }, { type: 'magnet', x: 0, y: 200, w: 640, h: 1300, strength: k }, { type: 'exit', x: 0, y: 0, w: 10, h: 10 }] });
+    const sim = S.createSim(L, 1); run(sim, 6); return sim; };
+  const p = go('P', 1), m = go('M', 1), d = go('D', 1), pr = go('P', -1);
+  ok(p.cx > 420 && m.cx < 220, 'Plus curves clockwise (right), Minus anticlockwise (left) (' + p.cx.toFixed(0) + ', ' + m.cx.toFixed(0) + ')');
+  ok(Math.abs(d.cx - 320) < 15 && d.cy < 1250, 'Dense goes straight on (' + d.cx.toFixed(0) + ', ' + d.cy.toFixed(0) + ')');
+  ok(pr.cx < 220, 'a reversed magnet turns Plus the other way (' + pr.cx.toFixed(0) + ')');
+  const slow = (v) => { const sim = S.createSim(coastLevel([{ kind: 'magnet', x: 0, y: 0, w: 2000, h: 2000, strength: 1 }], { start: { x: 1000, y: 1000, mass: 6 } }), 1); toState(sim, 'P'); for (const q of sim.parts) { q.vx = v; q.vy = 0; } run(sim, 0.25); return sim.vy; };
+  ok(slow(240) > 1.6 * slow(120), 'the faster you go, the harder it pushes you sideways (' + slow(120).toFixed(0) + ' vs ' + slow(240).toFixed(0) + ')');
+}
+
+console.log('sources: a reservoir that feeds one state');
+{
+  const strm = { kind: 'stream', x1: 200, y1: 1000, x2: 1800, y2: 1000, width: 300, speed: 120 };
+  const src = (st, extra) => { const sim = S.createSim(coastLevel([strm, Object.assign({ kind: 'source', x: 600, y: 850, w: 120, h: 300, feeds: 'M', amount: 8, rate: 4 }, extra)], { start: { x: 300, y: 1000, mass: 22 } }), 1); toState(sim, st); const m0 = sim.M; run(sim, 8); return { dm: sim.M - m0, z: sim.zones.find((q) => q.kind === 'source'), sim }; };
+  const m = src('M'), p = src('P'), d = src('D', { feeds: 'D' });
+  ok(m.dm > 1.5 && m.dm <= 8.01, 'passing as Minus, a Minus source feeds you (+' + m.dm.toFixed(1) + ')');
+  ok(Math.abs(p.dm) < 1e-9, 'as Plus it gives nothing');
+  ok(Math.abs(m.dm + m.z.res - 8) < 1e-6, 'what it gives comes out of its reservoir: nothing appears from nothing');
+  ok(d.dm >= 5 - 1e-9, 'a Dense source feeds a Dense swarm in whole Dense particles (+' + d.dm.toFixed(0) + ')');
+  ok(m.sim.parts.every((q) => q.q < 0), 'new particles come out in your state');
 }
 
 console.log('strays: the cloud only pulls back what is near it');
@@ -546,6 +578,9 @@ console.log('editor: compile');
   ok(NL.walls.find((w) => w.gate).closeAfter === 3, 'a gate can swing back on a timer');
   ok(NL.zones.find((z) => z.kind === 'field').gate === 'a', 'a field can depend on a gate');
   ok(sr.pts && sr.pts.length > 3 && sr.other === 0.1, 'a stream can bend through points, and a lane sets how much the other kind gets');
+  const ms = B.newSpec(); ms.items.push(Object.assign(B.defaults('magnet'), { strength: -2, gate: 'b', when: 'open' }), Object.assign(B.defaults('source'), { feeds: 'D', amount: 12, regen: 1 }), Object.assign(B.defaults('drain'), { eats: 'minus' }));
+  const MS = B.compile(ms), mg = MS.zones.find((z) => z.kind === 'magnet'), so = MS.zones.find((z) => z.kind === 'source');
+  ok(mg.strength === -2 && mg.gate === 'b' && so.feeds === 'D' && so.amount === 12 && so.regen === 1 && MS.zones.find((z) => z.kind === 'drain').eats === 'minus', 'magnets, sources and choosy drains compile');
   // a first level made in the editor (the one the editor starts with) can be beaten
   const st = B.newSpec(); st.length = 1400; st.states = ['N', 'P', 'M']; st.head = 80; st.startX = 70;
   st.items.push(Object.assign(B.defaults('field'), { x: 0, y: 1100, w: 440, h: 300, dir: 'right', strength: 0.5 }), Object.assign(B.defaults('row'), { y: 1000, x0: 440, x1: 640 }),

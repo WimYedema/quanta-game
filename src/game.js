@@ -189,7 +189,40 @@
     const cx = z.x + z.w / 2, cy = z.y + z.h / 2, r = Math.min(z.w, z.h) * 0.3;
     ctx.strokeStyle = 'rgba(255,150,140,' + (0.7 - 0.5 * f) + ')'; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.arc(cx, cy, r, t * 5 * (1 - f), t * 5 * (1 - f) + 4.2); ctx.stroke(); ctx.lineWidth = 1;
     ctx.fillStyle = full ? 'rgba(210,200,220,0.85)' : 'rgba(255,140,130,0.9)'; ctx.font = '11px system-ui'; ctx.textAlign = 'center';
-    ctx.fillText(cap <= 0 ? 'DRAIN' : full ? 'FULL' : 'DRAIN', cx, z.y - 6); ctx.textAlign = 'left';
+    const what = { small: '', plus: ' · +', minus: ' · −', charged: ' · ±', all: ' · all' }[z.eats || 'small'] || '';
+    ctx.fillText((cap > 0 && full ? 'FULL' : 'DRAIN') + what, cx, z.y - 6); ctx.textAlign = 'left';
+  }
+  // a magnet: dots (field out of the screen) or crosses (into it), and slowly turning arcs that show which way Plus curves (Minus the other way)
+  function drawMagnet(z, t) {
+    const on = currentOn(z), k = z.strength == null ? 1 : z.strength, cw = k > 0, a = Math.min(1, Math.abs(k));
+    ctx.save(); ctx.beginPath(); ctx.rect(z.x, z.y, z.w, z.h); ctx.clip();
+    if (!on) { ctx.strokeStyle = 'rgba(190,150,255,0.12)'; ctx.setLineDash([2, 10]); ctx.strokeRect(z.x, z.y, z.w, z.h); ctx.setLineDash([]); ctx.restore(); return; }
+    ctx.fillStyle = 'rgba(170,120,255,' + (0.04 + 0.04 * a) + ')'; ctx.fillRect(z.x, z.y, z.w, z.h);
+    ctx.strokeStyle = 'rgba(200,170,255,' + (0.18 + 0.15 * a) + ')'; ctx.fillStyle = ctx.strokeStyle; ctx.lineWidth = 1.5;
+    for (let gx = z.x + 30; gx < z.x + z.w; gx += 60) for (let gy = z.y + 30; gy < z.y + z.h; gy += 60) {
+      if (cw) { ctx.beginPath(); ctx.arc(gx, gy, 2.2, 0, 6.2832); ctx.fill(); } else { ctx.beginPath(); ctx.moveTo(gx - 3, gy - 3); ctx.lineTo(gx + 3, gy + 3); ctx.moveTo(gx + 3, gy - 3); ctx.lineTo(gx - 3, gy + 3); ctx.stroke(); }
+    }
+    // a few turning arcs: red the way Plus curves, blue the way Minus does
+    const r = 34, sp = 1.2 * a * (cw ? 1 : -1);
+    for (let gx = z.x + 90; gx < z.x + z.w - 30; gx += 180) for (let gy = z.y + 90; gy < z.y + z.h - 30; gy += 180) {
+      const a0 = t * sp; ctx.lineWidth = 2.5;
+      ctx.strokeStyle = 'rgba(255,120,100,0.35)'; ctx.beginPath(); ctx.arc(gx, gy, r, a0, a0 + 1.6, !cw); ctx.stroke();
+      ctx.strokeStyle = 'rgba(100,170,255,0.35)'; ctx.beginPath(); ctx.arc(gx, gy, r * 0.62, -a0, -a0 - 1.6, cw); ctx.stroke();
+    }
+    ctx.restore(); ctx.lineWidth = 1;
+    ctx.strokeStyle = 'rgba(190,150,255,0.3)'; ctx.setLineDash([6, 6]); ctx.strokeRect(z.x, z.y, z.w, z.h); ctx.setLineDash([]);
+    ctx.fillStyle = 'rgba(210,185,255,0.8)'; ctx.font = '600 11px system-ui'; ctx.fillText('MAGNET', z.x + 8, z.y + 16);
+  }
+  // a source: a spring in the colour of the state it feeds, with what it still holds as a bar
+  function drawSource(z, t) {
+    const c = STATES[z.feeds] ? STATES[z.feeds].color : '#6dffb0', full = z.amount == null ? S.CFG.SOURCE_AMOUNT : z.amount, k = full > 0 ? Math.max(0, Math.min(1, (z.res == null ? full : z.res) / full)) : 0, fl = z.flash || 0;
+    ctx.save(); ctx.shadowColor = c; ctx.shadowBlur = 8 + 20 * k + 16 * fl;
+    ctx.fillStyle = rgba(c, 0.06 + 0.16 * k + 0.25 * fl); ctx.fillRect(z.x, z.y, z.w, z.h); ctx.restore();
+    ctx.strokeStyle = rgba(c, 0.4 + 0.5 * k); ctx.setLineDash([3, 4]); ctx.strokeRect(z.x, z.y, z.w, z.h); ctx.setLineDash([]);
+    const cx = z.x + z.w / 2, cy = z.y + z.h / 2;                                  // bubbles rising out of the middle while it holds anything
+    if (k > 0) for (let i = 0; i < 5; i++) { const ph = (t * 0.8 + i / 5) % 1, x = cx + Math.sin(i * 2.3 + t) * z.w * 0.18, y = cy + z.h * 0.3 - ph * z.h * 0.6; ctx.fillStyle = rgba(c, (1 - ph) * 0.8 * k); ctx.beginPath(); ctx.arc(x, y, 2 + 2 * (1 - ph), 0, 6.2832); ctx.fill(); }
+    ctx.fillStyle = rgba(c, 0.85); ctx.fillRect(z.x, z.y + z.h + 4, z.w * k, 4);
+    ctx.font = '600 11px system-ui'; ctx.textAlign = 'center'; ctx.fillText('SOURCE · feeds ' + (STATES[z.feeds] ? STATES[z.feeds].name : '?'), cx, z.y - 6); ctx.textAlign = 'left';
   }
   // cargo: a big body you move. Its charge decides how you move it (Plus pushes a + cargo away, Minus pulls it close), heavy particles bump it
   function drawCargo(o, t) {
@@ -258,6 +291,8 @@
         const c = STATES[z.to].color; ctx.fillStyle = rgba(c, 0.09); ctx.fillRect(z.x, z.y, z.w, z.h);
         ctx.fillStyle = rgba(c, 0.9); ctx.font = '600 12px system-ui'; ctx.fillText('FIELD · you become ' + STATES[z.to].name, z.x + 10, z.y + 18);
       } else if (z.kind === 'drain') drawDrain(z, t);
+      else if (z.kind === 'magnet') drawMagnet(z, t);
+      else if (z.kind === 'source') drawSource(z, t);
       else if (z.kind === 'goal') {
         const pulse = 0.5 + 0.5 * Math.sin(t * 2.5);
         ctx.fillStyle = 'rgba(80,255,160,' + (0.10 + 0.08 * pulse) + ')'; ctx.fillRect(z.x, z.y, z.w, z.h);

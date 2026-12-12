@@ -60,7 +60,8 @@
       { k: 'gate', l: 'on depending on gate', t: 'sel', d: '', o: [['', '(always)'], ['a', 'A (amber)'], ['b', 'B (green)'], ['c', 'C (cyan)'], ['d', 'D (pink)']] }, { k: 'when', l: '...while that gate is', t: 'sel', d: 'closed', o: [['closed', 'closed'], ['open', 'open']] }] },
     drain: { label: 'Drain (swallows particles until it is full)', fields: [
       { k: 'x', l: 'from x', t: 'num', d: 320 }, { k: 'y', l: 'y (top)', t: 'num', d: 360 }, { k: 'w', l: 'width', t: 'num', d: 40 }, { k: 'h', l: 'height', t: 'num', d: 60 },
-      { k: 'cap', l: 'holds (mass) before it is full, 0 = bottomless', t: 'num', d: 6 }, { k: 'leak', l: 'empties at (per s)', t: 'num', d: 0.25 }] },
+      { k: 'cap', l: 'holds (mass) before it is full, 0 = bottomless', t: 'num', d: 6 }, { k: 'leak', l: 'empties at (per s)', t: 'num', d: 0.25 },
+      { k: 'eats', l: 'swallows', t: 'sel', d: 'small', o: [['small', 'small particles (Dense passes)'], ['plus', 'Plus only'], ['minus', 'Minus only'], ['charged', 'Plus and Minus'], ['all', 'everything']] }] },
     exit: { label: 'Exit', fields: [
       { k: 'x', l: 'from x', t: 'num', d: 0 }, { k: 'y', l: 'y (top)', t: 'num', d: 0 }, { k: 'w', l: 'width', t: 'num', d: 640 }, { k: 'h', l: 'height', t: 'num', d: 120 }] },
   };
@@ -89,6 +90,14 @@
     { k: 'hold', l: 'works', t: 'sel', d: 'latch', o: [['latch', 'once (it stays moved)'], ['hold', 'only while held (moves back when left)']] },
     { k: 'id', l: 'moves gate', t: 'sel', d: 'a', o: GATE_IDS }, { k: 'id2', l: 'and also gate', t: 'sel', d: '', o: [['', '(none)']].concat(GATE_IDS) },
     { k: 'act', l: 'it', t: 'sel', d: 'open', o: [['open', 'opens them'], ['close', 'closes them'], ['toggle', 'flips them (railway points)']] }] };
+  ITEMS.magnet = { label: 'Magnet (moving charges curve: Plus one way, Minus the other)', fields: [
+    { k: 'x', l: 'from x', t: 'num', d: 0 }, { k: 'y', l: 'y (top)', t: 'num', d: 1000 }, { k: 'w', l: 'width', t: 'num', d: 640 }, { k: 'h', l: 'height', t: 'num', d: 300 },
+    { k: 'strength', l: 'strength (+: Plus curves clockwise, -: anticlockwise)', t: 'num', d: 1 },
+    { k: 'gate', l: 'on depending on gate', t: 'sel', d: '', o: [['', '(always)']].concat(GATE_IDS) }, { k: 'when', l: '...while that gate is', t: 'sel', d: 'closed', o: [['closed', 'closed'], ['open', 'open']] }] };
+  ITEMS.source = { label: 'Source (feeds you while you pass it in one state)', fields: [
+    { k: 'x', l: 'from x', t: 'num', d: 0 }, { k: 'y', l: 'y (top)', t: 'num', d: 1000 }, { k: 'w', l: 'width', t: 'num', d: 120 }, { k: 'h', l: 'height', t: 'num', d: 120 },
+    { k: 'feeds', l: 'feeds', t: 'sel', d: 'M', o: [['M', 'Minus'], ['P', 'Plus'], ['D', 'Dense']] },
+    { k: 'amount', l: 'holds (mass)', t: 'num', d: 8 }, { k: 'rate', l: 'gives (mass per s)', t: 'num', d: 4 }, { k: 'regen', l: 'refills (mass per s)', t: 'num', d: 0 }] };
   ITEMS.cargo = { label: 'Cargo (a body you push with your charge or weight)', fields: [
     { k: 'x', l: 'x', t: 'num', d: 320 }, { k: 'y', l: 'y', t: 'num', d: 1000 },
     { k: 'q', l: 'charge (+ is pushed by Plus, pulled by Minus)', t: 'num', d: 2 }, { k: 'm', l: 'mass', t: 'num', d: 3 }, { k: 'r', l: 'radius', t: 'num', d: 16 },
@@ -182,12 +191,17 @@
         if (v.chargeable === 'yes') o.chargeable = true;
         if (v.tag) o.tag = String(v.tag);
         objs.push(o);
+      } else if (it.type === 'magnet' || it.type === 'source') {
+        const zx = Math.max(0, Math.min(W - 20, num(v.x, 0))), z = { kind: it.type, x: zx, y, w: Math.max(20, Math.min(W - zx, num(v.w, 200))), h: Math.max(20, num(v.h, 200)) };
+        if (it.type === 'magnet') { z.strength = Math.max(-4, Math.min(4, num(v.strength, 1))); if (v.gate) { z.gate = String(v.gate); z.when = v.when === 'open' ? 'open' : 'closed'; } }
+        else { z.feeds = ['P', 'M', 'D'].includes(v.feeds) ? v.feeds : 'M'; z.amount = Math.max(0, num(v.amount, 8)); z.rate = Math.max(0.1, num(v.rate, 4)); const rg = num(v.regen, 0); if (rg > 0) z.regen = rg; }
+        zones.push(z);
       } else if (it.type === 'field' || it.type === 'exit' || it.type === 'current' || it.type === 'drain') {
         const mn = it.type === 'drain' ? 12 : 40;                               // drains may be small pockets
         const zx = Math.max(0, Math.min(W - mn, num(v.x, 0)));
         const z = { x: zx, y, w: Math.max(mn, Math.min(W - zx, num(v.w, W))), h: Math.max(mn, num(v.h, 300)) };
         if (it.type === 'exit') { z.kind = 'goal'; hasExit = true; }
-        else if (it.type === 'drain') { z.kind = 'drain'; z.cap = Math.max(0, num(v.cap, 6)); z.leak = Math.max(0, num(v.leak, 0.25)); }
+        else if (it.type === 'drain') { z.kind = 'drain'; z.cap = Math.max(0, num(v.cap, 6)); z.leak = Math.max(0, num(v.leak, 0.25)); if (v.eats && v.eats !== 'small') z.eats = String(v.eats); }
         else {
           const d = DIRS[v.dir] || DIRS.right; z.kind = it.type === 'current' ? 'current' : 'field'; z.fx = d[0]; z.fy = d[1]; z.strength = Math.max(0.05, Math.min(1.5, num(v.strength, 0.5)));
           if (v.gate) { z.gate = String(v.gate); z.when = v.when === 'open' ? 'open' : 'closed'; }   // a field can come and go with a gate, like a stream

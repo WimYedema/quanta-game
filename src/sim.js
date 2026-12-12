@@ -40,7 +40,13 @@
     DRAIN_LEAK: 0.25,      // a drain empties (and loses its charge) at this rate, 1/s
     DRAIN_Q: 0.06,         // a drain carries the charge it swallowed (times this, at most DRAIN_QMAX): fed with Minus it nudges the next Minus particles aside
     DRAIN_QMAX: 0.45,      // kept below what a stream can push through, so a charged drain deflects you but never holds you in front of it
-    CARGO_CHARGE: 1.5,     // how fast a chargeable cargo takes up charge from particles touching it, 1/s
+    CARGO_CHARGE: 1.5,
+    CHARGE_GAP: 9,
+    MAG_W: 1.1,            // magnetism: a unit charge-to-mass particle in a field of strength 1 turns at this rate (rad/s); the sideways push grows with speed, so fast things curve hard
+    SOURCE_RATE: 4,        // default mass per second a source gives while the right state passes it
+    SOURCE_AMOUNT: 8,      // default mass a source holds (it is a reservoir, not magic: nothing appears from nothing)        // like-charged neighbours keep this much more air between them, so a Plus or Minus cloud is wide and a Dense one tight
+    STREAM_MASS_EXP: 0.5,  // mass is inertia: the water's pull on a particle falls with mass^this, so heavy particles are slow to speed up, slow to stop, and swing wide in a bend
+    BIG_M: 30,             // a swarm heavier than this is carried less tightly (it cannot take a bend as sharply) and changes state more slowly     // how fast a chargeable cargo takes up charge from particles touching it, 1/s
   };
 
   // The state graph. Fixed for the whole game; levels unlock nodes, never rewire them.
@@ -49,7 +55,7 @@
     N: { name: 'Neutral', unit: 1,   q: 0,   accel: 1.0,  band: [0, 70],   over: null, under: null, edges: ['P', 'M', 'D'], color: '#cdd6e4', melt: 0.12, leak: CFG.LEAK, cdrag: 0.25 },
     P: { name: 'Plus',    unit: 1,   q: 1,   accel: 1.0,  band: [0, 55],   over: 'H',  under: null, edges: ['M', 'D', 'H'], color: '#ff6a55', melt: 0.12, leak: CFG.LEAK, cdrag: 0.25 },
     M: { name: 'Minus',   unit: 1,   q: -1,  accel: 1.0,  band: [0, 55],   over: 'N',  under: null, edges: ['P', 'D', 'N'],      color: '#4aa3ff', melt: 0.12, leak: CFG.LEAK, cdrag: 0.25 },
-    D: { name: 'Dense',   unit: 5,   q: 0,   accel: 0.6,  band: [0, 80],   over: 'H',  under: null, edges: ['P', 'M', 'N'], color: '#b48cff', melt: 0.3, leak: 0.07, cdrag: 0.7 },
+    D: { name: 'Dense',   unit: 5,   q: 0,   accel: 0.6,  band: [0, 80],   over: 'H',  under: null, edges: ['P', 'M', 'N'], color: '#b48cff', melt: 0.3, leak: 0.07, cdrag: 0.12 },   // heavy: still water hardly slows it (it was the brake in the old coast levels; now it is the one that keeps going)
     H: { name: 'Hot',     unit: 0.5, q: 0.5, accel: 1.15, band: [35, 100], over: null, under: 'P',  edges: ['P', 'N'],      color: '#ffb347', melt: 1.5, leak: 0.25, cdrag: 0.12 },
   };
 
@@ -171,6 +177,16 @@
       case 'fits': return rad(m) <= f.value;            // the hole is only as wide as this radius
       default: return false;
     }
+  }
+  // which particles a drain swallows: 'small' (default: anything but Dense), 'plus', 'minus', 'charged' or 'all'
+  function drainEats(z, p) {
+    const e = z.eats || 'small';
+    if (e === 'all') return true;
+    if (e === 'small') return p.m < 2.5;
+    if (e === 'plus') return p.q >= 0.4 * p.m;
+    if (e === 'minus') return p.q <= -0.4 * p.m;
+    if (e === 'charged') return Math.abs(p.q) >= 0.4 * p.m;
+    return true;
   }
   function passes(w, q, m) { const f = w.filter; return f.mode === 'block' ? !matches(f, q, m) : matches(f, q, m); }
   const FILTER_NAMES = { plus: 'Plus', minus: 'Minus', charged: 'charged', heavy: 'heavy', tiny: 'tiny', fits: 'small enough' };
@@ -298,7 +314,7 @@
 
   // ramp: particles change one by one, in random order, over a time that depends on heat (hot swarms change quickly)
   // and on the target (Dense is slow). A particle that has not changed yet simply retargets if you switch again.
-  function rampTime(sim, target) { return CFG.RAMP * Math.exp(-sim.T / 70) * (target === 'D' ? 1.5 : 1); }
+  function rampTime(sim, target) { return CFG.RAMP * Math.exp(-sim.T / 70) * (target === 'D' ? 1.5 : 1) * Math.max(1, Math.sqrt(sim.M / CFG.BIG_M)); }   // a big swarm takes longer to change
   function applyState(sim, target, ramp) {
     const old = STATES[sim.state];
     sim.state = target;
@@ -437,7 +453,7 @@
         const d2 = dx * dx + dy * dy;
         if (d2 < R2) { sx += b.x; sy += b.y; c++; }
         // loose by default: neighbours keep some air between them; Pull squeezes it out, Spread adds more
-        const gap = rad(a.m) + rad(b.m) + CFG.SPREAD_GAP;
+        const gap = rad(a.m) + rad(b.m) + CFG.SPREAD_GAP + (a.q * b.q > 0 ? CFG.CHARGE_GAP : 0);   // like charges keep more air between them: a charged cloud is wide, a Dense one tight
         if (d2 < gap * gap && spreadK > 0) { const d = Math.sqrt(d2) || 1e-3, f = spreadK * (gap - d) / gap; a.ax -= f * dx / d; a.ay -= f * dy / d; }
       }
       // the pull back to the cloud fades with distance: neighbours always hold together, but a particle far out of the cloud is on its own
@@ -524,13 +540,23 @@
       for (const p of P) push(p);
       for (const o of O) if (o.kind === 'cargo') push(o);              // cargo obeys the same rules as you
     }
+    // magnetic zones: a moving charge is pushed sideways (Lorentz force, a = w * q/m * v turned a quarter): Plus curves one way, Minus the other,
+    // Dense (no charge) goes straight, and the faster you go the harder you turn. Strength > 0: Plus curves clockwise on screen.
+    for (const z of sim.zones) {
+      if (z.kind !== 'magnet' || !zoneOn(z)) continue;
+      const w0 = CFG.MAG_W * (z.strength == null ? 1 : z.strength);
+      const bend = (p) => { if (p.q === 0 || p.x < z.x || p.x > z.x + z.w || p.y < z.y || p.y > z.y + z.h) return; const k = w0 * p.q / p.m; p.ax += -k * p.vy; p.ay += k * p.vx; };
+      for (const p of P) bend(p);
+      for (const o of O) if (o.kind === 'cargo') bend(o);
+    }
     // streams: see streamVelocity. The pull is towards the water's velocity, so there is a top speed and a swarm is carried round bends;
     // a gentle sideways pull back towards the centre line keeps what it carries off the walls.
     {
       const streams = sim.zones.filter((z) => z.kind === 'stream' && zoneOn(z));
+      const big = Math.min(1, Math.sqrt(CFG.BIG_M / Math.max(1, sim.M)));       // a fat swarm is carried less tightly: it swings wide in a bend
       const carry = (p) => {
         const f = streamVelocity(streams, p.x, p.y, p.m); p.wet = !!f; if (!f) return;
-        const mk = Math.pow(p.m, 0.3), k = CFG.STREAM_K * f.w / mk, c = (f.center == null ? CFG.STREAM_CENTER : f.center) * f.off / mk;
+        const mk = Math.pow(p.m, CFG.STREAM_MASS_EXP), k = CFG.STREAM_K * f.w / mk * big, c = (f.center == null ? CFG.STREAM_CENTER : f.center) * f.off / mk;
         p.ax += k * (f.vx - p.vx) + c * f.nx; p.ay += k * (f.vy - p.vy) + c * f.ny;
       };
       if (streams.length) { for (const p of P) carry(p); for (const o of O) if (o.kind === 'cargo') carry(o); } else for (const o of O) o.wet = false;
@@ -894,6 +920,24 @@
     }
 
     // goal: every particle that reaches the exit is saved (it leaves the swarm and counts); save enough mass and the level is won. Lose too much and it cannot be won any more
+    // sources: a reservoir that gives particles to a swarm passing it in the right state (only the cloud, not strays). They come out in your state, next to your particles.
+    for (const z of sim.zones) {
+      if (z.kind !== 'source') continue;
+      if (z.res == null) z.res = z.amount == null ? CFG.SOURCE_AMOUNT : z.amount;
+      if (z.regen) z.res = Math.min(z.amount == null ? CFG.SOURCE_AMOUNT : z.amount, z.res + z.regen * dt);
+      const inside = sim.parts.filter((p) => !p.stray && p.x >= z.x && p.x <= z.x + z.w && p.y >= z.y && p.y <= z.y + z.h);
+      z.active = inside.length > 0 && sim.state === z.feeds && z.res > 0.05;
+      if (!z.active) { z.acc = 0; continue; }
+      const unit = STATES[sim.state].unit;
+      z.acc = (z.acc || 0) + (z.rate == null ? CFG.SOURCE_RATE : z.rate) * dt;
+      while (z.acc >= unit && z.res >= unit * 0.999) {
+        const b = inside[Math.floor(sim.rng() * inside.length)], a = sim.rng() * TAU, r = rad(b.m) * 2 + 2;
+        sim.parts.push({ id: sim.nextId++, x: b.x + Math.cos(a) * r, y: b.y + Math.sin(a) * r, vx: b.vx, vy: b.vy, m: unit, q: STATES[sim.state].q * unit, ax: 0, ay: 0 });
+        z.acc -= unit; z.res -= unit; z.flash = 1; sim.gained = (sim.gained || 0) + unit;
+        sim.fx.push({ ring: true, x: b.x, y: b.y, r0: 4, r1: 18, life: 0.4, max: 0.4, color: '#6dffb0' });
+      }
+      if (!z.toldOnce) { z.toldOnce = true; toast(sim, z.msg || 'A source: it feeds you while you pass it as ' + STATES[z.feeds].name); }
+    }
     const need = Math.max(1, sim.level.needMass || 0);
     for (const z of sim.zones) {
       if (z.kind === 'drain') {
@@ -903,6 +947,7 @@
         z.fill = (z.fill || 0) * leak; z.q = (z.q || 0) * leak;
         for (let i = sim.parts.length - 1; i >= 0; i--) {
           const p = sim.parts[i]; if (p.x < z.x || p.x > z.x + z.w || p.y < z.y || p.y > z.y + z.h) continue;
+          if (!drainEats(z, p)) continue;                                                 // a drain only swallows some states: by default small particles, so Dense passes over it
           if (cap > 0 && z.fill + p.m > cap + 0.5) { z.fullT = sim.t; continue; }           // full (or this particle no longer fits): it passes over
           z.fill += p.m; z.q += p.q; z.flash = 1;
           sim.drained = (sim.drained || 0) + p.m; sim.parts.splice(i, 1);
@@ -921,10 +966,16 @@
     if (sim.status === 'play') {
       updateStats(sim);
       if (sim.saved >= need) { sim.status = 'won'; toast(sim, 'Level complete'); }
-      else if (sim.M + sim.saved < need) { sim.status = 'dead'; toast(sim, 'Too few made it: ' + sim.saved.toFixed(0) + ' saved, ' + need + ' needed'); }
+      else if (sim.M + sim.saved + sourcesLeft(sim, need) < need) { sim.status = 'dead'; toast(sim, 'Too few made it: ' + sim.saved.toFixed(0) + ' saved, ' + need + ' needed'); }
     }
   }
 
+  // mass the sources can still give you: it counts towards what can still be saved (a source that refills can always give more, while there is a swarm to feed)
+  function sourcesLeft(sim, need) {
+    let m = 0;
+    for (const z of sim.zones) if (z.kind === 'source') { if (z.regen && sim.M >= CFG.MIN_MASS) return need; m += z.res == null ? (z.amount == null ? CFG.SOURCE_AMOUNT : z.amount) : z.res; }
+    return sim.M >= CFG.MIN_MASS ? m : 0;
+  }
   // ---- look-ahead: copy a sim (cheaply) and run it forward. Used for the path preview and by the solver in the tests.
   // The water at a point: a river runs along a centre line from (x1,y1) to (x2,y2), `width` wide, fastest in the middle (w=1 at the centre, 0.3 at the edge).
   // Where streams overlap the one whose centre line is nearer wins, so a fork really divides a swarm. A stream with `for` is the lane of heavy (Dense) or of light particles: particles of the other kind get weaker water from it, so at a fork they pick the other stream.
@@ -975,7 +1026,7 @@
     c.parts = sim.parts.map((p) => Object.assign({}, p));
     c.objs = sim.objs.map((o) => Object.assign({}, o));
     c.walls = sim.walls.map((w) => Object.assign({}, w, w.filter ? { filter: Object.assign({}, w.filter) } : {}));
-    c.zones = sim.zones.map((z) => (z.kind === 'switch' || z.kind === 'drain' ? Object.assign({}, z) : z)); c.wells = sim.wells.slice();   // pads and drains change while you play
+    c.zones = sim.zones.map((z) => (z.kind === 'switch' || z.kind === 'drain' || z.kind === 'source' ? Object.assign({}, z) : z)); c.wells = sim.wells.slice();   // pads and drains change while you play
     c.fx = []; c.toasts = []; c.input = Object.assign({}, sim.input);
     return c;
   }
@@ -990,6 +1041,6 @@
     return pts;
   }
 
-  const api = { streamVelocity, nearestOnStream, activeStreams, cloneSim, predict, CFG, STATES, createSim, step, transition, eject, availableEdges, edgeKeys, LAYOUT, rad, addObj, applyState, regroup, passes, describeFilter };
+  const api = { drainEats, streamVelocity, nearestOnStream, activeStreams, cloneSim, predict, CFG, STATES, createSim, step, transition, eject, availableEdges, edgeKeys, LAYOUT, rad, addObj, applyState, regroup, passes, describeFilter };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.Quanta = Object.assign(root.Quanta || {}, { sim: api });
 })(typeof window !== 'undefined' ? window : globalThis);
