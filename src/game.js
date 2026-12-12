@@ -109,7 +109,8 @@
   // a field: red chevrons drift the way Plus is pushed, blue ones the way Minus goes (the opposite); stronger fields move faster
   function drawField(z, t) {
     const len = Math.hypot(z.fx, z.fy) || 1, ux = z.fx / len, uy = z.fy / len, k = z.strength == null ? 1 : z.strength;
-    ctx.save(); ctx.beginPath(); ctx.rect(z.x, z.y, z.w, z.h); ctx.clip();
+    const under = sim.zones.some((c) => c.kind === 'current' && currentOn(c) && c.x < z.x + z.w && c.x + c.w > z.x && c.y < z.y + z.h && c.y + c.h > z.y);   // an active current over a field: the chevrons fade, the stream is what carries you
+    ctx.save(); ctx.globalAlpha = under ? 0.3 : 1; ctx.beginPath(); ctx.rect(z.x, z.y, z.w, z.h); ctx.clip();
     ctx.fillStyle = 'rgba(160,140,200,0.04)'; ctx.fillRect(z.x, z.y, z.w, z.h);
     const sp = 60, off = (t * 55 * k) % sp, ang = Math.atan2(uy, ux), span = Math.hypot(z.w, z.h), cx = z.x + z.w / 2, cy = z.y + z.h / 2;
     ctx.translate(cx, cy); ctx.rotate(ang); ctx.lineWidth = 2.5; ctx.lineCap = 'round';
@@ -131,9 +132,9 @@
     const on = currentOn(z), k = z.strength == null ? 1 : z.strength;
     ctx.save(); ctx.beginPath(); ctx.rect(z.x, z.y, z.w, z.h); ctx.clip();
     if (!on) { ctx.strokeStyle = 'rgba(120,225,215,0.12)'; ctx.setLineDash([2, 10]); ctx.strokeRect(z.x, z.y, z.w, z.h); ctx.setLineDash([]); ctx.restore(); return; }
-    ctx.fillStyle = 'rgba(110,220,210,0.05)'; ctx.fillRect(z.x, z.y, z.w, z.h);
+    ctx.fillStyle = 'rgba(110,220,210,0.09)'; ctx.fillRect(z.x, z.y, z.w, z.h);
     const len = Math.hypot(z.fx, z.fy) || 1, ang = Math.atan2(z.fy / len, z.fx / len), span = Math.hypot(z.w, z.h), sp = 46, off = (t * 90 * (0.4 + k)) % sp;
-    ctx.translate(z.x + z.w / 2, z.y + z.h / 2); ctx.rotate(ang); ctx.lineWidth = 2; ctx.lineCap = 'round'; ctx.strokeStyle = 'rgba(140,235,225,' + (0.14 + 0.22 * Math.min(1, k)) + ')';
+    ctx.translate(z.x + z.w / 2, z.y + z.h / 2); ctx.rotate(ang); ctx.lineWidth = 2; ctx.lineCap = 'round'; ctx.strokeStyle = 'rgba(140,235,225,' + (0.30 + 0.35 * Math.min(1, k)) + ')'; ctx.lineWidth = 2.5;
     for (let a = -span; a <= span; a += sp) for (let b = -span; b <= span; b += 30) { const x = a + off + ((Math.round(b / 30) % 2) ? sp / 2 : 0); ctx.beginPath(); ctx.moveTo(x - 14, b); ctx.lineTo(x + 6, b); ctx.stroke(); }
     ctx.restore();
   }
