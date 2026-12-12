@@ -29,6 +29,7 @@
     HOT_ENTRY: 40,         // minimum temperature to excite into Hot by choice
     ICE_K: 0.03,           // heat transfer into ice walls per particle per K per s
     COAST_TCD: 0.6,        // coast levels: minimum time between two state changes
+    CURRENT_A: 240,        // acceleration a current of strength 1 gives a unit-mass particle of any charge (heavier particles resist it)
     FIELD_A: 240,          // acceleration of a unit charge-to-mass particle in a field of strength 1, px/s^2 (coast levels)
     MIN_MASS: 2,           // below this the swarm is gone
   };
@@ -461,12 +462,17 @@
       }
     }
     // uniform fields (coast levels): a charged particle is accelerated along the field by its charge-to-mass ratio
+    // a zone with `gate` only works while that gate is shut (when:'closed', the default) or open (when:'open')
+    const gateOpen = {}; for (const w of sim.walls) if (w.gate) gateOpen[w.gate] = !!w.open;
+    const zoneOn = (z) => !z.gate || (z.when === 'open' ? !!gateOpen[z.gate] : !gateOpen[z.gate]);
     for (const z of sim.zones) {
-      if (z.kind !== 'field') continue;
-      const k = CFG.FIELD_A * (z.strength == null ? 1 : z.strength);
+      if (z.kind !== 'field' && z.kind !== 'current') continue;
+      if (!zoneOn(z)) continue;
+      const k = (z.kind === 'field' ? CFG.FIELD_A : CFG.CURRENT_A) * (z.strength == null ? 1 : z.strength);
       for (const p of P) {
-        if (p.q === 0 || p.x < z.x || p.x > z.x + z.w || p.y < z.y || p.y > z.y + z.h) continue;
-        const qm = p.q / p.m; p.ax += k * qm * z.fx; p.ay += k * qm * z.fy;
+        if (p.x < z.x || p.x > z.x + z.w || p.y < z.y || p.y > z.y + z.h) continue;
+        if (z.kind === 'field') { if (p.q === 0) continue; const qm = p.q / p.m; p.ax += k * qm * z.fx; p.ay += k * qm * z.fy; }
+        else { p.ax += k * z.fx / p.m; p.ay += k * z.fy / p.m; }       // a current drags everything, and heavy particles resist
       }
     }
     // gravity wells: acceleration independent of mass

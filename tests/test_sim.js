@@ -342,6 +342,32 @@ console.log('switches: pads react to one charge, gates open, close and flip');
   ok(z0.armed !== c.zones.find((z) => z.kind === 'switch').armed, 'a cloned sim has its own switches');
 }
 
+// ------------------------------------------------------------------ currents and gate flow
+console.log('currents: drag everything, heavy particles resist, a shut gate carries you back');
+{
+  const cur = (extra) => Object.assign({ kind: 'current', x: 0, y: 0, w: 2000, h: 2000, fx: 1, fy: 0, strength: 0.5 }, extra || {});
+  const drift = (st, extra) => { const sim = S.createSim(coastLevel([cur(extra)]), 1); toState(sim, st); run(sim, 1.5); return sim.cx - 200; };
+  const n = drift('N'), pl = drift('P'), mi = drift('M'), de = drift('D');
+  ok(n > 30 && Math.abs(pl - n) < 8 && Math.abs(mi - n) < 8, 'a current moves a neutral swarm and charge does not matter (' + [n, pl, mi].map((x) => x.toFixed(0)).join(', ') + ')');
+  ok(de < n * 0.6 && de > 0, 'Dense particles resist it (' + de.toFixed(0) + ' vs ' + n.toFixed(0) + ')');
+  const shut = S.createSim(coastLevel([cur({ gate: 'a', when: 'closed' })], { walls: [{ x: 900, y: 0, w: 20, h: 20, gate: 'a' }] }), 1); run(shut, 1.5);
+  const open = S.createSim(coastLevel([cur({ gate: 'a', when: 'closed' })], { walls: [{ x: 900, y: 0, w: 20, h: 20, gate: 'a', startOpen: true }] }), 1); run(open, 1.5);
+  ok(shut.cx - 200 > 30 && Math.abs(open.cx - 200) < 15, 'a gated current only runs while its gate is shut (' + (shut.cx - 200).toFixed(0) + ' vs ' + (open.cx - 200).toFixed(0) + ')');
+  const B2 = require('../src/builder.js'), sp = B2.newSpec(); sp.items = [Object.assign(B2.defaults('gate'), { x: 200, y: 1000, w: 30, h: 250, id: 'b', flow: 'left', reach: 150, fstrength: 0.6 })];
+  const cz = B2.compile(sp).zones.find((z) => z.kind === 'current');
+  ok(cz && cz.fx === -1 && cz.x === 50 && cz.w === 150 && cz.gate === 'b' && cz.when === 'closed', 'a gate with a flow compiles to a current on the side it pushes towards');
+}
+
+// ------------------------------------------------------------------ ghosts
+console.log('ghosts: the stored plans replay to a win');
+{
+  const Gh = require('../src/ghost.js'); require('../src/ghosts.js'); const plans = globalThis.Quanta.ghostPlans || {};
+  for (const L of levels.filter((l) => !l.custom)) {
+    ok(!!plans[L.name], 'level ' + L.name + ' has a ghost plan');
+    if (plans[L.name]) { const r = Gh.check(L, plans[L.name], 1); ok(r.status === 'won', 'the ghost swarm of ' + L.name + ' reaches the exit (' + r.status + ' at ' + r.t.toFixed(1) + ' s)'); }
+  }
+}
+
 // ------------------------------------------------------------------ levels 2 and 3
 const POINTS = levels[1], RELAY = levels[2];
 // a human-like script for a level: acts when the swarm is somewhere, looking every 0.1 s
@@ -356,7 +382,7 @@ function playScript(level, seedN, steps, secs) {
 }
 const stepP = (s, go) => go('P'), stepN = (s, go) => go('N'), stepM = (s, go) => go('M');
 const POINTS_STEPS = [stepP, (s, go) => s.cy < 1200 && s.cx > 520 && go('N'), stepM, (s, go) => s.cx < 130 && s.cy > 2050 && go('N'), stepP];
-const RELAY_STEPS = [stepP, (s, go) => s.cy < 1200 && s.cx > 420 && go('N'), stepM, (s, go) => s.cx < 100 && go('N'), stepP];
+const RELAY_STEPS = [stepP, (s, go) => s.cy < 1200 && go('N'), stepM, (s, go) => s.walls.some((w) => w.gate && w.open) && go('N'), stepP];   // the shut gate's current carries you back to the pad; Minus wakes it; then Plus runs through
 console.log('level "Points" (railway points)');
 {
   let w = 0; for (let i = 1; i <= 8; i++) if (playScript(POINTS, i, POINTS_STEPS).status === 'won') w++;
@@ -372,8 +398,8 @@ console.log('level "Relay" (a pad opens a gate)');
 {
   let w = 0; for (let i = 1; i <= 8; i++) if (playScript(RELAY, i, RELAY_STEPS).status === 'won') w++;
   ok(w >= 6, 'going to the pad and coming back wins ' + w + '/8');
-  ok(playScript(RELAY, 1, [stepP], 50).status === 'play', 'Plus alone is stopped by the gate');
-  ok(playScript(RELAY, 1, RELAY_STEPS.slice(0, 3), 50).status === 'play', 'hitting the pad but not coming back does not win');
+  { const g = playScript(RELAY, 1, [stepP], 50); ok(g.status === 'play' && g.cx < 460, 'Plus alone is carried back from the shut gate (x=' + g.cx.toFixed(0) + ')'); }
+  ok(playScript(RELAY, 1, RELAY_STEPS.slice(0, 3), 50).status === 'play', 'hitting the pad but not going through does not win');
   const Sv = require('../src/solver.js'); const r = Sv.solve(RELAY, { width: 50 });
   ok(r && r.t < 40, 'the solver finds a way through Relay' + (r ? ' (' + r.t + ' s)' : ''));
 }

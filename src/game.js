@@ -9,7 +9,7 @@
   const canvas = document.getElementById('c'), ctx = canvas.getContext('2d');
   const ui = document.getElementById('ui');
 
-  let W = 0, H = 0, DPR = 1, scale = 1;
+  let W = 0, H = 0, DPR = 1, scale = 1, ghost = null, ghostsOn = true;
   var sim = null;
   function resize() {
     DPR = Math.min(window.devicePixelRatio || 1, 2); W = window.innerWidth; H = window.innerHeight;
@@ -35,6 +35,7 @@
   function startLevel(i) {
     levelIndex = (i + levels.length) % levels.length; keyHint();
     sim = S.createSim(levels[levelIndex], (Math.random() * 1e9) | 0);
+    ghost = Q.ghost && Q.ghostPlans && Q.ghostPlans[sim.level.name] ? Q.ghost.make(sim.level, Q.ghostPlans[sim.level.name], 1) : null;
     updateScale(); cam.x = sim.level.size.w / 2; cam.y = sim.cy - 120; uiKey = ''; preview = null; slow = 0; sim.best = readBest(levelIndex);
     try { history.replaceState(null, '', '?level=' + (levelIndex + 1)); } catch (e) { /* file:// */ }
   }
@@ -61,6 +62,7 @@
     keys.add(k);
     if (k === 'w' || k === 'a' || k === 's' || k === 'd') doKey(k);
     else if (k === 'r') startLevel(levelIndex);
+    else if (k === 'g') ghostsOn = !ghostsOn;
     else if (k === 'n' || k === 'enter') advance();
     else if (k === ']') startLevel(levelIndex + 1);
     else if (k === '[') startLevel(levelIndex - 1);
@@ -123,6 +125,18 @@
     ctx.strokeStyle = 'rgba(160,140,200,0.22)'; ctx.setLineDash([4, 8]); ctx.strokeRect(z.x, z.y, z.w, z.h); ctx.setLineDash([]);
   }
 
+  // a current drags everything the same way (heavy particles resist it): pale streaks, and it disappears while its gate is in the other position
+  function currentOn(z) { if (!z.gate) return true; const w = sim.walls.find((x) => x.gate === z.gate); const open = !!(w && w.open); return z.when === 'open' ? open : !open; }
+  function drawCurrent(z, t) {
+    const on = currentOn(z), k = z.strength == null ? 1 : z.strength;
+    ctx.save(); ctx.beginPath(); ctx.rect(z.x, z.y, z.w, z.h); ctx.clip();
+    if (!on) { ctx.strokeStyle = 'rgba(120,225,215,0.12)'; ctx.setLineDash([2, 10]); ctx.strokeRect(z.x, z.y, z.w, z.h); ctx.setLineDash([]); ctx.restore(); return; }
+    ctx.fillStyle = 'rgba(110,220,210,0.05)'; ctx.fillRect(z.x, z.y, z.w, z.h);
+    const len = Math.hypot(z.fx, z.fy) || 1, ang = Math.atan2(z.fy / len, z.fx / len), span = Math.hypot(z.w, z.h), sp = 46, off = (t * 90 * (0.4 + k)) % sp;
+    ctx.translate(z.x + z.w / 2, z.y + z.h / 2); ctx.rotate(ang); ctx.lineWidth = 2; ctx.lineCap = 'round'; ctx.strokeStyle = 'rgba(140,235,225,' + (0.14 + 0.22 * Math.min(1, k)) + ')';
+    for (let a = -span; a <= span; a += sp) for (let b = -span; b <= span; b += 30) { const x = a + off + ((Math.round(b / 30) % 2) ? sp / 2 : 0); ctx.beginPath(); ctx.moveTo(x - 14, b); ctx.lineTo(x + 6, b); ctx.stroke(); }
+    ctx.restore();
+  }
   const GC = Q.builder.GATE_COLORS;
   // a switch pad: coloured like the gate it moves, marked with the charge it reacts to
   function drawSwitch(z, t) {
@@ -160,6 +174,7 @@
 
     for (const z of sim.zones) {
       if (z.kind === 'field') drawField(z, t);
+      else if (z.kind === 'current') drawCurrent(z, t);
       else if (z.kind === 'switch') drawSwitch(z, t);
       else if (z.kind === 'hot' || z.kind === 'cold') {
         const c = z.kind === 'hot' ? '255,120,40' : '80,170,255';
@@ -200,6 +215,15 @@
     for (const o of sim.objs) { ctx.fillStyle = o.q > 0 ? '#ff6a55' : o.q < 0 ? '#4aa3ff' : 'rgba(205,214,228,0.75)'; ctx.beginPath(); ctx.arc(o.x, o.y, o.r, 0, 6.2832); ctx.fill(); }
 
     drawPreview();
+
+    // a ghost swarm drifts along the route that works, muted; a ring marks each time it changes state
+    if (ghost && ghostsOn && ghost.sim.parts.length) {
+      const gs = ghost.sim, gc = STATES[gs.state].color, fade = gs.status === 'play' ? 1 : Math.max(0, 1 - ghost.idle / 2.5);
+      ctx.save(); ctx.globalCompositeOperation = 'lighter';
+      for (const p of gs.parts) { ctx.globalAlpha = 0.07 * fade; ctx.fillStyle = gc; ctx.beginPath(); ctx.arc(p.x, p.y, S.rad(p.m) * 2.2, 0, 6.2832); ctx.fill(); ctx.globalAlpha = 0.28 * fade; ctx.beginPath(); ctx.arc(p.x, p.y, S.rad(p.m) * 0.8, 0, 6.2832); ctx.fill(); }
+      if (ghost.flash > 0) { ctx.globalAlpha = 0.5 * ghost.flash * fade; ctx.strokeStyle = gc; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.arc(gs.cx, gs.cy, 30 + 50 * (1 - ghost.flash), 0, 6.2832); ctx.stroke(); ctx.lineWidth = 1; }
+      ctx.restore();
+    }
 
     // the swarm
     const st = STATES[sim.state], col = st.color;
@@ -338,7 +362,7 @@
     const deciding = (swipe.on || keys.has('shift')) && sim.status === 'play';
     slow += ((deciding ? 1 : 0) - slow) * Math.min(1, dt * 10);
     acc += dt * (1 - 0.85 * slow);                                        // slow motion while you decide
-    while (acc >= 1 / 60) { S.step(sim, 1 / 60); acc -= 1 / 60; }
+    while (acc >= 1 / 60) { S.step(sim, 1 / 60); if (ghost) ghost.step(1 / 60); acc -= 1 / 60; }
     if (sim.status === 'play' && (!preview || sim.t - previewAt > (deciding ? 0.12 : 0.5))) refreshPreview();
     buildButtons();
     if (sim.status === 'won' && !sim.recorded) {

@@ -116,12 +116,12 @@
         ctx.fillText((z.needs === 'P' ? '+' : z.needs === 'M' ? '\u2212' : z.needs === 'D' ? 'D' : '\u2022') + (z.acts && z.acts.some((a) => a.to === 'toggle') ? ' \u21c4' : ''), X(z.x) + 4, Y(z.y) + 16); ctx.font = '10px system-ui';
         continue;
       }
-      const goal = z.kind === 'goal', c = goal ? '80,255,160' : '255,106,85';
+      const goal = z.kind === 'goal', cur = z.kind === 'current', c = goal ? '80,255,160' : cur ? '120,225,215' : '255,106,85';
       ctx.fillStyle = 'rgba(' + c + ',' + (goal ? 0.14 : 0.10) + ')'; ctx.fillRect(X(z.x), Y(z.y), z.w * sc, z.h * sc);
       ctx.strokeStyle = 'rgba(' + c + ',0.35)'; ctx.strokeRect(X(z.x), Y(z.y), z.w * sc, z.h * sc);
       if (goal) { ctx.fillStyle = 'rgba(120,255,190,0.9)'; ctx.fillText('EXIT', X(z.x) + 6, Y(z.y) + 13); continue; }
       const ang = Math.atan2(z.fy, z.fx); ctx.save(); ctx.beginPath(); ctx.rect(X(z.x), Y(z.y), z.w * sc, z.h * sc); ctx.clip();
-      ctx.strokeStyle = 'rgba(255,130,105,' + (0.25 + 0.3 * z.strength) + ')'; ctx.lineWidth = 2;
+      ctx.strokeStyle = (cur ? 'rgba(130,230,220,' : 'rgba(255,130,105,') + (0.25 + 0.3 * z.strength) + ')'; ctx.lineWidth = 2;
       for (let gx = z.x + 25; gx < z.x + z.w; gx += 50) for (let gy = z.y + 25; gy < z.y + z.h; gy += 50) {
         const px = X(gx), py = Y(gy); ctx.save(); ctx.translate(px, py); ctx.rotate(ang);
         ctx.beginPath(); ctx.moveTo(-8 * sc, -7 * sc); ctx.lineTo(4 * sc, 0); ctx.lineTo(-8 * sc, 7 * sc); ctx.stroke(); ctx.restore();
@@ -149,7 +149,7 @@
     statusEl.textContent = (note ? note + ' · ' : '') + 'length ' + H + ' px · ' + L.walls.length + ' walls, ' + L.zones.length + ' zones';
   }
   // ---- direct manipulation: hit-test the items under the pointer, drag them (or their gap / edges)
-  const RECT = { field: 1, exit: 1, gate: 1, switch: 1 };
+  const RECT = { field: 1, exit: 1, gate: 1, switch: 1, current: 1 };
   const SNAP = (v) => Math.round(v / 10) * 10;
   const clampX = (v) => Math.max(0, Math.min(640, v));
   function toWorld(e) { const r = cv.getBoundingClientRect(); return { x: (e.clientX - r.left - cv.clientWidth / 2) / sc + 320, y: (e.clientY - r.top) / sc + scrollY }; }

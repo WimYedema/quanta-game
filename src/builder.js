@@ -64,7 +64,12 @@
   const GATE_COLORS = { a: '#ffd36b', b: '#6dffb0', c: '#6fe0ff', d: '#ff8ad8' };
   ITEMS.gate = { label: 'Gate (a wall a switch can open)', fields: [
     { k: 'x', l: 'from x', t: 'num', d: 300 }, { k: 'y', l: 'y (top)', t: 'num', d: 1000 }, { k: 'w', l: 'width', t: 'num', d: 30 }, { k: 'h', l: 'height', t: 'num', d: 250 },
-    { k: 'id', l: 'gate', t: 'sel', d: 'a', o: GATE_IDS }, { k: 'open', l: 'starts', t: 'sel', d: 'closed', o: [['closed', 'closed'], ['open', 'open']] }] };
+    { k: 'id', l: 'gate', t: 'sel', d: 'a', o: GATE_IDS }, { k: 'open', l: 'starts', t: 'sel', d: 'closed', o: [['closed', 'closed'], ['open', 'open']] },
+    { k: 'flow', l: 'while shut, a current pushes you', t: 'sel', d: 'none', o: [['none', 'nowhere'], ['left', 'left'], ['right', 'right'], ['up', 'up'], ['down', 'down']] },
+    { k: 'reach', l: 'current reaches (px)', t: 'num', d: 220 }, { k: 'fstrength', l: 'current strength', t: 'num', d: 0.8 }] };
+  ITEMS.current = { label: 'Current (drags everything, heavy ones resist)', fields: [
+    { k: 'x', l: 'from x', t: 'num', d: 0 }, { k: 'y', l: 'y (top)', t: 'num', d: 1000 }, { k: 'w', l: 'width', t: 'num', d: 640 }, { k: 'h', l: 'height', t: 'num', d: 300 },
+    { k: 'dir', l: 'flows', t: 'sel', d: 'right', o: [['right', 'right'], ['left', 'left'], ['up', 'up'], ['down', 'down']] }, { k: 'strength', l: 'strength', t: 'num', d: 0.25 }] };
   ITEMS.switch = { label: 'Switch pad (touch it with the right charge)', fields: [
     { k: 'x', l: 'from x', t: 'num', d: 0 }, { k: 'y', l: 'y (top)', t: 'num', d: 1000 }, { k: 'w', l: 'width', t: 'num', d: 44 }, { k: 'h', l: 'height', t: 'num', d: 250 },
     { k: 'needs', l: 'reacts to', t: 'sel', d: 'M', o: [['M', 'Minus particles'], ['P', 'Plus particles'], ['D', 'Dense particles'], ['any', 'any particles']] },
@@ -107,14 +112,23 @@
         const f = FILTERS[v.filter];
         walls.push(...movingRow(y, num(v.center, 320), Math.max(60, num(v.gap, 200)), num(v.amp, 150), Math.max(1, num(v.period, 5)), num(v.phase, 0), f ? Object.assign({}, f) : null));
       } else if (it.type === 'gate') {
-        walls.push({ x: num(v.x, 300), y, w: Math.max(8, num(v.w, 30)), h: Math.max(8, num(v.h, 250)), gate: String(v.id || 'a'), startOpen: v.open === 'open' });
+        const gx = num(v.x, 300), gw = Math.max(8, num(v.w, 30)), gh = Math.max(8, num(v.h, 250)), id = String(v.id || 'a');
+        walls.push({ x: gx, y, w: gw, h: gh, gate: id, startOpen: v.open === 'open' });
+        const fd = DIRS[v.flow];
+        if (fd && v.flow !== 'none') {                                          // while shut: a current on the side it pushes towards, so the swarm is carried back
+          const r = Math.max(40, num(v.reach, 220)), st = Math.max(0.05, Math.min(1.5, num(v.fstrength, 0.8)));
+          const zx = fd[0] > 0 ? gx + gw : fd[0] < 0 ? gx - r : gx, zy = fd[1] > 0 ? y + gh : fd[1] < 0 ? y - r : y;
+          const zw = fd[0] !== 0 ? r : gw, zh = fd[1] !== 0 ? r : gh;
+          const cx0 = Math.max(0, zx), cx1 = Math.min(W, zx + zw);
+          if (cx1 - cx0 > 8) zones.push({ kind: 'current', x: cx0, y: zy, w: cx1 - cx0, h: zh, fx: fd[0], fy: fd[1], strength: st, gate: id, when: 'closed' });
+        }
       } else if (it.type === 'switch') {
         zones.push({ kind: 'switch', x: num(v.x, 0), y, w: Math.max(10, num(v.w, 44)), h: Math.max(10, num(v.h, 250)), needs: v.needs || 'M', need: Math.max(1, num(v.need, 4)), acts: [{ gate: String(v.id || 'a'), to: v.act || 'open' }].concat(v.id2 ? [{ gate: String(v.id2), to: v.act || 'open' }] : []) });
-      } else if (it.type === 'field' || it.type === 'exit') {
+      } else if (it.type === 'field' || it.type === 'exit' || it.type === 'current') {
         const zx = Math.max(0, Math.min(W - 40, num(v.x, 0)));
         const z = { x: zx, y, w: Math.max(40, Math.min(W - zx, num(v.w, W))), h: Math.max(40, num(v.h, 300)) };
         if (it.type === 'exit') { z.kind = 'goal'; hasExit = true; }
-        else { const d = DIRS[v.dir] || DIRS.right; z.kind = 'field'; z.fx = d[0]; z.fy = d[1]; z.strength = Math.max(0.05, Math.min(1.5, num(v.strength, 0.5))); }
+        else { const d = DIRS[v.dir] || DIRS.right; z.kind = it.type === 'current' ? 'current' : 'field'; z.fx = d[0]; z.fy = d[1]; z.strength = Math.max(0.05, Math.min(1.5, num(v.strength, 0.5))); }
         zones.push(z);
       }
     }
