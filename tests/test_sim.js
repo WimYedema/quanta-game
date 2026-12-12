@@ -297,6 +297,20 @@ function coastBot(seedN, o) {
   ok(n === 0 || mass / n >= 18, 'a good run keeps its mass (' + (n ? (mass / n).toFixed(1) : '-') + ')');
 }
 {
+  // nobody is ever stranded: from rest anywhere on the route, Plus or Minus (whichever fits) leads somewhere else
+  const rest = (x, y, st) => { const s = S.createSim(Object.assign({}, COAST, { start: { x, y, mass: 22 } }), 3); toState(s, st); run(s, 12); return s; };
+  const p = rest(560, 1620, 'P'), m = rest(560, 1620, 'M');
+  ok(p.cy < 1500, 'at rest below the Minus door, Plus drifts up to it (y=' + p.cy.toFixed(0) + ')');
+  ok(m.cy > 1830, 'and Minus falls back into the strong field (y=' + m.cy.toFixed(0) + ')');
+  // a failed attempt can be retried: bump the door as Neutral, fall back as Minus, try again as Plus
+  const b = S.createSim(COAST, 4); const go = (to) => S.transition(b, S.availableEdges(b).indexOf(to), false);
+  go('P'); run(b, 5.5); go('N'); run(b, 9);
+  go('M'); run(b, 14);
+  ok(b.cy > 1830, 'after a bump, Minus drops back below the door (y=' + b.cy.toFixed(0) + ')');
+  go('N'); run(b, 0.7); go('P'); run(b, 12);
+  ok(b.cy < 1500, 'and Plus climbs to the door again (y=' + b.cy.toFixed(0) + ')');
+}
+{
   const Sv = require('../src/solver.js');
   const res = Sv.solve(COAST, { width: 50 });
   ok(res && res.t < 40, 'the solver finds a win' + (res ? ' in ' + res.t + ' s with ' + res.plan.length + ' state changes' : ''));

@@ -27,6 +27,7 @@
       zones: [
         field(0, 2130, 440, 270, 1, 0, 0.8),                     // 1  pushes Plus right
         field(440, 1830, 200, 570, 0, -1, 0.7),                  // 2  pushes Plus up the shaft
+        field(470, 1430, 170, 400, 0, -1, 0.15),                 //    a faint tail of the shaft field below the door: coasting still works, but a stalled swarm always drifts somewhere
         field(470, 1130, 170, 270, 0, 1, 0.5),                   // 3  above the door: pushes Minus up
         field(400, 940, 240, 190, 1, 0, 0.4),                    // 4  the long corridor pushes Minus left
         field(0, 940, 200, 190, 1, 0, 0.4),
