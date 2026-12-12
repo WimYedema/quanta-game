@@ -11,6 +11,7 @@ Open `index.html` in a browser (no build step, no server needed), or serve the f
 | swipe on the screen | change state. The graph in the corner is a cross: swipe the way the arrow points (up = Plus, left = Minus, down = Dense) |
 | hold the pointer / Shift | slow time while you decide. Dotted lines preview where each option takes you |
 | W A S D | the same state changes from the keyboard (the key sits on each arrow of the graph) |
+| H | show the level hint again |
 | buttons (bottom right) | the same, for a mouse or a touch screen |
 | R | restart |
 | N / Enter | play again after finishing |
@@ -47,7 +48,6 @@ GitHub Pages: Settings → Pages → deploy from branch `main`, folder `/ (root)
 2. **Fork**: the river splits; charge decides the branch.
 3. **Sort**: a Minus-only door, then lanes that sort by weight.
 4. **Delta**: everything at once: door, charge fork, pad and sluice, weight lanes.
-4. **Fork**: the river splits round a divider; charge decides which branch you take, and one of them is a drain.
-5. **Sort**: a Minus-only door, then a fork whose lanes sort by weight: only the heavy (Dense) ones reach the exit.
+5. **Tug**: a cargo. Tow it out of its bay as Minus, shove it into the socket with Plus (the gate is open only while it sits there), go round the loop and leave as Dense. All bent streams.
 
-The editor has gate and switch items (a switch can flip two gates at once).
+The editor has gates (optionally swinging back after a few seconds), switch pads (latching or hold-while-occupied; a pad can flip two gates, or be a socket that wants a cargo), bent streams (`bends through` points with rounded corners), cargo, drains with a capacity, and fields that come and go with a gate.

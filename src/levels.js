@@ -17,7 +17,7 @@
     for (const w of level.walls) {
       if (w.gate || (w.kind && w.kind !== 'solid') || w.x < 0 || w.x + w.w > 640 || w.h < w.w * 3 || w.h < 240 || w.q) { out.push(w); continue; }
       const k = Math.max(1, Math.round(w.h / 300)), seg = w.h / k;
-      for (let i = 0; i < k; i++) out.push(Object.assign({}, w, { y: w.y + seg * i, h: seg, q: ((n + i + Math.round(w.x / 300)) % 2 ? -1 : 1) * (q || 1) }));
+      for (let i = 0; i < k; i++) out.push(Object.assign({}, w, { y: w.y + seg * i, h: seg, mu: 0.05, q: ((n + i + Math.round(w.x / 300)) % 2 ? -1 : 1) * (q || 1) }));   // slippery: a particle drawn onto it slides on with the water instead of clinging
       n += k;
     }
     level.walls = out; return level;
@@ -79,7 +79,7 @@
       it('stream', { x1: 320, y1: 1420, x2: 190, y2: 1180, width: 240, speed: 130, for: 'light' }), it('stream', { x1: 190, y1: 1180, x2: 190, y2: 450, width: 230, speed: 130, for: 'light' }),
       it('stream', { x1: 320, y1: 1420, x2: 450, y2: 1180, width: 240, speed: 130, for: 'heavy' }), it('stream', { x1: 450, y1: 1180, x2: 450, y2: 450, width: 230, speed: 130, for: 'heavy' }),
       it('exit', { x: 0, y: 360, w: 640, h: 200 }),
-      it('drain', { x: 130, y: 900, w: 40, h: 70 }), it('drain', { x: 215, y: 650, w: 40, h: 70 }), it('drain', { x: 535, y: 900, w: 30, h: 70 }),
+      it('drain', { x: 165, y: 900, w: 50, h: 40, cap: 3 }), it('drain', { x: 165, y: 650, w: 50, h: 40, cap: 3 }), it('drain', { x: 535, y: 900, w: 30, h: 70 }),   // drains fill up, so they can sit in the middle of the light lane: each takes a share, never the lot
     ],
   });
   sort.hintPlan = [[6, 'D']];      // the solver cannot find this one (the beam loses it behind the door), so the flow follows this hand-made route
@@ -117,6 +117,33 @@
     ],
   });
   delta.custom = false; chargeWalls(delta, 1, 0.55); levels.push(delta);
+
+
+  // Level 5: the tug. A cargo: a body that obeys the same rules as you. Minus tows the + cargo out of its bay, Plus shoves it into the socket, and the socket
+  // holds the gate open only while the cargo sits in it. The right branch loops back to the start (a miss costs a lap, and the drains on the loop a few particles);
+  // once the gate is open, Dense takes the heavy lane out. All the water is bent streams: no square corners.
+  const tug = B.compile({
+    name: 'Tug', length: 2800, head: 60, startX: 320, startMass: 22, needMass: 9, states: ['P', 'M', 'D'], startState: 'P',
+    hint: 'A + cargo floats in the bay on the left. Minus pulls it along, Plus pushes it away. Past the fork, shove it into the still water on the right (the socket): the gate stays open only while it sits there. The loop brings you round again; then be Dense, and the heavy lane takes you out.',
+    items: [
+      it('stream', { x1: 320, y1: 2790, x2: 330, y2: 1360, via: '320,2400 170,2150 170,1650', round: 160, width: 210, speed: 160 }),          // up from the start, round the bay, to the junction
+      it('stream', { x1: 330, y1: 1360, x2: 340, y2: 2690, via: '520,1130 465,1600 520,2560', round: 160, width: 170, speed: 160, gate: 'a', when: 'closed' }),   // the loop: up and right, down the right side, back into the river
+      it('stream', { x1: 330, y1: 1360, x2: 340, y2: 2690, via: '520,1130 465,1600 520,2560', round: 160, width: 170, speed: 160, gate: 'a', when: 'open', for: 'light' }),
+      it('stream', { x1: 330, y1: 1360, x2: 170, y2: 420, via: '170,1150', round: 140, width: 190, speed: 160, gate: 'a', when: 'open', for: 'heavy' }),   // the way out, only while the gate is open
+      it('field', { x: 330, y: 1150, w: 200, h: 260, dir: 'right', strength: 0.3 }),          // past the junction: Plus (and the + cargo) are pushed right, out towards the socket
+      it('vwall', { x: 360, y: 0, w: 120, h: 1250 }),                                       // the island
+      it('row', { y: 970, x0: 0, x1: 300, sx0: 420, sx1: 640 }),                           // roof over the right side
+      it('gate', { x: 0, y: 950, w: 300, h: 30, id: 'a', open: 'closed' }),
+      it('switch', { x: 570, y: 1000, w: 70, h: 720, needs: 'cargo', hold: 'hold', id: 'a', act: 'open' }),   // the socket: the still water by the right wall, where the loop bends away from it
+      it('vwall', { x: 420, y: 1700, w: 24, h: 930 }),                                     // between the river and the way back
+      it('cargo', { x: 90, y: 2500, q: 2, m: 2, r: 16 }),
+      it('row', { y: 2380, x0: 200, x1: 640, sx0: 0, sx1: 200 }),                          // the bay's roof: the cargo stays put until something pulls it
+      it('drain', { x: 500, y: 1850, w: 40, h: 40, cap: 2 }), it('drain', { x: 470, y: 2250, w: 40, h: 40, cap: 2 }),   // each lap round the loop costs a few particles (drains fill up, so never the lot)
+      it('exit', { x: 0, y: 360, w: 300, h: 200 }),
+    ],
+  });
+  tug.hintPlan = [[0.5, 'M'], [13, 'P'], [32, 'D']];   // tow, shove, (a lap), Dense out. The solver only finds fragile ways through cargo levels, so the flow follows this one
+  tug.custom = false; levels.push(tug);
 
   if (typeof module !== 'undefined' && module.exports) module.exports = levels; else root.Quanta = Object.assign(root.Quanta || {}, { levels });
 })(typeof window !== 'undefined' ? window : globalThis);

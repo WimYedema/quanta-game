@@ -56,9 +56,11 @@
       { k: 'period', l: 'period (s)', t: 'num', d: 5 }, { k: 'phase', l: 'phase', t: 'num', d: 0 }, { k: 'filter', l: 'gap is', t: 'sel', d: 'none', o: FILTER_OPTIONS }] },
     field: { label: 'Field (pushes Plus, pulls Minus)', fields: [
       { k: 'x', l: 'from x', t: 'num', d: 0 }, { k: 'y', l: 'y (top)', t: 'num', d: 1000 }, { k: 'w', l: 'width', t: 'num', d: 640 }, { k: 'h', l: 'height', t: 'num', d: 300 },
-      { k: 'dir', l: 'Plus is pushed', t: 'sel', d: 'right', o: DIR_OPTIONS }, { k: 'strength', l: 'strength (0.2 gentle, 0.6 strong)', t: 'num', d: 0.5 }] },
-    drain: { label: 'Drain (particles that reach it are lost)', fields: [
-      { k: 'x', l: 'from x', t: 'num', d: 320 }, { k: 'y', l: 'y (top)', t: 'num', d: 360 }, { k: 'w', l: 'width', t: 'num', d: 320 }, { k: 'h', l: 'height', t: 'num', d: 200 }] },
+      { k: 'dir', l: 'Plus is pushed', t: 'sel', d: 'right', o: DIR_OPTIONS }, { k: 'strength', l: 'strength (0.2 gentle, 0.6 strong)', t: 'num', d: 0.5 },
+      { k: 'gate', l: 'on depending on gate', t: 'sel', d: '', o: [['', '(always)'], ['a', 'A (amber)'], ['b', 'B (green)'], ['c', 'C (cyan)'], ['d', 'D (pink)']] }, { k: 'when', l: '...while that gate is', t: 'sel', d: 'closed', o: [['closed', 'closed'], ['open', 'open']] }] },
+    drain: { label: 'Drain (swallows particles until it is full)', fields: [
+      { k: 'x', l: 'from x', t: 'num', d: 320 }, { k: 'y', l: 'y (top)', t: 'num', d: 360 }, { k: 'w', l: 'width', t: 'num', d: 40 }, { k: 'h', l: 'height', t: 'num', d: 60 },
+      { k: 'cap', l: 'holds (mass) before it is full, 0 = bottomless', t: 'num', d: 6 }, { k: 'leak', l: 'empties at (per s)', t: 'num', d: 0.25 }] },
     exit: { label: 'Exit', fields: [
       { k: 'x', l: 'from x', t: 'num', d: 0 }, { k: 'y', l: 'y (top)', t: 'num', d: 0 }, { k: 'w', l: 'width', t: 'num', d: 640 }, { k: 'h', l: 'height', t: 'num', d: 120 }] },
   };
@@ -68,21 +70,30 @@
     { k: 'x', l: 'from x', t: 'num', d: 300 }, { k: 'y', l: 'y (top)', t: 'num', d: 1000 }, { k: 'w', l: 'width', t: 'num', d: 30 }, { k: 'h', l: 'height', t: 'num', d: 250 },
     { k: 'id', l: 'gate', t: 'sel', d: 'a', o: GATE_IDS }, { k: 'open', l: 'starts', t: 'sel', d: 'closed', o: [['closed', 'closed'], ['open', 'open']] },
     { k: 'flow', l: 'while shut, a current pushes you', t: 'sel', d: 'none', o: [['none', 'nowhere'], ['left', 'left'], ['right', 'right'], ['up', 'up'], ['down', 'down']] },
-    { k: 'reach', l: 'current reaches (px)', t: 'num', d: 220 }, { k: 'fstrength', l: 'current strength', t: 'num', d: 0.8 }] };
+    { k: 'reach', l: 'current reaches (px)', t: 'num', d: 220 }, { k: 'fstrength', l: 'current strength', t: 'num', d: 0.8 },
+    { k: 'closeAfter', l: 'swings back after (s), 0 = stays', t: 'num', d: 0 }] };
   ITEMS.stream = { label: 'Stream (a river: carries you along, you steer inside it)', fields: [
     { k: 'x1', l: 'from x', t: 'num', d: 320 }, { k: 'y1', l: 'from y', t: 'num', d: 1900 }, { k: 'x2', l: 'to x', t: 'num', d: 320 }, { k: 'y2', l: 'to y', t: 'num', d: 1500 },
+    { k: 'via', l: 'bends through (x,y x,y ...)', t: 'text', d: '' }, { k: 'round', l: 'corner radius', t: 'num', d: 120 },
     { k: 'width', l: 'width', t: 'num', d: 180 }, { k: 'speed', l: 'speed (px/s)', t: 'num', d: 130 },
     { k: 'for', l: 'lane for', t: 'sel', d: 'all', o: [['all', 'everything'], ['heavy', 'heavy (Dense) particles: they prefer it at a fork'], ['light', 'light particles: they prefer it at a fork']] },
+    { k: 'other', l: 'the other kind still gets (0..1)', t: 'num', d: 0.4 },
     { k: 'gate', l: 'runs depending on gate', t: 'sel', d: '', o: [['', '(always)']].concat(GATE_IDS) }, { k: 'when', l: '...while that gate is', t: 'sel', d: 'closed', o: [['closed', 'closed'], ['open', 'open']] }] };
   ITEMS.current = { label: 'Current (drags everything, heavy ones resist)', fields: [
     { k: 'x', l: 'from x', t: 'num', d: 0 }, { k: 'y', l: 'y (top)', t: 'num', d: 1000 }, { k: 'w', l: 'width', t: 'num', d: 640 }, { k: 'h', l: 'height', t: 'num', d: 300 },
     { k: 'dir', l: 'flows', t: 'sel', d: 'right', o: [['right', 'right'], ['left', 'left'], ['up', 'up'], ['down', 'down']] }, { k: 'strength', l: 'strength', t: 'num', d: 0.25 }] };
   ITEMS.switch = { label: 'Switch pad (touch it with the right charge)', fields: [
     { k: 'x', l: 'from x', t: 'num', d: 0 }, { k: 'y', l: 'y (top)', t: 'num', d: 1000 }, { k: 'w', l: 'width', t: 'num', d: 44 }, { k: 'h', l: 'height', t: 'num', d: 250 },
-    { k: 'needs', l: 'reacts to', t: 'sel', d: 'M', o: [['M', 'Minus particles'], ['P', 'Plus particles'], ['D', 'Dense particles'], ['any', 'any particles']] },
-    { k: 'need', l: 'how many particles', t: 'num', d: 4 },
+    { k: 'needs', l: 'reacts to', t: 'sel', d: 'M', o: [['M', 'Minus particles'], ['P', 'Plus particles'], ['D', 'Dense particles'], ['any', 'any particles'], ['cargo', 'a cargo (a socket)']] },
+    { k: 'need', l: 'how many particles', t: 'num', d: 4 }, { k: 'ncargo', l: 'socket: how many cargo', t: 'num', d: 1 }, { k: 'cargo', l: 'socket: only cargo tagged (empty = any)', t: 'text', d: '' },
+    { k: 'hold', l: 'works', t: 'sel', d: 'latch', o: [['latch', 'once (it stays moved)'], ['hold', 'only while held (moves back when left)']] },
     { k: 'id', l: 'moves gate', t: 'sel', d: 'a', o: GATE_IDS }, { k: 'id2', l: 'and also gate', t: 'sel', d: '', o: [['', '(none)']].concat(GATE_IDS) },
     { k: 'act', l: 'it', t: 'sel', d: 'open', o: [['open', 'opens them'], ['close', 'closes them'], ['toggle', 'flips them (railway points)']] }] };
+  ITEMS.cargo = { label: 'Cargo (a body you push with your charge or weight)', fields: [
+    { k: 'x', l: 'x', t: 'num', d: 320 }, { k: 'y', l: 'y', t: 'num', d: 1000 },
+    { k: 'q', l: 'charge (+ is pushed by Plus, pulled by Minus)', t: 'num', d: 2 }, { k: 'm', l: 'mass', t: 'num', d: 3 }, { k: 'r', l: 'radius', t: 'num', d: 16 },
+    { k: 'chargeable', l: 'takes charge from what touches it', t: 'sel', d: 'no', o: [['no', 'no (keeps its charge)'], ['yes', 'yes']] },
+    { k: 'tag', l: 'tag (for sockets)', t: 'text', d: '' }] };
   const SETTINGS = [
     { k: 'name', l: 'name', t: 'text', d: 'My level' }, { k: 'hint', l: 'hint (shown at the start)', t: 'area', d: '' },
     { k: 'length', l: 'length (px)', t: 'num', d: 2000 }, { k: 'head', l: 'start height above the bottom', t: 'num', d: 80 }, { k: 'startX', l: 'start x', t: 'num', d: 70 },
@@ -90,6 +101,28 @@
   ];
   const defaults = (type) => { const o = { type }; for (const f of ITEMS[type].fields) o[f.k] = f.d; return o; };
   const newSpec = () => { const sp = { states: ['P', 'M', 'D'], items: [] }; for (const f of SETTINGS) sp[f.k] = f.d; return sp; };
+
+  // "x,y x,y" (or an array of [x, y]) -> [[x, y], ...]
+  function parsePts(v) {
+    if (Array.isArray(v)) return v.filter((p) => Array.isArray(p) && Number.isFinite(+p[0]) && Number.isFinite(+p[1])).map((p) => [+p[0], +p[1]]);
+    if (!v) return [];
+    const n = String(v).match(/-?\d+(\.\d+)?/g) || [], out = [];
+    for (let i = 0; i + 1 < n.length; i += 2) out.push([+n[i], +n[i + 1]]);
+    return out;
+  }
+  // round the corners of a polyline: each inner corner becomes a curve of short pieces (radius r, at most half of either leg)
+  function rounded(pts, r) {
+    if (pts.length < 3 || r <= 0) return pts;
+    const out = [pts[0]];
+    for (let i = 1; i < pts.length - 1; i++) {
+      const a = pts[i - 1], b = pts[i], c = pts[i + 1], l1 = Math.hypot(b[0] - a[0], b[1] - a[1]), l2 = Math.hypot(c[0] - b[0], c[1] - b[1]);
+      const rr = Math.min(r, l1 / 2, l2 / 2); if (rr < 1) { out.push(b); continue; }
+      const p0 = [b[0] + (a[0] - b[0]) * rr / l1, b[1] + (a[1] - b[1]) * rr / l1], p2 = [b[0] + (c[0] - b[0]) * rr / l2, b[1] + (c[1] - b[1]) * rr / l2];
+      for (let k = 0; k <= 8; k++) { const t = k / 8, u = 1 - t; out.push([u * u * p0[0] + 2 * u * t * b[0] + t * t * p2[0], u * u * p0[1] + 2 * u * t * b[1] + t * t * p2[1]]); }
+    }
+    out.push(pts[pts.length - 1]);
+    return out.map((p) => [Math.round(p[0] * 10) / 10, Math.round(p[1] * 10) / 10]);
+  }
 
   function compile(spec) {
     const num = (v, d) => (Number.isFinite(+v) ? +v : d);
@@ -121,13 +154,16 @@
         walls.push(...movingRow(y, num(v.center, 320), Math.max(60, num(v.gap, 200)), num(v.amp, 150), Math.max(1, num(v.period, 5)), num(v.phase, 0), f ? Object.assign({}, f) : null));
       } else if (it.type === 'stream') {
         const x1 = num(v.x1, 320), y1 = num(v.y1, 1900), x2 = num(v.x2, 320), y2 = num(v.y2, 1500), wd = Math.max(40, num(v.width, 180));
-        const z = { kind: 'stream', x1, y1, x2, y2, width: wd, speed: num(v.speed, 130), x: Math.min(x1, x2) - wd / 2, y: Math.min(y1, y2) - wd / 2, w: Math.abs(x2 - x1) + wd, h: Math.abs(y2 - y1) + wd };
-        if (v.for === 'heavy' || v.for === 'light') z.for = v.for;
+        const via = parsePts(v.via), z = { kind: 'stream', x1, y1, x2, y2, width: wd, speed: num(v.speed, 130) };
+        if (via.length) z.pts = rounded([[x1, y1]].concat(via, [[x2, y2]]), Math.max(0, num(v.round, 120)));   // a bent river: corners rounded, pieces joined
+        const xs = (z.pts || [[x1, y1], [x2, y2]]).map((p) => p[0]), ys = (z.pts || [[x1, y1], [x2, y2]]).map((p) => p[1]);
+        Object.assign(z, { x: Math.min(...xs) - wd / 2, y: Math.min(...ys) - wd / 2, w: Math.max(...xs) - Math.min(...xs) + wd, h: Math.max(...ys) - Math.min(...ys) + wd });
+        if (v.for === 'heavy' || v.for === 'light') { z.for = v.for; if (v.other != null && Number.isFinite(+v.other) && +v.other !== 0.4) z.other = Math.max(0, Math.min(1, +v.other)); }
         if (v.gate) { z.gate = String(v.gate); z.when = v.when === 'open' ? 'open' : 'closed'; }
         zones.push(z);
       } else if (it.type === 'gate') {
         const gx = num(v.x, 300), gw = Math.max(8, num(v.w, 30)), gh = Math.max(8, num(v.h, 250)), id = String(v.id || 'a');
-        walls.push({ x: gx, y, w: gw, h: gh, gate: id, startOpen: v.open === 'open' });
+        walls.push(Object.assign({ x: gx, y, w: gw, h: gh, gate: id, startOpen: v.open === 'open' }, num(v.closeAfter, 0) > 0 ? { closeAfter: num(v.closeAfter, 0) } : {}));
         const fd = DIRS[v.flow];
         if (fd && v.flow !== 'none') {                                          // while shut: a current on the side it pushes towards, so the swarm is carried back
           const r = Math.max(40, num(v.reach, 220)), st = Math.max(0.05, Math.min(1.5, num(v.fstrength, 0.8)));
@@ -137,13 +173,25 @@
           if (cx1 - cx0 > 8) zones.push({ kind: 'current', x: cx0, y: zy, w: cx1 - cx0, h: zh, fx: fd[0], fy: fd[1], strength: st, gate: id, when: 'closed' });
         }
       } else if (it.type === 'switch') {
-        zones.push({ kind: 'switch', x: num(v.x, 0), y, w: Math.max(10, num(v.w, 44)), h: Math.max(10, num(v.h, 250)), needs: v.needs || 'M', need: Math.max(1, num(v.need, 4)), acts: [{ gate: String(v.id || 'a'), to: v.act || 'open' }].concat(v.id2 ? [{ gate: String(v.id2), to: v.act || 'open' }] : []) });
+        const sz = { kind: 'switch', x: num(v.x, 0), y, w: Math.max(10, num(v.w, 44)), h: Math.max(10, num(v.h, 250)), needs: v.needs || 'M', need: Math.max(1, v.needs === 'cargo' ? num(v.ncargo, 1) : num(v.need, 4)), acts: [{ gate: String(v.id || 'a'), to: v.act || 'open' }].concat(v.id2 ? [{ gate: String(v.id2), to: v.act || 'open' }] : []) };
+        if (v.hold === 'hold') sz.hold = true;
+        if (v.needs === 'cargo' && v.cargo) sz.cargo = String(v.cargo);
+        zones.push(sz);
+      } else if (it.type === 'cargo') {
+        const o = { kind: 'cargo', x: Math.max(20, Math.min(W - 20, num(v.x, 320))), y, m: Math.max(0.5, num(v.m, 3)), q: Math.max(-6, Math.min(6, num(v.q, 2))), r: Math.max(6, Math.min(60, num(v.r, 16))) };
+        if (v.chargeable === 'yes') o.chargeable = true;
+        if (v.tag) o.tag = String(v.tag);
+        objs.push(o);
       } else if (it.type === 'field' || it.type === 'exit' || it.type === 'current' || it.type === 'drain') {
-        const zx = Math.max(0, Math.min(W - 40, num(v.x, 0)));
-        const z = { x: zx, y, w: Math.max(40, Math.min(W - zx, num(v.w, W))), h: Math.max(40, num(v.h, 300)) };
+        const mn = it.type === 'drain' ? 12 : 40;                               // drains may be small pockets
+        const zx = Math.max(0, Math.min(W - mn, num(v.x, 0)));
+        const z = { x: zx, y, w: Math.max(mn, Math.min(W - zx, num(v.w, W))), h: Math.max(mn, num(v.h, 300)) };
         if (it.type === 'exit') { z.kind = 'goal'; hasExit = true; }
-        else if (it.type === 'drain') z.kind = 'drain';
-        else { const d = DIRS[v.dir] || DIRS.right; z.kind = it.type === 'current' ? 'current' : 'field'; z.fx = d[0]; z.fy = d[1]; z.strength = Math.max(0.05, Math.min(1.5, num(v.strength, 0.5))); }
+        else if (it.type === 'drain') { z.kind = 'drain'; z.cap = Math.max(0, num(v.cap, 6)); z.leak = Math.max(0, num(v.leak, 0.25)); }
+        else {
+          const d = DIRS[v.dir] || DIRS.right; z.kind = it.type === 'current' ? 'current' : 'field'; z.fx = d[0]; z.fy = d[1]; z.strength = Math.max(0.05, Math.min(1.5, num(v.strength, 0.5)));
+          if (v.gate) { z.gate = String(v.gate); z.when = v.when === 'open' ? 'open' : 'closed'; }   // a field can come and go with a gate, like a stream
+        }
         zones.push(z);
       }
     }
@@ -157,6 +205,6 @@
     };
   }
 
-  const api = { W, box, row, movingRow, goalTop, compile, GATE_COLORS, ITEMS, SETTINGS, FILTER_OPTIONS, defaults, newSpec, STATES_ALL };
+  const api = { W, box, row, movingRow, goalTop, compile, parsePts, rounded, GATE_COLORS, ITEMS, SETTINGS, FILTER_OPTIONS, defaults, newSpec, STATES_ALL };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.Quanta = Object.assign(root.Quanta || {}, { builder: api });
 })(typeof window !== 'undefined' ? window : globalThis);

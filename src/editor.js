@@ -109,6 +109,14 @@
     ctx.font = '10px system-ui'; ctx.textAlign = 'left';
     for (let y = 0; y <= H; y += 100) { ctx.strokeStyle = y % 500 ? 'rgba(120,150,210,.07)' : 'rgba(120,150,210,.18)'; ctx.beginPath(); ctx.moveTo(X(0), Y(y)); ctx.lineTo(X(640), Y(y)); ctx.stroke(); ctx.fillStyle = '#566a94'; ctx.fillText(String(y), X(0) - 34, Y(y) + 3); }
     for (const z of L.zones) {
+      if (z.kind === 'stream' && z.pts) {                                // a bent stream: its band and centre line, with an arrow at the end
+        ctx.save(); ctx.lineJoin = 'round'; ctx.strokeStyle = 'rgba(110,220,210,0.14)'; ctx.lineWidth = z.width * sc; ctx.beginPath();
+        z.pts.forEach((p, i) => (i ? ctx.lineTo(X(p[0]), Y(p[1])) : ctx.moveTo(X(p[0]), Y(p[1])))); ctx.stroke();
+        ctx.strokeStyle = 'rgba(130,230,220,0.7)'; ctx.lineWidth = 1.5; ctx.setLineDash(z.gate ? [4, 3] : []); ctx.stroke(); ctx.setLineDash([]);
+        const a = z.pts[z.pts.length - 2], b = z.pts[z.pts.length - 1], an = Math.atan2(b[1] - a[1], b[0] - a[0]);
+        ctx.translate(X(b[0]), Y(b[1])); ctx.rotate(an); ctx.beginPath(); ctx.moveTo(-10, -6); ctx.lineTo(0, 0); ctx.lineTo(-10, 6); ctx.stroke(); ctx.restore();
+        continue;
+      }
       if (z.kind === 'stream') {
         const dx = z.x2 - z.x1, dy = z.y2 - z.y1, L = Math.hypot(dx, dy) * sc;
         ctx.save(); ctx.translate(X((z.x1 + z.x2) / 2), Y((z.y1 + z.y2) / 2)); ctx.rotate(Math.atan2(dy, dx));
@@ -121,7 +129,7 @@
         const gc = B.GATE_COLORS[(z.acts && z.acts[0] ? z.acts[0].gate : 'a')] || '#fff';
         ctx.fillStyle = gc + '33'; ctx.fillRect(X(z.x), Y(z.y), z.w * sc, z.h * sc); ctx.strokeStyle = gc; ctx.setLineDash([2, 4]); ctx.strokeRect(X(z.x), Y(z.y), z.w * sc, z.h * sc); ctx.setLineDash([]);
         ctx.fillStyle = z.needs === 'P' ? '#ff6a55' : z.needs === 'M' ? '#4aa3ff' : z.needs === 'D' ? '#b48cff' : '#cdd6e4'; ctx.font = '700 14px system-ui';
-        ctx.fillText((z.needs === 'P' ? '+' : z.needs === 'M' ? '\u2212' : z.needs === 'D' ? 'D' : '\u2022') + (z.acts && z.acts.some((a) => a.to === 'toggle') ? ' \u21c4' : ''), X(z.x) + 4, Y(z.y) + 16); ctx.font = '10px system-ui';
+        ctx.fillText((z.needs === 'P' ? '+' : z.needs === 'M' ? '\u2212' : z.needs === 'D' ? 'D' : z.needs === 'cargo' ? '\u25ce' : '\u2022') + (z.acts && z.acts.some((a) => a.to === 'toggle') ? ' \u21c4' : '') + (z.hold ? ' hold' : ''), X(z.x) + 4, Y(z.y) + 16); ctx.font = '10px system-ui';
         continue;
       }
       const goal = z.kind === 'goal', cur = z.kind === 'current', drn = z.kind === 'drain', c = goal ? '80,255,160' : drn ? '255,80,80' : cur ? '120,225,215' : '255,106,85';
@@ -145,6 +153,12 @@
       else { ctx.fillStyle = wl.track ? '#33405f' : '#27324d'; ctx.fillRect(X(wl.x), Y(wl.y), wl.w * sc, Math.max(1.5, wl.h * sc)); }
     }
     for (const o of L.objs) {
+      if (o.kind === 'cargo') {
+        const c = o.q > 0 ? '#ff6a55' : o.q < 0 ? '#4aa3ff' : '#cdd6e4';
+        ctx.strokeStyle = c; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(X(o.x), Y(o.y), o.r * sc, 0, 6.3); ctx.stroke(); ctx.lineWidth = 1;
+        ctx.fillStyle = c; ctx.font = '700 12px system-ui'; ctx.textAlign = 'center'; ctx.fillText(o.q > 0 ? '+' : o.q < 0 ? '\u2212' : '\u25cb', X(o.x), Y(o.y) + 4); ctx.textAlign = 'left'; ctx.font = '10px system-ui';
+        continue;
+      }
       const c = o.kind === 'mote' ? '#9aa7ba' : o.kind === 'turret' ? (o.q > 0 ? '#ff6a55' : o.q < 0 ? '#4aa3ff' : '#9aa7ba') : (o.q > 0 ? '#ff6a55' : '#4aa3ff');
       ctx.fillStyle = c; ctx.beginPath(); ctx.arc(X(o.x), Y(o.y), (o.kind === 'mote' ? 3 : o.kind === 'turret' ? 8 : 10) * sc, 0, 6.3); ctx.fill();
       if (o.kind === 'turret') { ctx.fillStyle = '#fff'; ctx.fillText(o.alpha ? 'α' : o.to ? '→' + o.to : o.alt ? '±' : o.q > 0 ? '+' : '−', X(o.x) - 3, Y(o.y) + 3); }
@@ -168,7 +182,7 @@
     const items = spec().items, tol = 6 / sc;
     for (let i = items.length - 1; i >= 0; i--) {
       const it = items[i];
-      if ((it.type === 'turret' || it.type === 'drifter') && Math.hypot(x - it.x, y - it.y) < 16 + tol) return { i, mode: 'xy', cursor: 'move' };
+      if ((it.type === 'turret' || it.type === 'drifter' || it.type === 'cargo') && Math.hypot(x - it.x, y - it.y) < (it.r || 16) + tol) return { i, mode: 'xy', cursor: 'move' };
     }
     for (let i = items.length - 1; i >= 0; i--) {
       const it = items[i], t = it.type;

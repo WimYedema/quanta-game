@@ -342,8 +342,8 @@ console.log('streams: a river carries everything, heavy particles lag, the neare
   const sh = S.createSim(coastLevel([strm({ gate: 'a', when: 'closed' }), strm({ x1: 1800, y1: 1000, x2: 200, y2: 1000, gate: 'a', when: 'open' })], { walls: [{ x: 1500, y: 0, w: 20, h: 20, gate: 'a' }], start: { x: 1000, y: 1000, mass: 22 } }), 1); run(sh, 3);
   const op = S.createSim(coastLevel([strm({ gate: 'a', when: 'closed' }), strm({ x1: 1800, y1: 1000, x2: 200, y2: 1000, gate: 'a', when: 'open' })], { walls: [{ x: 1500, y: 0, w: 20, h: 20, gate: 'a', startOpen: true }], start: { x: 1000, y: 1000, mass: 22 } }), 1); run(op, 3);
   ok(sh.cx > 1150 && op.cx < 850, 'a gate re-routes the water: shut runs one way, open the other (' + sh.cx.toFixed(0) + ' vs ' + op.cx.toFixed(0) + ')');
-  const dr = S.createSim(coastLevel([strm(), { kind: 'drain', x: 500, y: 800, w: 200, h: 400 }], { start: { x: 300, y: 1000, mass: 22 } }), 1); run(dr, 5);
-  ok(dr.drained > 10 && dr.parts.length < 10, 'a drain removes whatever reaches it (' + (dr.drained || 0).toFixed(0) + ' drained)');
+  const dr = S.createSim(coastLevel([strm(), { kind: 'drain', x: 500, y: 800, w: 200, h: 400, cap: 0 }], { start: { x: 300, y: 1000, mass: 22 } }), 1); run(dr, 5);
+  ok(dr.drained > 10 && dr.parts.length < 10, 'a bottomless drain (cap 0) removes whatever reaches it (' + (dr.drained || 0).toFixed(0) + ' drained)');
 }
 console.log('level "Fork": charge decides the branch');
 {
@@ -418,6 +418,97 @@ console.log('level "Sluice" (a pad opens a gate and reverses the water)');
 }
 
 // ------------------------------------------------------------------ editor: compiled levels
+console.log('drains fill up, keep the charge they swallowed, and empty again');
+{
+  const strm = { kind: 'stream', x1: 200, y1: 1000, x2: 1800, y2: 1000, width: 300, speed: 140 };
+  const thru = (st, dz) => { const sim = S.createSim(coastLevel([strm, Object.assign({ kind: 'drain', x: 700, y: 850, w: 40, h: 300 }, dz)], { start: { x: 300, y: 1000, mass: 22 } }), 2); toState(sim, st); run(sim, 9); return sim; };
+  const bott = thru('M', { cap: 0 }), fin = thru('M', {}), dense = thru('D', {});
+  ok(bott.drained > 15, 'a bottomless drain across the stream takes nearly everything (' + bott.drained.toFixed(0) + ')');
+  ok(fin.drained >= 4 && fin.drained <= 9, 'a drain that fills up takes a share and lets the rest pass (' + fin.drained.toFixed(0) + ' of 22)');
+  ok(dense.drained > 3 && dense.drained <= 6, 'one Dense particle plugs it (' + dense.drained.toFixed(1) + ')');
+  const z = fin.zones.find((q) => q.kind === 'drain'), f9 = z.fill; run(fin, 10);
+  ok(z.fill < f9 * 0.2, 'it empties again after a while (fill ' + f9.toFixed(2) + ' -> ' + z.fill.toFixed(2) + ')');
+  const ch2 = S.createSim(coastLevel([strm, { kind: 'drain', x: 700, y: 850, w: 40, h: 300 }], { start: { x: 300, y: 1000, mass: 22 } }), 2); toState(ch2, 'M');
+  for (let i = 0; i < 60 * 12 && !(ch2.drained >= 3); i++) S.step(ch2, DT);
+  ok(ch2.zones.find((q) => q.kind === 'drain').q < -2, 'fed with Minus it carries a negative charge (' + ch2.zones.find((q) => q.kind === 'drain').q.toFixed(1) + ')');
+}
+
+console.log('strays: the cloud only pulls back what is near it');
+{
+  const sim = S.createSim(coastLevel([], { start: { x: 1000, y: 1000, mass: 22 } }), 1);
+  const far = sim.parts[0], mid = sim.parts[1]; far.x = 1450; far.y = 1000; mid.x = 1130; mid.y = 1000;
+  run(sim, 2);
+  ok(far.x > 1420, 'a particle far out of the cloud stays out (' + far.x.toFixed(0) + ')');
+  ok(mid.x < 1100, 'one just outside it is pulled back (' + mid.x.toFixed(0) + ')');
+  ok(Math.abs(sim.cx - 1000) < 20 && sim.parts.filter((p) => p.stray).length === 1, 'the cloud\'s centre ignores the stray (' + sim.cx.toFixed(0) + ')');
+}
+
+console.log('cargo: a body that obeys the same rules');
+{
+  const calm = (st, q) => { const sim = S.createSim(coastLevel([], { start: { x: 1000, y: 1100, mass: 22 }, objs: [{ kind: 'cargo', x: 1000, y: 950, q }] }), 1); toState(sim, st); const m0 = sim.M; run(sim, 3); return { y: sim.objs[0].y, n: sim.objs.length, dm: sim.M - m0 }; };
+  const p = calm('P', 2), m = calm('M', 2), d = calm('D', 2);
+  ok(p.y < 850, 'Plus pushes a + cargo away (' + p.y.toFixed(0) + ')');
+  ok(m.y > 1000, 'Minus pulls it close (' + m.y.toFixed(0) + ')');
+  ok(Math.abs(d.y - 950) < 25, 'Dense does not touch it from a distance (' + d.y.toFixed(0) + ')');
+  ok(p.n === 1 && m.n === 1 && Math.abs(m.dm) < 1e-9, 'cargo never merges: it is still there and you lost nothing');
+  const strm = { kind: 'stream', x1: 200, y1: 1000, x2: 1800, y2: 1000, width: 300, speed: 140 };
+  const w = S.createSim(coastLevel([strm], { start: { x: 200, y: 1300, mass: 6 }, objs: [{ kind: 'cargo', x: 400, y: 1000, q: 0 }] }), 1); run(w, 3);
+  ok(w.objs[0].x > 600, 'the water carries it (' + w.objs[0].x.toFixed(0) + ')');
+  const c = S.createSim(coastLevel([], { start: { x: 1000, y: 1000, mass: 22 }, objs: [{ kind: 'cargo', x: 1000, y: 1000, q: 0, chargeable: true }] }), 1); toState(c, 'M');
+  const q0 = c.parts.reduce((a, p) => a + p.q, 0) + c.objs[0].q; run(c, 0.5); const q1 = c.parts.reduce((a, p) => a + p.q, 0) + c.objs[0].q;
+  ok(c.objs[0].q < -0.3, 'a chargeable cargo takes on the charge of what touches it (' + c.objs[0].q.toFixed(2) + ')');
+}
+
+console.log('sockets, hold pads and timed gates');
+{
+  const gate = { x: 1500, y: 0, w: 20, h: 20, gate: 'a' };
+  const sock = { kind: 'switch', x: 900, y: 900, w: 200, h: 200, needs: 'cargo', need: 1, hold: true, acts: [{ gate: 'a', to: 'open' }] };
+  const sim = S.createSim(coastLevel([sock], { walls: [gate], start: { x: 300, y: 300, mass: 6 }, objs: [{ kind: 'cargo', x: 1000, y: 1000, q: 0 }] }), 1);
+  run(sim, 0.2); const g = () => sim.walls.find((w) => w.gate === 'a');
+  ok(g().open, 'a cargo in a socket opens the gate');
+  sim.objs[0].x = 1400; run(sim, 0.6);
+  ok(!g().open, 'a hold socket lets it go back when the cargo leaves');
+  const pad = { kind: 'switch', x: 0, y: 0, w: 2000, h: 2000, needs: 'any', need: 1, acts: [{ gate: 'a', to: 'open' }] };
+  const t = S.createSim(coastLevel([pad], { walls: [Object.assign({ closeAfter: 2 }, gate)] }), 1);
+  run(t, 0.2); const open0 = t.walls.find((w) => w.gate === 'a').open; t.zones[0].x = 5000; run(t, 2.3);
+  ok(open0 && !t.walls.find((w) => w.gate === 'a').open, 'a timed gate swings back after its time');
+}
+
+console.log('bent streams: joined pieces, no still water in a bend, a gentle pull to the centre line');
+{
+  const B = require('../src/builder.js');
+  const L = B.compile({ length: 1600, startX: 320, head: 60, startState: 'D', states: ['P', 'M', 'D'], needMass: 1, items: [
+    { type: 'stream', x1: 320, y1: 1590, x2: 560, y2: 200, via: '320,1000 560,800', round: 150, width: 200, speed: 140 }, { type: 'exit', x: 400, y: 0, w: 240, h: 200 }] });
+  const z = L.zones.find((q) => q.kind === 'stream');
+  ok(z.pts && z.pts.length > 4, 'the corners are rounded into short pieces (' + z.pts.length + ')');
+  let still = 0; for (let i = 1; i < z.pts.length; i++) { const a = z.pts[i - 1], b = z.pts[i], f = S.streamVelocity([z], (a[0] + b[0]) / 2 + 60, (a[1] + b[1]) / 2, 1); if (!f) still++; }
+  ok(still === 0, 'there is water all along it, beside the centre line too (' + still + ' gaps)');
+  const sim = S.createSim(L, 1); run(sim, 25);
+  ok(sim.status === 'won', 'a Dense swarm is carried round both bends to the end (' + sim.status + ', ' + sim.cx.toFixed(0) + ',' + sim.cy.toFixed(0) + ')');
+  const f = S.streamVelocity([{ kind: 'stream', x1: 0, y1: 0, x2: 1000, y2: 0, width: 200, speed: 100 }], 500, 80, 1);
+  ok(f && f.ny < -0.9 && f.off > 0.7, 'off the centre line, the water steers back towards it');
+}
+
+console.log('level "Tug": tow the cargo, shove it into the socket, go round, leave as Dense');
+{
+  const TUG = levels.find((l) => l.name === 'Tug'), Gh = require('../src/ghost.js');
+  let w = 0; for (let sd = 1; sd <= 4; sd++) if (Gh.check(TUG, TUG.hintPlan, sd, 120).status === 'won') w++;
+  ok(w >= 3, 'tow, shove, Dense wins ' + w + '/4');
+  const idle = Gh.check(TUG, [], 1, 120), tow = Gh.check(TUG, [[0.5, 'M']], 1, 120), push = Gh.check(TUG, [[0.5, 'M'], [13, 'P']], 1, 120);
+  ok(idle.status !== 'won' && tow.status !== 'won', 'doing nothing, or towing it round for ever, does not get you out');
+  ok(push.status !== 'won', 'the socket alone is not enough: you still have to leave as Dense');
+  const g = Gh.make(TUG, TUG.hintPlan, 1); let opened = false; for (let i = 0; i < 60 * 60 && g.sim.status === 'play'; i++) { g.step(1 / 60); if (g.sim.walls.find((x) => x.gate).open) opened = true; }
+  ok(opened, 'the cargo in the socket opened the gate');
+  // a player who watches: fetch the cargo as Minus, shove it with Plus once it drifts ahead to the right, and leave as Dense once the gate is open
+  const react = (seed) => { const s = S.createSim(TUG, seed), go = (to) => { const e = S.availableEdges(s).indexOf(to); return e >= 0 && S.transition(s, e, false); };
+    for (let k = 0; k < 60 * 120 && s.status === 'play'; k++) { const o = s.objs[0], open = s.walls.find((x) => x.gate).open;
+      if (!open) { if (s.state !== 'M' && o.y > 1760) go('M'); else if (s.state === 'M' && o.y < 1420 && o.x > s.cx + 8) go('P'); }
+      else if (s.state !== 'D' && s.cx < 330 && s.cy < 1750 && s.cy > 1400) go('D');
+      S.step(s, DT); } return s; };
+  let rw = 0, laps = 0; for (let sd = 1; sd <= 8; sd++) { const r = react(sd); if (r.status === 'won') { rw++; if (r.t > 60) laps++; } }
+  ok(rw >= 7, 'a player who reacts to where the cargo is wins ' + rw + '/8 (' + laps + ' needed an extra lap: a miss costs a lap, not the level)');
+}
+
 console.log('editor: compile');
 {
   const B = require('../src/builder.js'), Sv = require('../src/solver.js');
@@ -445,6 +536,16 @@ console.log('editor: compile');
   const GL = B.compile(gs), sw = GL.zones.find((z) => z.kind === 'switch');
   ok(GL.walls.filter((w) => w.gate).length === 2 && GL.walls.find((w) => w.gate === 'b').startOpen === true && GL.walls.find((w) => w.gate === 'a').startOpen === false, 'gates compile with their id and starting position');
   ok(sw && sw.needs === 'P' && sw.acts.length === 2 && sw.acts.every((a) => a.to === 'toggle'), 'a switch can flip two gates (railway points)');
+  const ns = B.newSpec(); ns.items.push(Object.assign(B.defaults('cargo'), { x: 100, y: 500, q: -2, chargeable: 'yes', tag: 'k' }), Object.assign(B.defaults('switch'), { needs: 'cargo', hold: 'hold', cargo: 'k' }),
+    Object.assign(B.defaults('drain'), { w: 20, h: 20, cap: 4 }), Object.assign(B.defaults('gate'), { closeAfter: 3 }), Object.assign(B.defaults('field'), { gate: 'a', when: 'open' }),
+    Object.assign(B.defaults('stream'), { via: '320,1700 200,1600', for: 'heavy', other: 0.1 }));
+  const NL = B.compile(ns), sk = NL.zones.find((z) => z.kind === 'switch'), dn = NL.zones.find((z) => z.kind === 'drain'), sr = NL.zones.find((z) => z.kind === 'stream');
+  ok(NL.objs.length === 1 && NL.objs[0].kind === 'cargo' && NL.objs[0].q === -2 && NL.objs[0].chargeable && NL.objs[0].tag === 'k', 'cargo compiles with its charge, tag and chargeability');
+  ok(sk.needs === 'cargo' && sk.need === 1 && sk.hold && sk.cargo === 'k', 'a socket wants one (tagged) cargo and can be a hold pad');
+  ok(dn.w === 20 && dn.cap === 4, 'drains can be small and carry a capacity');
+  ok(NL.walls.find((w) => w.gate).closeAfter === 3, 'a gate can swing back on a timer');
+  ok(NL.zones.find((z) => z.kind === 'field').gate === 'a', 'a field can depend on a gate');
+  ok(sr.pts && sr.pts.length > 3 && sr.other === 0.1, 'a stream can bend through points, and a lane sets how much the other kind gets');
   // a first level made in the editor (the one the editor starts with) can be beaten
   const st = B.newSpec(); st.length = 1400; st.states = ['N', 'P', 'M']; st.head = 80; st.startX = 70;
   st.items.push(Object.assign(B.defaults('field'), { x: 0, y: 1100, w: 440, h: 300, dir: 'right', strength: 0.5 }), Object.assign(B.defaults('row'), { y: 1000, x0: 440, x1: 640 }),
