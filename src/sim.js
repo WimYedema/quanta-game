@@ -33,6 +33,14 @@
     CURRENT_A: 240,        // acceleration a current of strength 1 gives a unit-mass particle of any charge (heavier particles resist it)
     FIELD_A: 240,          // acceleration of a unit charge-to-mass particle in a field of strength 1, px/s^2 (coast levels)
     MIN_MASS: 2,           // below this the swarm is gone
+    STRAY_NEAR: 110,       // the swarm's pull on a particle starts to fade beyond this distance from the main cloud...
+    STRAY_FAR: 240,        // ...and is gone beyond this one: a particle that far out is a stray and only finds its way back by luck (or the water)
+    STREAM_CENTER: 45,     // a stream steers what it carries gently back towards its centre line (px/s^2 at the edge), so a swarm no longer hugs the outer wall after every bend
+    DRAIN_CAP: 6,          // default mass a drain holds before it is full; a full drain eats nothing
+    DRAIN_LEAK: 0.25,      // a drain empties (and loses its charge) at this rate, 1/s
+    DRAIN_Q: 0.06,         // a drain carries the charge it swallowed (times this, at most DRAIN_QMAX): fed with Minus it nudges the next Minus particles aside
+    DRAIN_QMAX: 0.45,      // kept below what a stream can push through, so a charged drain deflects you but never holds you in front of it
+    CARGO_CHARGE: 1.5,     // how fast a chargeable cargo takes up charge from particles touching it, 1/s
   };
 
   // The state graph. Fixed for the whole game; levels unlock nodes, never rewire them.
@@ -76,7 +84,8 @@
         w.kind === 'ice' ? { mu: w.mu != null ? w.mu : 0.2, e: w.e != null ? w.e : 0.2 } : {},
         w.filter ? { filter: Object.assign({}, w.filter) } : {}));      // doors can be re-polarized: never share the level's data
     }
-    for (const z of level.zones || []) sim.zones.push(Object.assign({}, z, z.kind === 'switch' ? { armed: true, fired: false, flash: 0, cnt: 0, rearm: 0 } : {}));
+    for (const z of level.zones || []) sim.zones.push(Object.assign({}, z, z.kind === 'switch' ? { armed: true, fired: false, flash: 0, cnt: 0, rearm: 0, on: false } : {},
+      z.kind === 'drain' ? { fill: 0, q: 0 } : {}));
     for (const w of level.wells || []) sim.wells.push(Object.assign({}, w));
     for (const o of level.objs || []) addObj(sim, o);
     const n = Math.round(level.start.mass / STATES.N.unit);
@@ -98,6 +107,7 @@
       shot:    { m: 1, q: 0 },
       bolt:    { m: 0.5, q: 1, r: 4 },
       turret:  { m: 200, q: 3, r: 16, rate: 1.6, speed: 300, fixed: true },
+      cargo:   { m: 3, q: 0, r: 16, drag: 1.2 },      // a body you move: carried by the water, pushed by fields and by your charge, bumped by heavy particles; it never merges
     }[kind] || {};
     const o = Object.assign({ id: sim.nextId++, vx: 0, vy: 0, ax: 0, ay: 0, heat: 0, age: 0, owner: null }, defaults, spec);
     if (!o.r) o.r = rad(o.m);
@@ -187,11 +197,28 @@
   // a force zone holds you in its state while you stand in it
   function heldBy(sim) { for (const z of sim.zones) if (z.kind === 'force' && sim.state === z.to && zoneFrac(sim, z) >= 0.5) return z; return null; }
 
+  // M is all the mass you still have; (cx, cy) is the centre of the main cloud, not of everything: strays far away do not drag it (or the camera) along.
+  // The estimate starts from the last one, so the camera stays with the cloud it was following when the swarm splits.
   function updateStats(sim) {
-    let M = 0, cx = 0, cy = 0, px = 0, py = 0;
-    for (const p of sim.parts) { M += p.m; cx += p.x * p.m; cy += p.y * p.m; px += p.vx * p.m; py += p.vy * p.m; }
+    let M = 0, cx = 0, cy = 0;
+    for (const p of sim.parts) { M += p.m; cx += p.x * p.m; cy += p.y * p.m; }
     sim.M = M;
-    if (M > 0) { sim.cx = cx / M; sim.cy = cy / M; sim.vx = px / M; sim.vy = py / M; }
+    if (M <= 0) return;
+    let ex = sim.statsInit ? sim.cx : cx / M, ey = sim.statsInit ? sim.cy : cy / M;
+    const R = CFG.STRAY_NEAR + 40;
+    for (let it = 0; it < 3; it++) {
+      let w = 0, sx = 0, sy = 0;
+      for (const p of sim.parts) { const d = Math.hypot(p.x - ex, p.y - ey) / R, k = p.m / (1 + d * d * d * d); w += k; sx += p.x * k; sy += p.y * k; }
+      if (w < M * 0.05) { ex = cx / M; ey = cy / M; continue; }          // lost track (everything far from the old centre): start again from the mean
+      ex = sx / w; ey = sy / w;
+    }
+    let wm = 0, vx = 0, vy = 0;
+    for (const p of sim.parts) {
+      const d = Math.hypot(p.x - ex, p.y - ey); p.stray = d > CFG.STRAY_FAR;
+      if (!p.stray) { wm += p.m; vx += p.vx * p.m; vy += p.vy * p.m; }
+    }
+    sim.cx = ex; sim.cy = ey; sim.statsInit = true;
+    if (wm > 0) { sim.vx = vx / wm; sim.vy = vy / wm; }
   }
 
   function toast(sim, text) { sim.toasts.push({ text, t: sim.t }); if (sim.toasts.length > 6) sim.toasts.shift(); }
@@ -299,6 +326,7 @@
       for (let i = 0; i < P.length; i++) for (let j = i + 1; j < P.length; j++) {
         if (P[i].m + P[j].m > unit * 1.15) continue;
         const d = (P[i].x - P[j].x) ** 2 + (P[i].y - P[j].y) ** 2;
+        if (d > 80 * 80) continue;                         // only neighbours merge: a stray far from the cloud stays as it is
         if (d < bd) { bd = d; bi = i; bj = j; }
       }
       if (bi < 0) break;
@@ -383,6 +411,7 @@
   }
 
   function substep(sim, h) {
+    sim.dtSub = h;
     updateStats(sim);
     if (sim.scroll) sim.bottom -= sim.scroll * (sim.scrollScale || 1) * h;     // the sweep edge never stops, even when the camera has reached the end of the level
     const P = sim.parts, O = sim.objs, st = STATES[sim.state], inp = sim.input;
@@ -411,8 +440,10 @@
         const gap = rad(a.m) + rad(b.m) + CFG.SPREAD_GAP;
         if (d2 < gap * gap && spreadK > 0) { const d = Math.sqrt(d2) || 1e-3, f = spreadK * (gap - d) / gap; a.ax -= f * dx / d; a.ay -= f * dy / d; }
       }
-      a.ax += coh * (CFG.COH_LOCAL * (sx / c - a.x) + CFG.COH_GLOBAL * (sim.cx - a.x));
-      a.ay += coh * (CFG.COH_LOCAL * (sy / c - a.y) + CFG.COH_GLOBAL * (sim.cy - a.y));
+      // the pull back to the cloud fades with distance: neighbours always hold together, but a particle far out of the cloud is on its own
+      const dc = Math.hypot(sim.cx - a.x, sim.cy - a.y), g = dc <= CFG.STRAY_NEAR ? 1 : dc >= CFG.STRAY_FAR ? 0 : 1 - (dc - CFG.STRAY_NEAR) / (CFG.STRAY_FAR - CFG.STRAY_NEAR);
+      a.ax += coh * (CFG.COH_LOCAL * (sx / c - a.x) + g * CFG.COH_GLOBAL * (sim.cx - a.x));
+      a.ay += coh * (CFG.COH_LOCAL * (sy / c - a.y) + g * CFG.COH_GLOBAL * (sim.cy - a.y));
     }
 
     // --- forces on and from free objects
@@ -463,6 +494,20 @@
         o.ax += f * dx / d / o.m; o.ay += f * dy / d / o.m;
       }
     }
+    // a drain keeps the charge it swallowed for a while, and acts on charged things like a charged wall: fed with Minus, it pushes the next Minus particles away
+    for (const z of sim.zones) {
+      if (z.kind !== 'drain' || Math.abs(z.q || 0) < 0.05) continue;
+      const zq = Math.max(-CFG.DRAIN_QMAX, Math.min(CFG.DRAIN_QMAX, z.q * CFG.DRAIN_Q));
+      const act = (b) => {
+        if (b.q === 0) return;
+        const qx = clamp(b.x, z.x, z.x + z.w), qy = clamp(b.y, z.y, z.y + z.h), dx = b.x - qx, dy = b.y - qy, d = Math.max(Math.hypot(dx, dy), 1e-3);
+        if (d > CFG.RANGE) return;
+        const f = CFG.K * b.q * zq / ((d + CFG.D0) * (d + CFG.D0));
+        b.ax += f * dx / d / b.m; b.ay += f * dy / d / b.m;
+      };
+      for (const p of P) act(p);
+      for (const o of O) if (o.kind === 'cargo') act(o);
+    }
     // uniform fields (coast levels): a charged particle is accelerated along the field by its charge-to-mass ratio
     // a zone with `gate` only works while that gate is shut (when:'closed', the default) or open (when:'open')
     const gateOpen = {}; for (const w of sim.walls) if (w.gate) gateOpen[w.gate] = !!w.open;
@@ -471,19 +516,24 @@
       if (z.kind !== 'field' && z.kind !== 'current') continue;
       if (!zoneOn(z)) continue;
       const k = (z.kind === 'field' ? CFG.FIELD_A : CFG.CURRENT_A) * (z.strength == null ? 1 : z.strength);
-      for (const p of P) {
-        if (p.x < z.x || p.x > z.x + z.w || p.y < z.y || p.y > z.y + z.h) continue;
-        if (z.kind === 'field') { if (p.q === 0) continue; const qm = p.q / p.m; p.ax += k * qm * z.fx; p.ay += k * qm * z.fy; }
+      const push = (p) => {
+        if (p.x < z.x || p.x > z.x + z.w || p.y < z.y || p.y > z.y + z.h) return;
+        if (z.kind === 'field') { if (p.q === 0) return; const qm = p.q / p.m; p.ax += k * qm * z.fx; p.ay += k * qm * z.fy; }
         else { p.ax += k * z.fx / p.m; p.ay += k * z.fy / p.m; }       // a current drags everything, and heavy particles resist
-      }
+      };
+      for (const p of P) push(p);
+      for (const o of O) if (o.kind === 'cargo') push(o);              // cargo obeys the same rules as you
     }
-    // streams: see streamVelocity. The pull is towards the water's velocity, so there is a top speed and a swarm is carried round bends.
+    // streams: see streamVelocity. The pull is towards the water's velocity, so there is a top speed and a swarm is carried round bends;
+    // a gentle sideways pull back towards the centre line keeps what it carries off the walls.
     {
       const streams = sim.zones.filter((z) => z.kind === 'stream' && zoneOn(z));
-      if (streams.length) for (const p of P) {
-        const f = streamVelocity(streams, p.x, p.y, p.m);
-        if (f) { const k = CFG.STREAM_K * f.w / Math.pow(p.m, 0.3); p.ax += k * (f.vx - p.vx); p.ay += k * (f.vy - p.vy); }
-      }
+      const carry = (p) => {
+        const f = streamVelocity(streams, p.x, p.y, p.m); p.wet = !!f; if (!f) return;
+        const mk = Math.pow(p.m, 0.3), k = CFG.STREAM_K * f.w / mk, c = (f.center == null ? CFG.STREAM_CENTER : f.center) * f.off / mk;
+        p.ax += k * (f.vx - p.vx) + c * f.nx; p.ay += k * (f.vy - p.vy) + c * f.ny;
+      };
+      if (streams.length) { for (const p of P) carry(p); for (const o of O) if (o.kind === 'cargo') carry(o); } else for (const o of O) o.wet = false;
     }
     // gravity wells: acceleration independent of mass
     for (const g of sim.wells) {
@@ -504,7 +554,7 @@
     for (const o of O) {
       if (o.fixed) { o.vx = 0; o.vy = 0; continue; }
       const am = Math.hypot(o.ax, o.ay); if (am > CFG.MAX_OBJ_ACC) { o.ax *= CFG.MAX_OBJ_ACC / am; o.ay *= CFG.MAX_OBJ_ACC / am; }
-      const dd = o.kind === 'bolt' ? 1 : od;
+      const dd = o.kind === 'bolt' ? 1 : o.drag != null && !o.wet ? Math.exp(-o.drag * h) : od;     // a body may have its own drag in still water (cargo is a barge: out of the stream it soon stops)
       o.vx = (o.vx + o.ax * h) * dd; o.vy = (o.vy + o.ay * h) * dd;
       o.x += o.vx * h; o.y += o.vy * h;
     }
@@ -677,6 +727,16 @@
     const d = Math.sqrt(d2) || 1e-3, nx = dx / d, ny = dy / d;
     const closing = -((p.vx - o.vx) * nx + (p.vy - o.vy) * ny);
     const own = o.owner === 'player' && o.age > 0.5 && !(o.noRecap > sim.t);
+    if (o.kind === 'cargo') {                                                  // cargo is never eaten and never eats: it is bumped, and a chargeable one takes on the charge of what touches it
+      addHeat(sim, elastic(p, o, nx, ny, 0.3, rr - d));
+      if (o.chargeable) {
+        const h = sim.dtSub || 1 / 120, cap = o.qmax == null ? o.m : o.qmax;
+        let dq = CFG.CARGO_CHARGE * h * (p.q / p.m - o.q / o.m) * Math.min(p.m, o.m);
+        if (o.q + dq > cap) dq = cap - o.q; if (o.q + dq < -cap) dq = -cap - o.q;
+        o.q += dq; p.q -= dq;                                                 // charge moves, it is not made: the particle's state then slowly charges it up again
+      }
+      return;
+    }
     const compat = o.kind !== 'rock' && o.kind !== 'turret' && (p.q * o.q <= 0 || own);
     const limit = o.kind === 'mote' ? CFG.V_MERGE * 1.8 : CFG.V_MERGE;
     if (compat && closing < limit) {
@@ -741,19 +801,38 @@
     // switches: a pad that reacts when enough particles of the right kind are on it, and then opens / closes / flips gates
     for (const z of sim.zones) {
       if (z.kind !== 'switch') continue;
-      const need = z.need || 4; let n = 0;
-      for (const p of P) {
-        if (p.x < z.x || p.x > z.x + z.w || p.y < z.y || p.y > z.y + z.h) continue;
-        const nd = z.needs || 'any';
+      const nd = z.needs || 'any', need = z.need || (nd === 'cargo' ? 1 : 4); let n = 0;
+      const inZ = (b) => b.x >= z.x && b.x <= z.x + z.w && b.y >= z.y && b.y <= z.y + z.h;
+      if (nd === 'cargo') { for (const o of sim.objs) if (o.kind === 'cargo' && inZ(o) && (!z.cargo || o.tag === z.cargo)) n++; }   // a socket: it wants a cargo (or one with this tag) to sit in it
+      else for (const p of P) {
+        if (!inZ(p)) continue;
         if (nd === 'any' || (nd === 'P' && p.q >= 0.4 * p.m) || (nd === 'M' && p.q <= -0.4 * p.m) || (nd === 'D' && p.m >= 2.5)) n++;
       }
       z.cnt = n;
+      const move = (back) => {
+        for (const a of z.acts || []) for (const w of sim.walls) if (w.gate === a.gate) {
+          const to = back ? (a.to === 'open' ? 'close' : a.to === 'close' ? 'open' : 'toggle') : a.to;
+          w.open = to === 'open' ? true : to === 'close' ? false : !w.open; w.openT = 0;
+        }
+      };
+      if (z.hold) {                                                        // a hold pad works only while enough is on it: leave it and the gate goes back (after a short grace)
+        if (n >= need) { z.lowT = 0; if (!z.on) { z.on = true; z.fired = true; z.flash = 1; move(false); toast(sim, z.msg || 'Held: a gate moves while you stay'); } }
+        else if (z.on) { z.lowT = (z.lowT || 0) + dt; if (z.lowT > 0.35) { z.on = false; move(true); toast(sim, z.offMsg || 'Let go: the gate moves back'); } }
+        continue;
+      }
       if (n >= need && z.armed !== false) {
         z.armed = false; z.fired = true; z.flash = 1; z.rearm = 0;
-        for (const a of z.acts || []) for (const w of sim.walls) if (w.gate === a.gate) w.open = a.to === 'open' ? true : a.to === 'close' ? false : !w.open;
+        move(false);
         toast(sim, z.msg || 'Click: a gate moves');
       }
       if (n === 0) { z.rearm = (z.rearm || 0) + dt; if (z.rearm > 0.5) z.armed = true; } else z.rearm = 0;
+    }
+    // timed gates: a gate with `closeAfter` swings back to how it started that many seconds after it was moved
+    for (const w of sim.walls) {
+      if (!w.gate || !w.closeAfter) continue;
+      if (!!w.open === !!w.startOpen) { w.openT = 0; continue; }
+      w.openT = (w.openT || 0) + dt;
+      if (w.openT >= w.closeAfter) { w.open = !!w.startOpen; w.openT = 0; toast(sim, 'A gate swings back'); }
     }
 
     // force zones push the swarm into a state while it stands in them
@@ -817,8 +896,18 @@
     // goal: every particle that reaches the exit is saved (it leaves the swarm and counts); save enough mass and the level is won. Lose too much and it cannot be won any more
     const need = Math.max(1, sim.level.needMass || 0);
     for (const z of sim.zones) {
-      if (z.kind === 'drain') {                                          // a drain: whatever reaches it is gone
-        for (let i = sim.parts.length - 1; i >= 0; i--) { const p = sim.parts[i]; if (p.x < z.x || p.x > z.x + z.w || p.y < z.y || p.y > z.y + z.h) continue; sim.drained = (sim.drained || 0) + p.m; sim.parts.splice(i, 1); for (let k = 0; k < 3; k++) sim.fx.push({ x: p.x, y: p.y, vx: (sim.rng() - 0.5) * 60, vy: 20 + sim.rng() * 40, life: 0.6, max: 0.6, color: '#ff6a55' }); }
+      if (z.kind === 'drain') {
+        // a drain swallows what reaches it, but it fills up: a full drain eats nothing until it has emptied a little. It also keeps the charge it swallowed
+        // (both drain away over time), so a drain fed with Minus pushes the next Minus particles away, and one big Dense particle plugs it at once.
+        const cap = z.cap == null ? CFG.DRAIN_CAP : z.cap, leak = Math.exp(-(z.leak == null ? CFG.DRAIN_LEAK : z.leak) * dt);
+        z.fill = (z.fill || 0) * leak; z.q = (z.q || 0) * leak;
+        for (let i = sim.parts.length - 1; i >= 0; i--) {
+          const p = sim.parts[i]; if (p.x < z.x || p.x > z.x + z.w || p.y < z.y || p.y > z.y + z.h) continue;
+          if (cap > 0 && z.fill + p.m > cap + 0.5) { z.fullT = sim.t; continue; }           // full (or this particle no longer fits): it passes over
+          z.fill += p.m; z.q += p.q; z.flash = 1;
+          sim.drained = (sim.drained || 0) + p.m; sim.parts.splice(i, 1);
+          for (let k = 0; k < 3; k++) sim.fx.push({ x: p.x, y: p.y, vx: (sim.rng() - 0.5) * 60, vy: 20 + sim.rng() * 40, life: 0.6, max: 0.6, color: '#ff6a55' });
+        }
         continue;
       }
       if (z.kind !== 'goal') continue;
@@ -840,17 +929,39 @@
   // The water at a point: a river runs along a centre line from (x1,y1) to (x2,y2), `width` wide, fastest in the middle (w=1 at the centre, 0.3 at the edge).
   // Where streams overlap the one whose centre line is nearer wins, so a fork really divides a swarm. A stream with `for` is the lane of heavy (Dense) or of light particles: particles of the other kind get weaker water from it, so at a fork they pick the other stream.
   // Returns null outside every stream, else {vx, vy, w}. `streams` are the active stream zones.
-  function streamVelocity(streams, x, y, m) {
-    let bw = 0, vx = 0, vy = 0;
-    for (const z of streams) {
-      const dx = z.x2 - z.x1, dy = z.y2 - z.y1, L2 = dx * dx + dy * dy; if (!L2) continue;
-      const t = ((x - z.x1) * dx + (y - z.y1) * dy) / L2; if (t < 0 || t > 1) continue;
-      const d = Math.hypot(x - (z.x1 + dx * t), y - (z.y1 + dy * t)), half = z.width / 2; if (d >= half) continue;
-      const wrong = m != null && (z.for === 'heavy' ? m < 2.5 : z.for === 'light' ? m >= 2.5 : false);
-      const w = (1 - 0.7 * (d / half) * (d / half)) * (wrong ? 0.4 : 1);                      // a lane for heavy (or light) particles: others only use it when nothing better is near, so a fork sorts by weight but nobody is stranded
-      if (w > bw) { bw = w; const L = Math.sqrt(L2), sp = (z.speed == null ? 120 : z.speed) * w; vx = sp * dx / L; vy = sp * dy / L; }
+  // A stream with `pts` is a bent river: a polyline (the builder rounds its corners into short pieces). Its pieces are joined, so a bend has no pocket of still water.
+  // The result also says how far off the centre line the point is (`off`, 0 at the centre, 1 at the edge) and which way the centre is (nx, ny).
+  function nearestOnStream(z, x, y) {
+    const P = z.pts;
+    if (!P) {                                                                // a straight stream ends flat at both ends
+      const dx = z.x2 - z.x1, dy = z.y2 - z.y1, L2 = dx * dx + dy * dy; if (!L2) return null;
+      const t = ((x - z.x1) * dx + (y - z.y1) * dy) / L2; if (t < 0 || t > 1) return null;
+      const L = Math.sqrt(L2); return { d: Math.hypot(x - (z.x1 + dx * t), y - (z.y1 + dy * t)), cx: z.x1 + dx * t, cy: z.y1 + dy * t, tx: dx / L, ty: dy / L };
     }
-    return bw > 0 ? { vx, vy, w: bw } : null;
+    let best = null;
+    for (let i = 1; i < P.length; i++) {
+      const ax = P[i - 1][0], ay = P[i - 1][1], dx = P[i][0] - ax, dy = P[i][1] - ay, L2 = dx * dx + dy * dy; if (!L2) continue;
+      let t = ((x - ax) * dx + (y - ay) * dy) / L2;
+      if ((t < 0 && i === 1) || (t > 1 && i === P.length - 1)) continue;     // ...but a bent one is open only at its two ends
+      t = t < 0 ? 0 : t > 1 ? 1 : t;
+      const qx = ax + dx * t, qy = ay + dy * t, d = Math.hypot(x - qx, y - qy);
+      if (!best || d < best.d) { const L = Math.sqrt(L2); best = { d, cx: qx, cy: qy, tx: dx / L, ty: dy / L }; }
+    }
+    return best;
+  }
+  function streamVelocity(streams, x, y, m) {
+    let bw = 0, vx = 0, vy = 0, nx = 0, ny = 0, off = 0, center = null;
+    for (const z of streams) {
+      const n = nearestOnStream(z, x, y), half = z.width / 2; if (!n || n.d >= half) continue;
+      const wrong = m != null && (z.for === 'heavy' ? m < 2.5 : z.for === 'light' ? m >= 2.5 : false);
+      const r = n.d / half, w = (1 - 0.7 * r * r) * (wrong ? (z.other == null ? 0.4 : z.other) : 1);   // a lane for heavy (or light) particles: others only use it when nothing better is near, so a fork sorts by weight; `other` sets how much they still get
+      if (w > bw) {
+        bw = w; const sp = (z.speed == null ? 120 : z.speed) * w; vx = sp * n.tx; vy = sp * n.ty;
+        off = r; center = z.center == null ? null : z.center;
+        if (n.d > 1e-6) { nx = (n.cx - x) / n.d; ny = (n.cy - y) / n.d; } else { nx = 0; ny = 0; }
+      }
+    }
+    return bw > 0 ? { vx, vy, w: bw, nx, ny, off, center } : null;
   }
   // the active streams of a sim right now (gates decide)
   function activeStreams(sim) {
@@ -864,7 +975,7 @@
     c.parts = sim.parts.map((p) => Object.assign({}, p));
     c.objs = sim.objs.map((o) => Object.assign({}, o));
     c.walls = sim.walls.map((w) => Object.assign({}, w, w.filter ? { filter: Object.assign({}, w.filter) } : {}));
-    c.zones = sim.zones.map((z) => (z.kind === 'switch' ? Object.assign({}, z) : z)); c.wells = sim.wells.slice();
+    c.zones = sim.zones.map((z) => (z.kind === 'switch' || z.kind === 'drain' ? Object.assign({}, z) : z)); c.wells = sim.wells.slice();   // pads and drains change while you play
     c.fx = []; c.toasts = []; c.input = Object.assign({}, sim.input);
     return c;
   }
@@ -879,6 +990,6 @@
     return pts;
   }
 
-  const api = { streamVelocity, activeStreams, cloneSim, predict, CFG, STATES, createSim, step, transition, eject, availableEdges, edgeKeys, LAYOUT, rad, addObj, applyState, regroup, passes, describeFilter };
+  const api = { streamVelocity, nearestOnStream, activeStreams, cloneSim, predict, CFG, STATES, createSim, step, transition, eject, availableEdges, edgeKeys, LAYOUT, rad, addObj, applyState, regroup, passes, describeFilter };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.Quanta = Object.assign(root.Quanta || {}, { sim: api });
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -59,9 +59,16 @@
         gates.forEach((w, i) => { if (!w.open && lg[i]) closed.add(lg[i]); });
         const lsw = level.zones.filter((z) => z.kind === 'switch'), unused = new Set();
         sw.forEach((z, i) => { if (!z.fired && lsw[i]) unused.add(lsw[i]); });
-        f = cache[key] = { goal: buildField(level, closed, (z) => z.kind === 'goal'), sw: unused.size ? buildField(level, closed, (z) => unused.has(z)) : null };
+        const pads = new Set([...unused].filter((z) => z.needs !== 'cargo')), socks = new Set([...lsw].filter((z) => z.needs === 'cargo'));   // a socket counts until it is held
+        f = cache[key] = { goal: buildField(level, closed, (z) => z.kind === 'goal'), sw: pads.size ? buildField(level, closed, (z) => pads.has(z)) : null,
+          sock: socks.size ? buildField(level, closed, (z) => socks.has(z)) : null };
       }
       const dg = f.goal(sim.cx, sim.cy); if (dg < 1e8) return dg;
+      if (f.sock) {                                    // a socket that wants a cargo: bring the swarm to the cargo, and the cargo to the socket
+        let bc = 1e9;
+        for (const o of sim.objs) if (o.kind === 'cargo') { const dc = f.sock(o.x, o.y); if (dc < 1e8) bc = Math.min(bc, 3 * dc + 0.5 * Math.hypot(o.x - sim.cx, o.y - sim.cy)); }
+        if (bc < 1e8) return 3000 + bc;
+      }
       if (f.sw) { const ds = f.sw(sim.cx, sim.cy); if (ds < 1e8) return 3000 + ds; }
       return 1e9;
     };
@@ -70,9 +77,10 @@
   function start(level, opts) {
     opts = opts || {};
     const width = opts.width || 60, tick = opts.tick || 0.25, maxT = opts.maxT || 70, steps = Math.round(tick / DT);
+    const cost = opts.changeCost == null ? 40 : opts.changeCost;     // every state change costs a little (in px of walking distance), so plans stay clean: no flicking back and forth unless it pays
     const seen = new Set();
     const key = (s) => [s.state, Math.round(s.cx / 12), Math.round(s.cy / 12), Math.round(s.vx / 25), Math.round(s.vy / 25), s.parts.some((p) => p.tq != null) ? 1 : 0, Math.round(s.M),
-      s.walls.filter((w) => w.gate).map((w) => (w.open ? 1 : 0)).join('')].join(',');
+      s.walls.filter((w) => w.gate).map((w) => (w.open ? 1 : 0)).join(''), s.objs.filter((o) => o.kind === 'cargo').map((o) => Math.round(o.x / 16) + ':' + Math.round(o.y / 16)).join(' ')].join(',');
     const sim0 = S.createSim(level, opts.seed || 1), h = makeGuide(level), h0 = h(sim0);
     const job = { done: false, result: null, t: 0, best: 1e9, beam: [{ sim: sim0, plan: [], sc: 0 }] };
     job.step = function (ms) {
@@ -90,7 +98,7 @@
             if (c.status === 'won') { job.result = { t: +(job.t + tick).toFixed(2), plan }; job.done = true; return job; }
             if (c.status !== 'play') continue;
             const k2 = key(c); if (seen.has(k2)) continue; seen.add(k2);
-            next.push({ sim: c, plan, sc: -h(c) });
+            next.push({ sim: c, plan, sc: -h(c) - cost * plan.length });
           }
         }
         next.sort((a, b) => b.sc - a.sc);
@@ -99,7 +107,7 @@
         for (const b of next) { const k = b.sim.state; cnt[k] = (cnt[k] || 0) + 1; (cnt[k] <= cap ? keep : rest).push(b); }
         job.beam = keep.concat(rest).slice(0, width); job.beam.sort((a, b) => b.sc - a.sc); job.t += tick;
         if (!job.beam.length) { job.done = true; break; }
-        job.progress = Math.max(0, Math.min(1, 1 - (-job.beam[0].sc) / (h0 || 1)));
+        job.progress = Math.max(0, Math.min(1, 1 - h(job.beam[0].sim) / (h0 || 1)));
         if (Date.now() > until) break;
       }
       return job;

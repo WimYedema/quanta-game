@@ -9,7 +9,7 @@
   const canvas = document.getElementById('c'), ctx = canvas.getContext('2d');
   const ui = document.getElementById('ui');
 
-  let W = 0, H = 0, DPR = 1, scale = 1, ghost = null, ghostsOn = true;
+  let W = 0, H = 0, DPR = 1, scale = 1, ghost = null, ghostsOn = true, showHint = false;
   var sim = null;
   function resize() {
     DPR = Math.min(window.devicePixelRatio || 1, 2); W = window.innerWidth; H = window.innerHeight;
@@ -64,6 +64,7 @@
     if (k === 'w' || k === 'a' || k === 's' || k === 'd') doKey(k);
     else if (k === 'r') startLevel(levelIndex);
     else if (k === 'g') ghostsOn = !ghostsOn;
+    else if (k === 'h') showHint = !showHint;
     else if (k === 'n' || k === 'enter') advance();
     else if (k === ']') startLevel(levelIndex + 1);
     else if (k === '[') startLevel(levelIndex - 1);
@@ -109,6 +110,7 @@
 
   // a field: red chevrons drift the way Plus is pushed, blue ones the way Minus goes (the opposite); stronger fields move faster
   function drawField(z, t) {
+    if (z.gate && !currentOn(z)) { ctx.strokeStyle = 'rgba(160,140,200,0.12)'; ctx.setLineDash([2, 10]); ctx.strokeRect(z.x, z.y, z.w, z.h); ctx.setLineDash([]); return; }   // a field that is off while its gate is the other way
     const len = Math.hypot(z.fx, z.fy) || 1, ux = z.fx / len, uy = z.fy / len, k = z.strength == null ? 1 : z.strength;
     const under = sim.zones.some((c) => c.kind === 'current' && currentOn(c) && c.x < z.x + z.w && c.x + c.w > z.x && c.y < z.y + z.h && c.y + c.h > z.y);   // an active current over a field: the chevrons fade, the stream is what carries you
     ctx.save(); ctx.globalAlpha = under ? 0.3 : 1; ctx.beginPath(); ctx.rect(z.x, z.y, z.w, z.h); ctx.clip();
@@ -141,6 +143,7 @@
   }
   // a stream: a river along a centre line, faster in the middle; it is drawn as a band with water moving along it
   function drawStream(z, t) {
+    if (z.pts) return drawBentStream(z, t);
     const on = currentOn(z), dx = z.x2 - z.x1, dy = z.y2 - z.y1, L = Math.hypot(dx, dy) || 1, ang = Math.atan2(dy, dx), half = z.width / 2, sp = z.speed || 120;
     ctx.save(); ctx.translate((z.x1 + z.x2) / 2, (z.y1 + z.y2) / 2); ctx.rotate(ang);
     if (!on) { ctx.strokeStyle = 'rgba(120,225,215,0.12)'; ctx.setLineDash([2, 10]); ctx.strokeRect(-L / 2, -half, L, z.width); ctx.setLineDash([]); ctx.restore(); return; }
@@ -156,14 +159,62 @@
     }
     ctx.restore();
   }
+  // a bent stream: a band along its polyline, with lanes of dashes that flow along it (offset copies of the centre line)
+  function drawBentStream(z, t) {
+    const on = currentOn(z), P = z.pts, half = z.width / 2, sp = z.speed || 120, n = P.length;
+    const nrm = P.map((p, i) => { const a = P[Math.max(0, i - 1)], b = P[Math.min(n - 1, i + 1)], dx = b[0] - a[0], dy = b[1] - a[1], l = Math.hypot(dx, dy) || 1; return [-dy / l, dx / l]; });
+    const path = (off) => { ctx.beginPath(); P.forEach((p, i) => { const x = p[0] + nrm[i][0] * off, y = p[1] + nrm[i][1] * off; if (i) ctx.lineTo(x, y); else ctx.moveTo(x, y); }); };
+    ctx.save(); ctx.lineJoin = 'round'; ctx.lineCap = 'butt';
+    if (!on) { ctx.strokeStyle = 'rgba(120,225,215,0.12)'; ctx.setLineDash([2, 10]); ctx.lineWidth = 1; path(-half); ctx.stroke(); path(half); ctx.stroke(); ctx.restore(); return; }
+    const tint = z.for === 'heavy' ? '180,140,255' : '110,220,210';
+    for (const [w, a] of [[z.width, 0.05], [z.width * 0.6, 0.06], [z.width * 0.25, 0.06]]) { ctx.strokeStyle = 'rgba(' + tint + ',' + a + ')'; ctx.lineWidth = w; path(0); ctx.stroke(); }
+    const lanes = Math.max(2, Math.round(z.width / 28)); ctx.lineCap = 'round'; ctx.lineWidth = 2.2;
+    for (let i = 0; i < lanes; i++) {
+      const b = -half + (i + 0.5) * (z.width / lanes), prof = 1 - 0.7 * Math.pow(b / half, 2), dash = 8 + 14 * prof;
+      ctx.strokeStyle = (z.for === 'heavy' ? 'rgba(200,170,255,' : 'rgba(150,240,230,') + (0.16 + 0.3 * prof) + ')';
+      ctx.setLineDash([dash, 54 - dash]); ctx.lineDashOffset = -(t * sp * prof * 0.9 + i * 17); path(b); ctx.stroke();
+    }
+    ctx.setLineDash([]); ctx.lineDashOffset = 0; ctx.restore();
+  }
+  // a drain: dark while it is hungry, paler as it fills; tinted by the charge it swallowed (which nudges like charges aside)
+  function drawDrain(z, t) {
+    const cap = z.cap == null ? S.CFG.DRAIN_CAP : z.cap, f = cap > 0 ? Math.min(1, (z.fill || 0) / cap) : 0, fl = z.flash || 0, full = cap > 0 && f > 0.85;
+    const qc = Math.abs(z.q || 0) > 0.3 ? (z.q > 0 ? '255,106,85' : '74,163,255') : null;
+    ctx.save(); ctx.shadowColor = '#ff4a3c'; ctx.shadowBlur = (1 - f) * 16 + 18 * fl;
+    ctx.fillStyle = 'rgba(255,70,60,' + (0.08 + 0.22 * (1 - f) + 0.3 * fl) + ')'; ctx.fillRect(z.x, z.y, z.w, z.h); ctx.restore();
+    if (cap > 0) { ctx.fillStyle = qc ? 'rgba(' + qc + ',0.45)' : 'rgba(200,190,210,0.35)'; ctx.fillRect(z.x, z.y + z.h * (1 - f), z.w, z.h * f); }   // how full it is
+    if (qc) { ctx.strokeStyle = 'rgba(' + qc + ',' + Math.min(0.8, Math.abs(z.q) / 6) + ')'; ctx.lineWidth = 3; ctx.strokeRect(z.x - 3, z.y - 3, z.w + 6, z.h + 6); ctx.lineWidth = 1; }
+    ctx.strokeStyle = full ? 'rgba(200,190,210,0.5)' : 'rgba(255,100,90,0.7)'; ctx.setLineDash([5, 4]); ctx.strokeRect(z.x, z.y, z.w, z.h); ctx.setLineDash([]);
+    // a whirl in the middle, slower as it fills
+    const cx = z.x + z.w / 2, cy = z.y + z.h / 2, r = Math.min(z.w, z.h) * 0.3;
+    ctx.strokeStyle = 'rgba(255,150,140,' + (0.7 - 0.5 * f) + ')'; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.arc(cx, cy, r, t * 5 * (1 - f), t * 5 * (1 - f) + 4.2); ctx.stroke(); ctx.lineWidth = 1;
+    ctx.fillStyle = full ? 'rgba(210,200,220,0.85)' : 'rgba(255,140,130,0.9)'; ctx.font = '11px system-ui'; ctx.textAlign = 'center';
+    ctx.fillText(cap <= 0 ? 'DRAIN' : full ? 'FULL' : 'DRAIN', cx, z.y - 6); ctx.textAlign = 'left';
+  }
+  // cargo: a big body you move. Its charge decides how you move it (Plus pushes a + cargo away, Minus pulls it close), heavy particles bump it
+  function drawCargo(o, t) {
+    const c = o.q > 0.15 ? '#ff6a55' : o.q < -0.15 ? '#4aa3ff' : '#cdd6e4', k = Math.min(1, Math.abs(o.q) / Math.max(1, o.m));
+    ctx.save(); ctx.shadowColor = c; ctx.shadowBlur = 10 + 14 * k;
+    ctx.fillStyle = rgba(c, 0.20 + 0.25 * k); ctx.beginPath(); ctx.arc(o.x, o.y, o.r, 0, 6.2832); ctx.fill(); ctx.restore();
+    ctx.strokeStyle = c; ctx.lineWidth = 2.5; ctx.beginPath(); ctx.arc(o.x, o.y, o.r, 0, 6.2832); ctx.stroke();
+    ctx.setLineDash([3, 4]); ctx.lineWidth = 1.5; ctx.beginPath(); ctx.arc(o.x, o.y, o.r - 5, t * 0.8, t * 0.8 + 6.2832); ctx.stroke(); ctx.setLineDash([]); ctx.lineWidth = 1;
+    ctx.fillStyle = c; ctx.font = '700 ' + Math.round(o.r * 0.95) + 'px system-ui'; ctx.textAlign = 'center';
+    ctx.fillText(o.q > 0.15 ? '+' : o.q < -0.15 ? '−' : '○', o.x, o.y + o.r * 0.33); ctx.textAlign = 'left';
+    if (o.chargeable) { ctx.fillStyle = 'rgba(220,230,255,0.6)'; ctx.font = '9px system-ui'; ctx.textAlign = 'center'; ctx.fillText('takes charge', o.x, o.y + o.r + 12); ctx.textAlign = 'left'; }
+  }
   const GC = Q.builder.GATE_COLORS;
   // a switch pad: coloured like the gate it moves, marked with the charge it reacts to
   function drawSwitch(z, t) {
     const gid = z.acts && z.acts[0] ? z.acts[0].gate : 'a', c = GC[gid] || '#fff', fl = z.flash || 0, pulse = 0.5 + 0.5 * Math.sin(t * 4);
-    const nc = z.needs === 'P' ? '#ff6a55' : z.needs === 'M' ? '#4aa3ff' : z.needs === 'D' ? '#b48cff' : '#cdd6e4', glyph = z.needs === 'P' ? '+' : z.needs === 'M' ? '−' : z.needs === 'D' ? 'D' : '•';
+    const nc = z.needs === 'P' ? '#ff6a55' : z.needs === 'M' ? '#4aa3ff' : z.needs === 'D' ? '#b48cff' : '#cdd6e4', glyph = z.needs === 'P' ? '+' : z.needs === 'M' ? '−' : z.needs === 'D' ? 'D' : z.needs === 'cargo' ? '◎' : '•';
     ctx.save(); ctx.shadowColor = c; ctx.shadowBlur = 14 + 20 * fl;
     ctx.fillStyle = rgba(c, 0.14 + 0.10 * pulse + 0.5 * fl); ctx.fillRect(z.x, z.y, z.w, z.h); ctx.restore();
-    ctx.strokeStyle = rgba(c, 0.9); ctx.lineWidth = 2; ctx.setLineDash([2, 5]); ctx.strokeRect(z.x, z.y, z.w, z.h); ctx.setLineDash([]); ctx.lineWidth = 1;
+    ctx.strokeStyle = rgba(c, 0.9); ctx.lineWidth = 2; ctx.setLineDash(z.hold ? [] : [2, 5]); ctx.strokeRect(z.x, z.y, z.w, z.h); ctx.setLineDash([]); ctx.lineWidth = 1;
+    if (z.hold) {                                                   // a hold pad: solid outline, and a bar of how much is on it now
+      const need = z.need || (z.needs === 'cargo' ? 1 : 4), k = Math.min(1, (z.cnt || 0) / need);
+      ctx.fillStyle = rgba(c, 0.55); ctx.fillRect(z.x, z.y + z.h + 4, z.w * k, 4);
+      ctx.fillStyle = rgba(c, 0.9); ctx.font = '600 10px system-ui'; ctx.fillText(z.on ? 'HELD' : 'HOLD', z.x + 3, z.y - 5);
+    }
     ctx.fillStyle = nc; ctx.font = '700 22px system-ui'; ctx.textAlign = 'center';
     const n = Math.max(1, Math.floor(Math.max(z.w, z.h) / 70));
     for (let i = 0; i < n; i++) { const fx = z.w >= z.h ? z.x + (i + 0.5) * z.w / n : z.x + z.w / 2, fy = z.w >= z.h ? z.y + z.h / 2 + 7 : z.y + (i + 0.5) * z.h / n + 7; ctx.fillText(glyph, fx, fy); }
@@ -175,6 +226,10 @@
   }
   function drawGate(w, t) {
     const c = GC[w.gate] || '#fff';
+    if (w.closeAfter && !!w.open !== !!w.startOpen) {               // a timed gate: a bar runs down until it swings back
+      const k = Math.max(0, 1 - (w.openT || 0) / w.closeAfter);
+      ctx.fillStyle = rgba(c, 0.8); ctx.fillRect(w.x, w.y - 7, w.w * k, 3);
+    }
     if (w.open) { ctx.strokeStyle = rgba(c, 0.35); ctx.setLineDash([3, 6]); ctx.strokeRect(w.x, w.y, w.w, w.h); ctx.setLineDash([]); return; }
     ctx.fillStyle = rgba(c, 0.22 + 0.10 * Math.sin(t * 3 + w.y * 0.01)); ctx.fillRect(w.x, w.y, w.w, w.h);
     ctx.save(); ctx.beginPath(); ctx.rect(w.x, w.y, w.w, w.h); ctx.clip(); ctx.strokeStyle = rgba(c, 0.55); ctx.beginPath();
@@ -202,10 +257,8 @@
       } else if (z.kind === 'force') {
         const c = STATES[z.to].color; ctx.fillStyle = rgba(c, 0.09); ctx.fillRect(z.x, z.y, z.w, z.h);
         ctx.fillStyle = rgba(c, 0.9); ctx.font = '600 12px system-ui'; ctx.fillText('FIELD · you become ' + STATES[z.to].name, z.x + 10, z.y + 18);
-      } else if (z.kind === 'drain') {
-        ctx.fillStyle = 'rgba(255,70,60,0.12)'; ctx.fillRect(z.x, z.y, z.w, z.h); ctx.strokeStyle = 'rgba(255,100,90,0.6)'; ctx.setLineDash([6, 6]); ctx.strokeRect(z.x, z.y, z.w, z.h); ctx.setLineDash([]);
-        ctx.fillStyle = 'rgba(255,140,130,0.9)'; ctx.font = '13px system-ui'; ctx.fillText('DRAIN · lost', z.x + 10, z.y + z.h - 10);
-      } else if (z.kind === 'goal') {
+      } else if (z.kind === 'drain') drawDrain(z, t);
+      else if (z.kind === 'goal') {
         const pulse = 0.5 + 0.5 * Math.sin(t * 2.5);
         ctx.fillStyle = 'rgba(80,255,160,' + (0.10 + 0.08 * pulse) + ')'; ctx.fillRect(z.x, z.y, z.w, z.h);
         ctx.strokeStyle = 'rgba(80,255,160,0.8)'; ctx.lineWidth = 2; ctx.strokeRect(z.x, z.y, z.w, z.h); ctx.lineWidth = 1;
@@ -244,7 +297,10 @@
         ctx.strokeStyle = w.q ? 'rgba(' + (w.q > 0 ? '255,106,85' : '74,163,255') + ',0.55)' : '#2f3b58'; ctx.strokeRect(w.x, w.y, w.w, w.h);
       }
     }
-    for (const o of sim.objs) { ctx.fillStyle = o.q > 0 ? '#ff6a55' : o.q < 0 ? '#4aa3ff' : 'rgba(205,214,228,0.75)'; ctx.beginPath(); ctx.arc(o.x, o.y, o.r, 0, 6.2832); ctx.fill(); }
+    for (const o of sim.objs) {
+      if (o.kind === 'cargo') { drawCargo(o, t); continue; }
+      ctx.fillStyle = o.q > 0 ? '#ff6a55' : o.q < 0 ? '#4aa3ff' : 'rgba(205,214,228,0.75)'; ctx.beginPath(); ctx.arc(o.x, o.y, o.r, 0, 6.2832); ctx.fill();
+    }
 
     drawPreview();
 
@@ -266,9 +322,10 @@
     // the swarm
     const st = STATES[sim.state], col = st.color;
     ctx.save(); ctx.globalCompositeOperation = 'lighter';
-    for (const p of sim.parts) { ctx.globalAlpha = 0.16; ctx.fillStyle = p.oc || col; ctx.beginPath(); ctx.arc(p.x, p.y, S.rad(p.m) * 2.3, 0, 6.2832); ctx.fill(); }
+    for (const p of sim.parts) { if (p.stray) continue; ctx.globalAlpha = 0.16; ctx.fillStyle = p.oc || col; ctx.beginPath(); ctx.arc(p.x, p.y, S.rad(p.m) * 2.3, 0, 6.2832); ctx.fill(); }
     ctx.restore();
-    for (const p of sim.parts) { ctx.fillStyle = p.oc || col; ctx.beginPath(); ctx.arc(p.x, p.y, S.rad(p.m), 0, 6.2832); ctx.fill(); }
+    for (const p of sim.parts) { ctx.globalAlpha = p.stray ? 0.45 : 1; ctx.fillStyle = p.oc || col; ctx.beginPath(); ctx.arc(p.x, p.y, S.rad(p.m), 0, 6.2832); ctx.fill(); }   // a stray is out of the cloud's reach: faint, no glow
+    ctx.globalAlpha = 1;
     if (sim.state === 'P' || sim.state === 'M') {
       ctx.fillStyle = 'rgba(10,12,20,0.75)'; ctx.font = 'bold 9px system-ui';
       for (const p of sim.parts) if (p.m >= 0.9) ctx.fillText(p.q > 0 ? '+' : '−', p.x - 2.5, p.y + 3);
@@ -374,9 +431,14 @@
       ctx.globalAlpha = Math.min(1, (3.2 - (sim.t - last.t)) * 2); ctx.font = '600 15px system-ui'; ctx.textAlign = 'center'; ctx.fillStyle = '#fff2c8';
       ctx.fillText(last.text, W / 2, W < 600 ? 170 : 70); ctx.textAlign = 'left'; ctx.globalAlpha = 1;
     }
-    if (sim.t < 25 && sim.status === 'play') {
-      ctx.globalAlpha = Math.min(1, (25 - sim.t) / 4); ctx.font = '13px system-ui'; ctx.fillStyle = '#b9c6de';
-      wrap(L.hint, 40, H - (W < 600 ? 150 : 90), Math.min(W - 60, 560), 18); ctx.globalAlpha = 1;
+    // the hint: in a box at the top, until a few seconds after your first state change (or 14 s); H shows it again
+    if (sim.firstChangeT == null && sim.state !== L.startState) sim.firstChangeT = sim.t;
+    const hintEnd = showHint ? Infinity : Math.min(14, sim.firstChangeT != null ? sim.firstChangeT + 3 : 14);
+    if (L.hint && sim.t < hintEnd && sim.status === 'play') {
+      ctx.globalAlpha = Math.min(1, (hintEnd - sim.t) / 1.5); ctx.font = '13px system-ui';
+      const mw = Math.min(W - 210, 520), lines = wrapLines(L.hint, mw), bh = lines.length * 17 + 14, by = W < 600 ? 160 : 84;
+      ctx.fillStyle = 'rgba(8,11,18,0.82)'; roundRect(14, by, mw + 20, bh, 8); ctx.fill();
+      ctx.fillStyle = '#c3cfe5'; lines.forEach((l, i) => ctx.fillText(l, 24, by + 20 + i * 17)); ctx.globalAlpha = 1;
     }
     if (sim.status !== 'play') {
       ctx.fillStyle = 'rgba(5,8,14,0.6)'; ctx.fillRect(0, 0, W, H); ctx.textAlign = 'center';
@@ -386,6 +448,11 @@
       ctx.fillText(sim.status === 'won' ? 'Mass ' + sim.M.toFixed(1) + ' · ' + sim.t.toFixed(1) + ' s' + (sim.newBest ? ' · new best!' : sim.best ? ' · best ' + sim.best.toFixed(1) + ' s' : '') + ' — tap or press N to play again' : 'Tap or press R to try again', W / 2, H / 2 + 22);
       ctx.textAlign = 'left';
     }
+  }
+  function wrapLines(text, maxW) {
+    const out = []; let line = '';
+    for (const w of text.split(' ')) { const test = line ? line + ' ' + w : w; if (ctx.measureText(test).width > maxW && line) { out.push(line); line = w; } else line = test; }
+    if (line) out.push(line); return out;
   }
   function wrap(text, x, y, maxW, lh) {
     const words = text.split(' '); let line = ''; const lines = [];
