@@ -368,14 +368,18 @@ console.log('ghosts: the stored plans replay to a win');
   }
 }
 
-console.log('crowd: packs follow the plan with mistakes, so some get through and some do not');
+console.log('crowd: only the player works the pads; stuck packs cycle until the gates are open');
 {
   const Gh = require('../src/ghost.js'), plans = globalThis.Quanta.ghostPlans;
-  for (const L of levels.filter((l) => !l.custom)) {
-    const c = Gh.crowd(L, plans[L.name], { seed: 3 }); for (let i = 0; i < 60 * 150; i++) c.step(DT);
-    ok(c.won >= 2 && c.lost >= 2, L.name + ': ' + c.won + ' got through, ' + c.lost + ' did not');
-    ok(c.packs.length <= c.max, 'the crowd stays within its size');
-  }
+  const run2 = (L, gates, secs) => { const c = Gh.crowd(L, plans[L.name], { seed: 3 }); for (let i = 0; i < 60 * secs; i++) c.step(DT, gates); return c; };
+  const R = levels[2], P2 = levels[1];
+  const shut = run2(R, { a: false }, 120), opened = run2(R, { a: true }, 120);
+  ok(shut.won === 0 && shut.cycled >= 3, 'Relay, gate shut: nobody gets through, ' + shut.cycled + ' cycled back');
+  ok(opened.won >= 3, 'Relay, gate opened by the player: the flow gets through (' + opened.won + ')');
+  const pts0 = run2(P2, { a: true, b: false }, 120);
+  ok(pts0.won === 0 && pts0.cycled >= 3, 'Points, as set at the start: nobody gets through, ' + pts0.cycled + ' cycled back');
+  const co = Gh.crowd(levels[0], plans.Coast, { seed: 3 }); for (let i = 0; i < 60 * 150; i++) co.step(DT);
+  ok(co.won >= 3 && co.cycled >= 2 && co.packs.length <= co.max, 'Coast: some get through (' + co.won + '), some go round again (' + co.cycled + ')');
 }
 
 // ------------------------------------------------------------------ levels 2 and 3

@@ -221,7 +221,7 @@
       ctx.save(); ctx.globalCompositeOperation = 'lighter';
       for (const pk of ghost.packs) {
         const gs = pk.sim, gc = STATES[gs.state].color, fade = pk.out ? Math.max(0, 1 - pk.fade / 2) : Math.min(1, gs.t / 0.8);
-        const lost = pk.out && gs.status !== 'won';
+        const lost = pk.out === 2;
         for (const p of gs.parts) { const r = S.rad(p.m); ctx.fillStyle = gc; ctx.globalAlpha = 0.05 * fade; ctx.beginPath(); ctx.arc(p.x, p.y, r * 2.1, 0, 6.2832); ctx.fill(); ctx.globalAlpha = (lost ? 0.14 : 0.26) * fade; ctx.beginPath(); ctx.arc(p.x, p.y, r * 0.8, 0, 6.2832); ctx.fill(); }
       }
       ctx.restore();
@@ -364,7 +364,7 @@
     const deciding = (swipe.on || keys.has('shift')) && sim.status === 'play';
     slow += ((deciding ? 1 : 0) - slow) * Math.min(1, dt * 10);
     acc += dt * (1 - 0.85 * slow);                                        // slow motion while you decide
-    while (acc >= 1 / 60) { S.step(sim, 1 / 60); if (ghost) ghost.step(1 / 60); acc -= 1 / 60; }
+    while (acc >= 1 / 60) { S.step(sim, 1 / 60); if (ghost) { const gt = {}; for (const w of sim.walls) if (w.gate) gt[w.gate] = !!w.open; ghost.step(1 / 60, gt); } acc -= 1 / 60; }
     if (sim.status === 'play' && (!preview || sim.t - previewAt > (deciding ? 0.12 : 0.5))) refreshPreview();
     buildButtons();
     if (sim.status === 'won' && !sim.recorded) {
@@ -382,7 +382,7 @@
     drawWorld(sim.t);
     ctx.restore();
     drawHUD(sim.t);
-    if (ghost && ghostsOn && ghost.won + ghost.lost > 0) { ctx.font = '12px system-ui'; ctx.fillStyle = 'rgba(160,175,205,0.7)'; ctx.fillText('the flow: ' + ghost.won + ' of ' + (ghost.won + ghost.lost) + ' got through', 16, H - 48); }
+    if (ghost && ghostsOn && ghost.won + ghost.cycled > 0) { ctx.font = '12px system-ui'; ctx.fillStyle = 'rgba(160,175,205,0.7)'; ctx.fillText('the flow: ' + ghost.won + ' got through, ' + ghost.cycled + ' went round again', 16, H - 48); }
     requestAnimationFrame(frame);
   }
   requestAnimationFrame(frame);
