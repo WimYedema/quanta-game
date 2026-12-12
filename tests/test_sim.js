@@ -416,6 +416,32 @@ console.log('level "Fork": charge decides the branch');
   ok(run4([[0.1, 'N'], [1, 'M']], 1).drained > 5, 'and the drain counts what it takes');
 }
 
+console.log('level "Sort": a door for Minus, then the lanes sort by weight');
+{
+  const SORT = levels[4], run5 = (f, seedN) => { const s = S.createSim(SORT, seedN), go = (to) => { const e = S.availableEdges(s).indexOf(to); return e >= 0 && S.transition(s, e, false); };
+    for (let k = 0; k < 60 * 70 && s.status === 'play'; k++) { f(s, go, k); S.step(s, DT); } return s; };
+  const right = (s, go, k) => { if (k === 6) go('M'); if (s.state === 'M' && s.cy < 1500 && s.cy > 1000) go('D'); };
+  let w = 0; for (let i = 1; i <= 6; i++) if (run5(right, i).status === 'won') w++;
+  ok(w >= 5, 'Minus through the door, then Dense for the fork wins ' + w + '/6');
+  ok(run5((s, go, k) => { if (k === 6) go('M'); }, 1).status === 'dead', 'Minus all the way: the light lane ends in the drain');
+  ok(run5(() => {}, 1).status === 'play', 'Neutral cannot pass the door');
+  const { activeStreams, streamVelocity } = S, st = activeStreams(S.createSim(SORT, 1));
+  const vl = streamVelocity(st, 320, 1300, 1), vh = streamVelocity(st, 320, 1300, 5);
+  ok(vl && vh && vl.vx < 0 && vh.vx > 0, 'at the fork the water takes light particles left and heavy ones right (' + (vl && vl.vx.toFixed(0)) + ', ' + (vh && vh.vx.toFixed(0)) + ')');
+}
+console.log('tracers: specks carried by the same water');
+{
+  const F = require('../src/flow.js'), spec = globalThis.Quanta.flowRoutes, tr = (L, sim, secs, seed) => { const f = F.tracers(L, spec[L.name], { seed: seed || 5 }); for (let i = 0; i < 60 * secs; i++) f.step(DT, sim); return f; };
+  const FORKL = levels[3], f1 = tr(FORKL, S.createSim(FORKL, 1), 60);
+  ok(f1.won > 5 && f1.cycled > 5, 'Fork: some specks reach the exit and some the drain (' + f1.won + ', ' + f1.cycled + ')');
+  const RL = levels[2], shut = S.createSim(RL, 1), open = S.createSim(RL, 1); open.walls.find((w) => w.gate).open = true;
+  const a = tr(RL, shut, 40), b = tr(RL, open, 40);
+  ok(a.won === 0 && b.won > 5, 'Relay: with the gate shut no speck reaches the exit, with it open they do (' + a.won + ' vs ' + b.won + ')');
+  const SL = levels[4], f3 = tr(SL, S.createSim(SL, 1), 60);
+  ok(f3.won > 0 && f3.cycled > 0, 'Sort: specks of one weight reach the exit, the others the drain (' + f3.won + ', ' + f3.cycled + ')');
+  const t0 = f1.marks.find((m) => m.mode === 'go'); const trail = f1.trail(t0, 9, 1.1); ok(trail.length >= 2 && trail.every((p) => isFinite(p.x) && 'NPMD'.includes(p.st)), 'a speck has a trail with a state');
+}
+
 // ------------------------------------------------------------------ levels 2 and 3
 const POINTS = levels[1], RELAY = levels[2];
 // a human-like script for a level: acts when the swarm is somewhere, looking every 0.1 s

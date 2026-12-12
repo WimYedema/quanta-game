@@ -27,6 +27,7 @@
       if (w.gate) { if (closed.has(w)) mark(w, block); continue; }
       mark(w, solid); mark(w, block, 0);          // the wall itself cannot be crossed; its margin is only costly
     }
+    for (const z of level.zones) if (z.kind === 'drain') mark(z, block, 0);                 // a drain is a dead end: the way to the exit does not go through it
     for (const z of level.zones) if (targets(z)) {
       for (let y = Math.max(0, Math.floor(z.y / CELL)); y <= Math.min(gh - 1, Math.floor((z.y + z.h) / CELL)); y++)
         for (let x = Math.max(0, Math.floor(z.x / CELL)); x <= Math.min(gw - 1, Math.floor((z.x + z.w) / CELL)); x++) goal[y * gw + x] = 1;
@@ -92,7 +93,11 @@
             next.push({ sim: c, plan, sc: -h(c) });
           }
         }
-        next.sort((a, b) => b.sc - a.sc); job.beam = next.slice(0, width); job.t += tick;
+        next.sort((a, b) => b.sc - a.sc);
+        // keep the beam varied: no single state may take more than half of it, or the states that only pay off later (Dense after a door) are crowded out
+        const cap = Math.ceil(width / 2), cnt = {}, keep = [], rest = [];
+        for (const b of next) { const k = b.sim.state; cnt[k] = (cnt[k] || 0) + 1; (cnt[k] <= cap ? keep : rest).push(b); }
+        job.beam = keep.concat(rest).slice(0, width); job.beam.sort((a, b) => b.sc - a.sc); job.t += tick;
         if (!job.beam.length) { job.done = true; break; }
         job.progress = Math.max(0, Math.min(1, 1 - (-job.beam[0].sc) / (h0 || 1)));
         if (Date.now() > until) break;

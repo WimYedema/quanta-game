@@ -35,7 +35,8 @@
   function startLevel(i) {
     levelIndex = (i + levels.length) % levels.length; keyHint();
     sim = S.createSim(levels[levelIndex], (Math.random() * 1e9) | 0);
-    ghost = Q.flow && Q.flowRoutes && Q.flowRoutes[sim.level.name] ? Q.flow.create(sim.level, Q.flowRoutes[sim.level.name], { seed: (Math.random() * 1e9) | 0 }) : null;
+    const hasStreams = sim.zones.some((z) => z.kind === 'stream');
+    ghost = Q.flow && Q.flowRoutes && Q.flowRoutes[sim.level.name] ? (hasStreams ? Q.flow.tracers : Q.flow.create)(sim.level, Q.flowRoutes[sim.level.name], { seed: (Math.random() * 1e9) | 0 }) : null;
     updateScale(); cam.x = sim.level.size.w / 2; cam.y = sim.cy - 120; uiKey = ''; preview = null; slow = 0; sim.best = readBest(levelIndex);
     try { history.replaceState(null, '', '?level=' + (levelIndex + 1)); } catch (e) { /* file:// */ }
   }
@@ -146,10 +147,11 @@
     ctx.beginPath(); ctx.rect(-L / 2, -half, L, z.width); ctx.clip();
     const g = ctx.createLinearGradient(0, -half, 0, half); g.addColorStop(0, 'rgba(110,220,210,0.03)'); g.addColorStop(0.5, 'rgba(110,220,210,0.12)'); g.addColorStop(1, 'rgba(110,220,210,0.03)');
     ctx.fillStyle = g; ctx.fillRect(-L / 2, -half, L, z.width);
+    if (z.for) { ctx.fillStyle = z.for === 'heavy' ? 'rgba(180,140,255,0.10)' : 'rgba(255,255,255,0.05)'; ctx.fillRect(-L / 2, -half, L, z.width); }
     ctx.lineCap = 'round'; const lanes = Math.max(2, Math.round(z.width / 28));
     for (let i = 0; i < lanes; i++) {
       const b = -half + (i + 0.5) * (z.width / lanes), prof = 1 - 0.7 * Math.pow(b / half, 2), gap = 54, off = (t * sp * prof * 0.9 + i * 17) % gap;
-      ctx.strokeStyle = 'rgba(150,240,230,' + (0.16 + 0.3 * prof) + ')'; ctx.lineWidth = 2.2;
+      ctx.strokeStyle = (z.for === 'heavy' ? 'rgba(200,170,255,' : 'rgba(150,240,230,') + (0.16 + 0.3 * prof) + ')'; ctx.lineWidth = 2.2;
       for (let a = -L / 2 - gap; a < L / 2 + gap; a += gap) { const x = a + off; ctx.beginPath(); ctx.moveTo(x, b); ctx.lineTo(x + 8 + 14 * prof, b); ctx.stroke(); }
     }
     ctx.restore();
@@ -241,10 +243,11 @@
     if (ghost && ghostsOn) {
       ctx.save(); ctx.globalCompositeOperation = 'lighter'; ctx.lineCap = 'round'; ctx.lineWidth = 2.8;
       for (const m of ghost.marks) {
-        const tr = ghost.trail(m, 9, 1.1, m.tr || (m.tr = [])), fade = (m.mode === 'back' || m.mode === 'done') ? Math.max(0, 1 - m.fade / 1.3) : Math.min(1, m.u / 0.6 + 0.2);
+        const tr = ghost.trail(m, 9, 1.1, m.tr || (m.tr = [])), out = m.mode !== 'go' && m.mode !== 'wait', lostM = m.mode === 'back' || m.mode === 'drained' || m.mode === 'stalled', fade = out ? Math.max(0, 1 - m.fade / 1.3) : Math.min(1, (m.u != null ? m.u / 0.6 : m.age / 0.6) + 0.2);
+        if (tr.length < 2) continue;
         const d = Math.hypot(tr[0].x - sim.cx, tr[0].y - sim.cy), prox = 0.35 + 0.65 * Math.max(0, Math.min(1, 1 - (d - 300) / 600));   // close to you the hint is clear, far away only a hint of flow
-        for (let k = 0; k < 8; k++) {
-          ctx.strokeStyle = STATES[tr[k].st].color; ctx.globalAlpha = (m.mode === 'back' ? 0.14 : 0.32) * fade * prox * (1 - k / 9);
+        for (let k = 0; k < tr.length - 1; k++) {
+          ctx.strokeStyle = STATES[tr[k].st].color; ctx.globalAlpha = (lostM ? 0.14 : 0.32) * fade * prox * (1 - k / tr.length);
           ctx.beginPath(); ctx.moveTo(tr[k].x, tr[k].y); ctx.lineTo(tr[k + 1].x, tr[k + 1].y); ctx.stroke();
         }
       }
@@ -389,7 +392,7 @@
     const deciding = (swipe.on || keys.has('shift')) && sim.status === 'play';
     slow += ((deciding ? 1 : 0) - slow) * Math.min(1, dt * 10);
     acc += dt * (1 - 0.85 * slow);                                        // slow motion while you decide
-    while (acc >= 1 / 60) { S.step(sim, 1 / 60); if (ghost) { const gt = {}; for (const w of sim.walls) if (w.gate) gt[w.gate] = !!w.open; ghost.step(1 / 60, gt); } acc -= 1 / 60; }
+    while (acc >= 1 / 60) { S.step(sim, 1 / 60); if (ghost) { if (ghost.tracer) ghost.step(1 / 60, sim); else { const gt = {}; for (const w of sim.walls) if (w.gate) gt[w.gate] = !!w.open; ghost.step(1 / 60, gt); } } acc -= 1 / 60; }
     if (sim.status === 'play' && (!preview || sim.t - previewAt > (deciding ? 0.12 : 0.5))) refreshPreview();
     buildButtons();
     if (sim.status === 'won' && !sim.recorded) {

@@ -10,7 +10,7 @@ for (const L of levels.filter((l) => !l.custom)) {
   for (let m = 0; m < (1 << ids.length); m++) {
     const cfg = ids.map((g, i) => (m >> i & 1 ? 'o' : 'c')).join(''), isMain = cfg === spec.main;
     const lv = Object.assign({}, L, { walls: L.walls.map((w) => (w.gate ? Object.assign({}, w, { startOpen: cfg[ids.indexOf(w.gate)] === 'o' }) : w)) });
-    const r = Solver.solve(lv, { width: 60, maxT: isMain ? 90 : 50 });
+    const r = isMain && L.hintPlan ? { plan: L.hintPlan, t: 0 } : Solver.solve(lv, { width: 60, maxT: isMain ? 90 : 50 });
     if (!r) { console.log(L.name, cfg, 'no plan'); continue; }
     const g = Ghost.make(lv, r.plan, 1), pts = [];
     for (let i = 0; i < 60 * 120 && g.sim.status === 'play'; i++) { g.step(1 / 60); if (i % 12 === 0) pts.push([Math.round(g.sim.cx), Math.round(g.sim.cy), g.sim.state]); }

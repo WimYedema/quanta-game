@@ -72,6 +72,7 @@
   ITEMS.stream = { label: 'Stream (a river: carries you along, you steer inside it)', fields: [
     { k: 'x1', l: 'from x', t: 'num', d: 320 }, { k: 'y1', l: 'from y', t: 'num', d: 1900 }, { k: 'x2', l: 'to x', t: 'num', d: 320 }, { k: 'y2', l: 'to y', t: 'num', d: 1500 },
     { k: 'width', l: 'width', t: 'num', d: 180 }, { k: 'speed', l: 'speed (px/s)', t: 'num', d: 130 },
+    { k: 'for', l: 'lane for', t: 'sel', d: 'all', o: [['all', 'everything'], ['heavy', 'heavy (Dense) particles: they prefer it at a fork'], ['light', 'light particles: they prefer it at a fork']] },
     { k: 'gate', l: 'runs depending on gate', t: 'sel', d: '', o: [['', '(always)']].concat(GATE_IDS) }, { k: 'when', l: '...while that gate is', t: 'sel', d: 'closed', o: [['closed', 'closed'], ['open', 'open']] }] };
   ITEMS.current = { label: 'Current (drags everything, heavy ones resist)', fields: [
     { k: 'x', l: 'from x', t: 'num', d: 0 }, { k: 'y', l: 'y (top)', t: 'num', d: 1000 }, { k: 'w', l: 'width', t: 'num', d: 640 }, { k: 'h', l: 'height', t: 'num', d: 300 },
@@ -120,6 +121,7 @@
       } else if (it.type === 'stream') {
         const x1 = num(v.x1, 320), y1 = num(v.y1, 1900), x2 = num(v.x2, 320), y2 = num(v.y2, 1500), wd = Math.max(40, num(v.width, 180));
         const z = { kind: 'stream', x1, y1, x2, y2, width: wd, speed: num(v.speed, 130), x: Math.min(x1, x2) - wd / 2, y: Math.min(y1, y2) - wd / 2, w: Math.abs(x2 - x1) + wd, h: Math.abs(y2 - y1) + wd };
+        if (v.for === 'heavy' || v.for === 'light') z.for = v.for;
         if (v.gate) { z.gate = String(v.gate); z.when = v.when === 'open' ? 'open' : 'closed'; }
         zones.push(z);
       } else if (it.type === 'gate') {

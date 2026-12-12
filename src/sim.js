@@ -476,20 +476,12 @@
         else { p.ax += k * z.fx / p.m; p.ay += k * z.fy / p.m; }       // a current drags everything, and heavy particles resist
       }
     }
-    // streams: a river along a centre line from (x1,y1) to (x2,y2), `width` wide, fastest in the middle. It pulls a particle towards the water's velocity,
-    // which gives a top speed, carries a swarm round with it and lets heavy particles lag and run wide. Where streams overlap, the one whose centre line is nearer wins, so a fork divides the swarm.
+    // streams: see streamVelocity. The pull is towards the water's velocity, so there is a top speed and a swarm is carried round bends.
     {
       const streams = sim.zones.filter((z) => z.kind === 'stream' && zoneOn(z));
       if (streams.length) for (const p of P) {
-        let bw = 0, tx = 0, ty = 0;
-        for (const z of streams) {
-          const dx = z.x2 - z.x1, dy = z.y2 - z.y1, L2 = dx * dx + dy * dy; if (!L2) continue;
-          const t = ((p.x - z.x1) * dx + (p.y - z.y1) * dy) / L2; if (t < 0 || t > 1) continue;
-          const d = Math.hypot(p.x - (z.x1 + dx * t), p.y - (z.y1 + dy * t)), half = z.width / 2; if (d >= half) continue;
-          const w = 1 - 0.7 * (d / half) * (d / half);
-          if (w > bw) { bw = w; const L = Math.sqrt(L2), sp = (z.speed == null ? 120 : z.speed) * w; tx = sp * dx / L; ty = sp * dy / L; }     // the stream whose centre line is nearest wins, so a split really divides the swarm
-        }
-        if (bw > 0) { const k = CFG.STREAM_K * bw / Math.pow(p.m, 0.3); p.ax += k * (tx - p.vx); p.ay += k * (ty - p.vy); }
+        const f = streamVelocity(streams, p.x, p.y, p.m);
+        if (f) { const k = CFG.STREAM_K * f.w / Math.pow(p.m, 0.3); p.ax += k * (f.vx - p.vx); p.ay += k * (f.vy - p.vy); }
       }
     }
     // gravity wells: acceleration independent of mass
@@ -844,6 +836,27 @@
   }
 
   // ---- look-ahead: copy a sim (cheaply) and run it forward. Used for the path preview and by the solver in the tests.
+  // The water at a point: a river runs along a centre line from (x1,y1) to (x2,y2), `width` wide, fastest in the middle (w=1 at the centre, 0.3 at the edge).
+  // Where streams overlap the one whose centre line is nearer wins, so a fork really divides a swarm. A stream with `for` is the lane of heavy (Dense) or of light particles: particles of the other kind get weaker water from it, so at a fork they pick the other stream.
+  // Returns null outside every stream, else {vx, vy, w}. `streams` are the active stream zones.
+  function streamVelocity(streams, x, y, m) {
+    let bw = 0, vx = 0, vy = 0;
+    for (const z of streams) {
+      const dx = z.x2 - z.x1, dy = z.y2 - z.y1, L2 = dx * dx + dy * dy; if (!L2) continue;
+      const t = ((x - z.x1) * dx + (y - z.y1) * dy) / L2; if (t < 0 || t > 1) continue;
+      const d = Math.hypot(x - (z.x1 + dx * t), y - (z.y1 + dy * t)), half = z.width / 2; if (d >= half) continue;
+      const wrong = m != null && (z.for === 'heavy' ? m < 2.5 : z.for === 'light' ? m >= 2.5 : false);
+      const w = (1 - 0.7 * (d / half) * (d / half)) * (wrong ? 0.4 : 1);                      // a lane for heavy (or light) particles: others only use it when nothing better is near, so a fork sorts by weight but nobody is stranded
+      if (w > bw) { bw = w; const L = Math.sqrt(L2), sp = (z.speed == null ? 120 : z.speed) * w; vx = sp * dx / L; vy = sp * dy / L; }
+    }
+    return bw > 0 ? { vx, vy, w: bw } : null;
+  }
+  // the active streams of a sim right now (gates decide)
+  function activeStreams(sim) {
+    const open = {}; for (const w of sim.walls) if (w.gate) open[w.gate] = !!w.open;
+    return sim.zones.filter((z) => z.kind === 'stream' && (!z.gate || (z.when === 'open' ? !!open[z.gate] : !open[z.gate])));
+  }
+
   function cloneSim(sim) {
     const c = Object.assign({}, sim);
     c.rng = mulberry32(12345);
@@ -865,6 +878,6 @@
     return pts;
   }
 
-  const api = { cloneSim, predict, CFG, STATES, createSim, step, transition, eject, availableEdges, edgeKeys, LAYOUT, rad, addObj, applyState, regroup, passes, describeFilter };
+  const api = { streamVelocity, activeStreams, cloneSim, predict, CFG, STATES, createSim, step, transition, eject, availableEdges, edgeKeys, LAYOUT, rad, addObj, applyState, regroup, passes, describeFilter };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.Quanta = Object.assign(root.Quanta || {}, { sim: api });
 })(typeof window !== 'undefined' ? window : globalThis);

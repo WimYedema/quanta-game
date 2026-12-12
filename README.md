@@ -47,5 +47,6 @@ GitHub Pages: Settings → Pages → deploy from branch `main`, folder `/ (root)
 2. **Points**: railway points. The pad flips the fork, so the way back is not the way out.
 3. **Relay**: you are in a stream; the pad reverses it so it carries you through the gate.
 4. **Fork**: the river splits round a divider; charge decides which branch you take, and one of them is a drain.
+5. **Sort**: a Minus-only door, then a fork whose lanes sort by weight: only the heavy (Dense) ones reach the exit.
 
 The editor has gate and switch items (a switch can flip two gates at once).

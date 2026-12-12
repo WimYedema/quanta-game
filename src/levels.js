@@ -79,7 +79,7 @@
       it('gate', { x: 460, y: 1000, w: 30, h: 270, id: 'a' }),
       it('stream', { x1: 440, y1: 1135, x2: 40, y2: 1135, width: 250, speed: 110, gate: 'a', when: 'closed' }),   // shut: the corridor flows back towards the pad
       it('stream', { x1: 40, y1: 1135, x2: 565, y2: 1135, width: 250, speed: 110, gate: 'a', when: 'open' }),    // open: the same water runs the other way, through the gate
-      it('stream', { x1: 565, y1: 1135, x2: 565, y2: 600, width: 140, speed: 110 }),                             // and up the far shaft to the exit
+      it('stream', { x1: 565, y1: 1135, x2: 565, y2: 450, width: 140, speed: 110, gate: 'a', when: 'open' }),                             // and up the far shaft to the exit
       it('switch', { x: 0, y: 1000, w: 44, h: 270, needs: 'any', need: 6, id: 'a', act: 'open' }),
       it('row', { y: 970, x0: 490, x1: 640 }),                                                           // roof, open over the far end
       it('field', { x: 490, y: 500, w: 150, h: 770, dir: 'up', strength: 0.6 }),                         // far end: Plus rises
@@ -105,6 +105,24 @@
     ],
   });
   fork.custom = false; levels.push(fork);
+
+  // Level 5: sorting. A Minus-only door, then a fork whose two lanes are sorted by weight: only Dense particles are carried into the right branch (the exit).
+  const sort = B.compile({
+    name: 'Sort', length: 2200, head: 70, startX: 320, startMass: 22, needMass: 10, states: ['N', 'P', 'M', 'D'],
+    hint: 'First the door: only Minus passes. After it the river splits into two lanes by weight. The left lane is the light particles' and ends in a drain; the right (violet) lane is the heavy ones' and leads to the exit. Become Dense after the door, before the fork.',
+    items: [
+      it('row', { y: 1750, x0: 220, x1: 420, filter: 'minus' }),
+      it('row', { y: 1560, x0: 220, x1: 420 }),
+      it('vwall', { x: 320, y: 700, w: 30, h: 650 }),
+      it('vwall', { x: 55, y: 700, w: 30, h: 860 }), it('vwall', { x: 585, y: 700, w: 30, h: 860 }),
+      it('stream', { x1: 320, y1: 2190, x2: 320, y2: 1420, width: 220, speed: 130 }),
+      it('stream', { x1: 320, y1: 1420, x2: 190, y2: 1180, width: 240, speed: 130, for: 'light' }), it('stream', { x1: 190, y1: 1180, x2: 190, y2: 450, width: 230, speed: 130, for: 'light' }),
+      it('stream', { x1: 320, y1: 1420, x2: 450, y2: 1180, width: 240, speed: 130, for: 'heavy' }), it('stream', { x1: 450, y1: 1180, x2: 450, y2: 450, width: 230, speed: 130, for: 'heavy' }),
+      it('drain', { x: 0, y: 360, w: 320, h: 200 }), it('exit', { x: 320, y: 360, w: 320, h: 200 }),
+    ],
+  });
+  sort.hintPlan = [[0, 'M'], [6, 'D']];      // the solver cannot find this one (the beam loses it behind the door), so the flow follows this hand-made route
+  sort.custom = false; levels.push(sort);
 
   if (typeof module !== 'undefined' && module.exports) module.exports = levels; else root.Quanta = Object.assign(root.Quanta || {}, { levels });
 })(typeof window !== 'undefined' ? window : globalThis);
