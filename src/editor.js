@@ -7,15 +7,18 @@
   const side = document.getElementById('side'), cv = document.getElementById('cv'), ctx = cv.getContext('2d'), statusEl = document.getElementById('status');
 
   const PR = 6;   // drawn particle radius (world px)
-  let note = '';
+  let note = '', solveMsg = '', job = null;
   let specs = [];
   try { specs = JSON.parse(localStorage.getItem(KEY) || '[]'); } catch (e) { specs = []; }
+  for (const sp of specs) { sp.items = (sp.items || []).filter((it) => B.ITEMS[it.type]); sp.states = (sp.states || []).filter((x) => x !== 'H'); }
   if (!specs.length) specs = [starter()];
   let cur = Math.min(specs.length - 1, Math.max(0, parseInt(new URLSearchParams(location.search).get('edit') || '0', 10) || 0)), sel = -1, scrollY = 0, sc = 1, dragging = false, io = '';
 
   function starter() {
-    const sp = B.newSpec(); sp.name = 'My level'; sp.length = 1800;
-    sp.items = [Object.assign(B.defaults('row'), { y: 1200, x0: 120, x1: 360 }), Object.assign(B.defaults('row'), { y: 850, x0: 280, x1: 520, filter: 'plus' }), Object.assign(B.defaults('motes'), { y: 1050 })];
+    const sp = B.newSpec(); sp.name = 'My level'; sp.length = 1400; sp.states = ['N', 'P', 'M'];
+    sp.items = [Object.assign(B.defaults('field'), { x: 0, y: 1100, w: 440, h: 300, dir: 'right', strength: 0.5 }),
+      Object.assign(B.defaults('row'), { y: 1000, x0: 440, x1: 640 }), Object.assign(B.defaults('field'), { x: 440, y: 700, w: 200, h: 700, dir: 'up', strength: 0.5 }),
+      Object.assign(B.defaults('exit'), { y: 0, h: 600 })];
     return sp;
   }
   const spec = () => specs[cur];
@@ -46,12 +49,14 @@
       el('button', { textContent: 'Copy', onclick: () => { specs.push(JSON.parse(JSON.stringify(sp))); specs[specs.length - 1].name += ' copy'; cur = specs.length - 1; save(); renderSide(); } }),
       el('button', { className: 'danger', textContent: 'Delete', onclick: () => { if (confirm('Delete this level?')) { specs.splice(cur, 1); if (!specs.length) specs.push(starter()); cur = Math.max(0, cur - 1); sel = -1; save(); fit(); renderSide(); } } }),
     ]));
+    const out = el('div', { style: 'color:#9fb4de;margin:6px 0;white-space:pre-wrap', textContent: solveMsg });
+    side.append(el('div', { className: 'row' }, [el('button', { textContent: job ? 'Stop checking' : 'Can it be beaten?', onclick: () => { if (job) { job = null; solveMsg = 'stopped'; renderSide(); } else check(); } })]), out);
     side.append(el('h3', { textContent: 'Settings' }));
     for (const f of B.SETTINGS) side.append(field(f, sp, () => {}));
-    const stRow = el('div', { className: 'row' }, ['P', 'M', 'D', 'H'].map((s) => {
+    const stRow = el('div', { className: 'row' }, ['P', 'M', 'D'].map((s) => {
       const c = el('input', { type: 'checkbox', checked: sp.states.includes(s) });
       c.addEventListener('change', () => { sp.states = c.checked ? sp.states.concat(s) : sp.states.filter((x) => x !== s); save(); });
-      return el('label', { className: 'check' }, [c, { P: 'Plus', M: 'Minus', D: 'Dense', H: 'Hot' }[s]]);
+      return el('label', { className: 'check' }, [c, { P: 'Plus', M: 'Minus', D: 'Dense' }[s]]);
     }));
     side.append(el('h3', { textContent: 'States the player may use (Neutral always)' }), stRow);
     side.append(el('h3', { textContent: 'Items (' + sp.items.length + ')' }));
@@ -74,6 +79,21 @@
     side.append(el('p', { style: 'color:#7f93bb', textContent: 'Levels are stored in this browser. Copy the text to keep a backup or to send a level to someone.' }));
   }
 
+  // "can it be beaten?": a beam search over state changes on copies of the real simulation, in slices so the page stays usable
+  function check() {
+    let L; try { L = B.compile(spec()); } catch (e) { solveMsg = 'cannot build this level: ' + e.message; renderSide(); return; }
+    const my = (job = window.Quanta.solver.start(L, { width: 45, maxT: 60 })); solveMsg = 'checking…'; renderSide();
+    (function tick() {
+      if (job !== my) return;
+      my.step(30);
+      if (!my.done) { solveMsg = 'checking… ' + Math.round(100 * Math.max(0, my.progress || 0)) + '% of the way (' + my.t.toFixed(0) + ' s tried)'; const o = side.querySelector('div[style*="pre-wrap"]'); if (o) o.textContent = solveMsg; setTimeout(tick, 0); return; }
+      job = null;
+      if (my.result) solveMsg = 'Yes: beaten in about ' + my.result.t.toFixed(0) + ' s.\nOne way: ' + my.result.plan.map((p) => ({ N: 'Neutral', P: 'Plus', M: 'Minus', D: 'Dense' }[p[1]] + ' at ' + p[0].toFixed(1) + ' s')).join(', ') + '.';
+      else solveMsg = 'No way through found. It may be impossible, or just very tight: check that every door can be passed in some state and that a field can carry you toward each gap.';
+      renderSide();
+    })();
+  }
+
   // ------------------------------------------------------------ preview
   function fit() { const H = B.compile(spec()).size.h; scrollY = Math.max(-60, H - cv.clientHeight / sc + 40); }
   function resize() { cv.width = cv.clientWidth * devicePixelRatio; cv.height = cv.clientHeight * devicePixelRatio; sc = Math.min(0.85, (cv.clientWidth - 40) / 700); draw(); }
@@ -89,9 +109,17 @@
     ctx.font = '10px system-ui'; ctx.textAlign = 'left';
     for (let y = 0; y <= H; y += 100) { ctx.strokeStyle = y % 500 ? 'rgba(120,150,210,.07)' : 'rgba(120,150,210,.18)'; ctx.beginPath(); ctx.moveTo(X(0), Y(y)); ctx.lineTo(X(640), Y(y)); ctx.stroke(); ctx.fillStyle = '#566a94'; ctx.fillText(String(y), X(0) - 34, Y(y) + 3); }
     for (const z of L.zones) {
-      const c = z.kind === 'hot' ? '255,120,40' : z.kind === 'cold' ? '80,170,255' : z.kind === 'goal' ? '80,255,160' : null, col = c || (z.kind === 'force' ? SC[z.to] : '#888');
-      ctx.fillStyle = c ? 'rgba(' + c + ',0.16)' : col + '33'; ctx.fillRect(X(z.x), Y(z.y), z.w * sc, z.h * sc);
-      ctx.fillStyle = c ? 'rgba(' + c + ',0.9)' : col; ctx.fillText(z.kind === 'force' ? 'FIELD → ' + z.to : z.kind.toUpperCase(), X(z.x) + 6, Y(z.y) + 13);
+      const goal = z.kind === 'goal', c = goal ? '80,255,160' : '255,106,85';
+      ctx.fillStyle = 'rgba(' + c + ',' + (goal ? 0.14 : 0.10) + ')'; ctx.fillRect(X(z.x), Y(z.y), z.w * sc, z.h * sc);
+      ctx.strokeStyle = 'rgba(' + c + ',0.35)'; ctx.strokeRect(X(z.x), Y(z.y), z.w * sc, z.h * sc);
+      if (goal) { ctx.fillStyle = 'rgba(120,255,190,0.9)'; ctx.fillText('EXIT', X(z.x) + 6, Y(z.y) + 13); continue; }
+      const ang = Math.atan2(z.fy, z.fx); ctx.save(); ctx.beginPath(); ctx.rect(X(z.x), Y(z.y), z.w * sc, z.h * sc); ctx.clip();
+      ctx.strokeStyle = 'rgba(255,130,105,' + (0.25 + 0.3 * z.strength) + ')'; ctx.lineWidth = 2;
+      for (let gx = z.x + 25; gx < z.x + z.w; gx += 50) for (let gy = z.y + 25; gy < z.y + z.h; gy += 50) {
+        const px = X(gx), py = Y(gy); ctx.save(); ctx.translate(px, py); ctx.rotate(ang);
+        ctx.beginPath(); ctx.moveTo(-8 * sc, -7 * sc); ctx.lineTo(4 * sc, 0); ctx.lineTo(-8 * sc, 7 * sc); ctx.stroke(); ctx.restore();
+      }
+      ctx.restore(); ctx.lineWidth = 1;
     }
     for (const wl of L.walls) {
       if (wl.side || (wl.y < 0 && wl.h <= 40) || wl.y >= H) continue;
@@ -108,12 +136,12 @@
     ctx.strokeStyle = '#c9a0ff'; ctx.setLineDash([6, 5]); ctx.beginPath(); ctx.moveTo(X(0), Y(H)); ctx.lineTo(X(640), Y(H)); ctx.stroke(); ctx.setLineDash([]);
     ctx.fillStyle = '#c9a0ff'; ctx.fillText('sweep edge starts here', X(0) + 6, Y(H) - 5);
     const it = spec().items[sel];
-    if (it && it.y != null) { ctx.strokeStyle = '#ffd36b'; ctx.setLineDash([4, 4]); ctx.beginPath(); ctx.moveTo(X(-20), Y(it.y)); ctx.lineTo(X(660), Y(it.y)); ctx.stroke(); ctx.setLineDash([]); if (it.type === 'vwall') ctx.strokeRect(X(it.x - it.w / 2), Y(it.y), it.w * sc, it.h * sc); else if (it.type === 'zone') ctx.strokeRect(X(it.x || 0), Y(it.y), (it.w == null ? 640 : it.w) * sc, it.h * sc); else if (it.type === 'row' && (it.sx0 > 0 || it.sx1 < 640)) { ctx.strokeRect(X(it.sx0 || 0), Y(it.y), ((it.sx1 == null ? 640 : it.sx1) - (it.sx0 || 0)) * sc, 30 * sc); } else if (it.x != null) { ctx.beginPath(); ctx.arc(X(it.x), Y(it.y), 14 * sc, 0, 6.3); ctx.stroke(); } }
+    if (it && it.y != null) { ctx.strokeStyle = '#ffd36b'; ctx.setLineDash([4, 4]); ctx.beginPath(); ctx.moveTo(X(-20), Y(it.y)); ctx.lineTo(X(660), Y(it.y)); ctx.stroke(); ctx.setLineDash([]); if (it.type === 'vwall') ctx.strokeRect(X(it.x - it.w / 2), Y(it.y), it.w * sc, it.h * sc); else if (RECT[it.type]) ctx.strokeRect(X(it.x || 0), Y(it.y), (it.w == null ? 640 : it.w) * sc, it.h * sc); else if (it.type === 'row' && (it.sx0 > 0 || it.sx1 < 640)) { ctx.strokeRect(X(it.sx0 || 0), Y(it.y), ((it.sx1 == null ? 640 : it.sx1) - (it.sx0 || 0)) * sc, 30 * sc); } else if (it.x != null) { ctx.beginPath(); ctx.arc(X(it.x), Y(it.y), 14 * sc, 0, 6.3); ctx.stroke(); } }
     ghost();
-    const secs = Math.round((H - L.start.y + L.start.y - 120) / L.scroll);
-    statusEl.textContent = (note ? note + ' · ' : '') + 'length ' + H + ' px · about ' + secs + ' s to fly · ' + L.walls.length + ' walls, ' + L.objs.length + ' objects';
+    statusEl.textContent = (note ? note + ' · ' : '') + 'length ' + H + ' px · ' + L.walls.length + ' walls, ' + L.zones.length + ' zones';
   }
   // ---- direct manipulation: hit-test the items under the pointer, drag them (or their gap / edges)
+  const RECT = { field: 1, exit: 1 };
   const SNAP = (v) => Math.round(v / 10) * 10;
   const clampX = (v) => Math.max(0, Math.min(640, v));
   function toWorld(e) { const r = cv.getBoundingClientRect(); return { x: (e.clientX - r.left - cv.clientWidth / 2) / sc + 320, y: (e.clientY - r.top) / sc + scrollY }; }
@@ -149,7 +177,7 @@
     }
     for (let i = items.length - 1; i >= 0; i--) {
       const it = items[i];
-      if (it.type !== 'zone') continue;
+      if (!RECT[it.type]) continue;
       const zx = it.x || 0, zw = it.w == null ? 640 : it.w;
       if (y < it.y - tol || y > it.y + it.h + tol || x < zx - tol || x > zx + zw + tol) continue;
       if (near(y, it.y + it.h, 8 / sc)) return { i, mode: 'height', cursor: 'ns-resize' };
@@ -194,7 +222,6 @@
     const n = Math.max(1, Math.round(spec().startMass)), r = 0.9 * Math.sqrt(1), cx = X(mouse.x), cy = Y(mouse.y);
     const width = (k) => 86 * k * Math.sqrt(n / 22);
     ctx.save(); ctx.strokeStyle = 'rgba(205,214,228,.28)'; ctx.fillStyle = 'rgba(205,214,228,.16)'; ctx.setLineDash([3, 4]);
-    for (const k of [44 / 86, 162 / 86]) { ctx.beginPath(); ctx.arc(cx, cy, width(k) / 2 * sc, 0, 6.3); ctx.stroke(); }
     ctx.setLineDash([]);
     const R = width(1) / 2 * 0.92, pr = Math.max(1.5, PR * sc);
     for (let i = 0; i < n; i++) { const a = i * 2.39996, d = R * Math.sqrt((i + 0.5) / n); ctx.beginPath(); ctx.arc(cx + Math.cos(a) * d * sc, cy + Math.sin(a) * d * sc, pr, 0, 6.3); ctx.fill(); }

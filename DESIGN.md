@@ -184,3 +184,22 @@ Tests (`npm test`) check conservation laws, the interaction rules, membranes, fi
 - `src/builder.js` holds the level building blocks (`row`, `sieve`, `movingRow`, ...) and `compile(spec)`, which turns an editable list of items into a level. Custom levels use final coordinates (no compression, `custom: true`). `editor.html` + `src/editor.js` edit specs, stored in `localStorage` key `quanta.custom`.
 - Gaps the editor makes visible: no per-item "can this be beaten" check yet (the test autopilot could power a button), no trait/state editing beyond which states are allowed, no free-roam levels.
 - Editor round 2: items can be dragged directly; vertical walls (solid, or doors with a filter), rows that span only part of the width, and zones with their own x/width make tunnels with different fields side by side. `startX` sets where the swarm begins. Esc/L returns from a custom level to the editor.
+
+## Pivot: Coast (no steering)
+
+The shooter direction needed lots of shooting, which is not what this game is about. New core: **you do not steer.** The level supplies fields; a charged particle is accelerated along a field by its charge-to-mass ratio (Plus with the field, Minus against it, Neutral and Dense not at all). Momentum carries you, and the states differ in how fast it dies:
+
+| state | pushed by fields | drag (1/s) |
+|---|---|---|
+| Neutral | no | 0.25 |
+| Plus | with | 0.25 |
+| Minus | against | 0.25 |
+| Dense | no | 0.7 (and passes Dense-only doors) |
+
+The state graph stays a cross (N in the middle, P up, M left, D down), so a **swipe** maps onto it: the direction you swipe is the arrow you take. Plus to Minus goes through Neutral, and every change takes about 0.6 s to spread through the swarm plus a 0.6 s cool-down, so you commit early. Holding the pointer (or Shift) slows time and shows dotted predicted paths for each option (`S.predict`, a look-ahead on a cloned sim).
+
+Rules in coast levels (`level.coast`): no input acceleration, per-state drag, `field` zones, no heat (`level.heatless`). The first (only) level, "Coast", teaches in four beats: Plus rides a field and turns up a shaft; a Minus-only door needs a timed Plus -> Neutral -> Minus change while coasting; a long corridor pushes Minus away from the gap; a chimney with a Dense-only door at its top wants a late switch to Dense (brake and heavy) after building speed as Minus.
+
+Design checks (all in `tests/test_sim.js`): a closed-loop bot with blurred thresholds wins most runs, idling / one state / skipping Dense never wins, and the solver (`src/solver.js`, beam search over state changes with a walking-distance heuristic to the exit) finds a solution that uses Plus, Minus and Dense. The same solver powers "Can it be beaten?" in the editor. A quick throttle trick (flicking Neutral and Minus) first made Dense optional, hence the Dense-only door and the cool-down between changes.
+
+Next, in order: playtest this one level; then splitting (a swipe that starts on part of the cloud changes only those particles, so the cloud divides into two states, each with its own heat and mass, merging when they touch in the same state); more rooms and hazards (moving walls) only once the one level is fun.

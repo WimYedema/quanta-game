@@ -28,17 +28,19 @@
     LEAK: 0.12,            // temperature leak to surroundings, 1/s
     HOT_ENTRY: 40,         // minimum temperature to excite into Hot by choice
     ICE_K: 0.03,           // heat transfer into ice walls per particle per K per s
+    COAST_TCD: 0.6,        // coast levels: minimum time between two state changes
+    FIELD_A: 240,          // acceleration of a unit charge-to-mass particle in a field of strength 1, px/s^2 (coast levels)
     MIN_MASS: 2,           // below this the swarm is gone
   };
 
   // The state graph. Fixed for the whole game; levels unlock nodes, never rewire them.
   // Max 3 outgoing edges per state.
   const STATES = {
-    N: { name: 'Neutral', unit: 1,   q: 0,   accel: 1.0,  band: [0, 70],   over: null, under: null, edges: ['P', 'M', 'D'], color: '#cdd6e4', melt: 0.12, leak: CFG.LEAK },
-    P: { name: 'Plus',    unit: 1,   q: 1,   accel: 1.0,  band: [0, 55],   over: 'H',  under: null, edges: ['N', 'H'],      color: '#ff6a55', melt: 0.12, leak: CFG.LEAK },
-    M: { name: 'Minus',   unit: 1,   q: -1,  accel: 1.0,  band: [0, 55],   over: 'N',  under: null, edges: ['N', 'D'],      color: '#4aa3ff', melt: 0.12, leak: CFG.LEAK },
-    D: { name: 'Dense',   unit: 5,   q: 0,   accel: 0.6,  band: [0, 80],   over: 'H',  under: null, edges: ['N', 'H'],      color: '#b48cff', melt: 0.3, leak: 0.07 },
-    H: { name: 'Hot',     unit: 0.5, q: 0.5, accel: 1.15, band: [35, 100], over: null, under: 'P',  edges: ['P', 'N'],      color: '#ffb347', melt: 1.5, leak: 0.25 },
+    N: { name: 'Neutral', unit: 1,   q: 0,   accel: 1.0,  band: [0, 70],   over: null, under: null, edges: ['P', 'M', 'D'], color: '#cdd6e4', melt: 0.12, leak: CFG.LEAK, cdrag: 0.25 },
+    P: { name: 'Plus',    unit: 1,   q: 1,   accel: 1.0,  band: [0, 55],   over: 'H',  under: null, edges: ['N', 'H'],      color: '#ff6a55', melt: 0.12, leak: CFG.LEAK, cdrag: 0.25 },
+    M: { name: 'Minus',   unit: 1,   q: -1,  accel: 1.0,  band: [0, 55],   over: 'N',  under: null, edges: ['N', 'D'],      color: '#4aa3ff', melt: 0.12, leak: CFG.LEAK, cdrag: 0.25 },
+    D: { name: 'Dense',   unit: 5,   q: 0,   accel: 0.6,  band: [0, 80],   over: 'H',  under: null, edges: ['N', 'H'],      color: '#b48cff', melt: 0.3, leak: 0.07, cdrag: 0.7 },
+    H: { name: 'Hot',     unit: 0.5, q: 0.5, accel: 1.15, band: [35, 100], over: null, under: 'P',  edges: ['P', 'N'],      color: '#ffb347', melt: 1.5, leak: 0.25, cdrag: 0.12 },
   };
 
   function mulberry32(a) {
@@ -64,7 +66,7 @@
       input: { x: 0, y: 0, pull: 0 }, cd: 0, tcd: 0,
       cx: 0, cy: 0, M: 0, vx: 0, vy: 0,
       lost: 0, goalWarn: 0, overheatFlag: false,
-      unlocked: new Set(level.states),
+      unlocked: new Set(level.states), coast: !!level.coast,
       scroll: level.scroll || 0, drive: !!level.scroll && level.drive !== false, view: level.view || 760, bottom: level.size.h,
     };
     for (const w of level.walls || []) {
@@ -260,7 +262,7 @@
       if (target === 'H' && sim.T < CFG.HOT_ENTRY) { toast(sim, 'Too cold to excite: need temperature ' + CFG.HOT_ENTRY + '+'); return false; }
     }
     applyState(sim, target, !force);
-    sim.tcd = 0.15;
+    sim.tcd = sim.coast ? CFG.COAST_TCD : 0.15;
     return true;
   }
 
@@ -392,7 +394,8 @@
     const sluggish = Math.min(1, Math.sqrt(CFG.M_SOFT / Math.max(1, sim.M)));
     // in a scrolling level the swarm is carried forward and only steers sideways; up / down are Pull and Spread
     const iy = sim.drive ? 0 : inp.y;
-    for (const p of P) { p.ax = inp.x * CFG.ACCEL * st.accel * sluggish; p.ay = iy * CFG.ACCEL * st.accel * sluggish; }
+    const steer = sim.coast ? 0 : 1;                  // coast levels: you do not steer, the state you are in and the fields decide
+    for (const p of P) { p.ax = steer * inp.x * CFG.ACCEL * st.accel * sluggish; p.ay = steer * iy * CFG.ACCEL * st.accel * sluggish; }
     for (let i = 0; i < P.length; i++) {
       const a = P[i]; let sx = a.x, sy = a.y, c = 1;
       for (let j = 0; j < P.length; j++) {
@@ -456,6 +459,15 @@
         o.ax += f * dx / d / o.m; o.ay += f * dy / d / o.m;
       }
     }
+    // uniform fields (coast levels): a charged particle is accelerated along the field by its charge-to-mass ratio
+    for (const z of sim.zones) {
+      if (z.kind !== 'field') continue;
+      const k = CFG.FIELD_A * (z.strength == null ? 1 : z.strength);
+      for (const p of P) {
+        if (p.q === 0 || p.x < z.x || p.x > z.x + z.w || p.y < z.y || p.y > z.y + z.h) continue;
+        const qm = p.q / p.m; p.ax += k * qm * z.fx; p.ay += k * qm * z.fy;
+      }
+    }
     // gravity wells: acceleration independent of mass
     for (const g of sim.wells) {
       const soft = (g.soft || 40) * (g.soft || 40);
@@ -464,7 +476,7 @@
     }
 
     // --- integrate
-    const pd = Math.exp(-CFG.DRAG * h), od = Math.exp(-CFG.OBJ_DRAG * h);
+    const pd = Math.exp(-(sim.coast ? st.cdrag : CFG.DRAG) * h), od = Math.exp(-CFG.OBJ_DRAG * h);
     for (const p of P) {
       const am = Math.hypot(p.ax, p.ay); if (am > CFG.MAX_ACC) { p.ax *= CFG.MAX_ACC / am; p.ay *= CFG.MAX_ACC / am; }
       p.vx = (p.vx + p.ax * h) * pd;
@@ -695,6 +707,7 @@
       if (z.kind === 'cold' && z.temp < sim.T) sim.T += (z.temp - sim.T) * 1.4 * f * dt;
     }
     sim.T = clamp(sim.T, 0, 150);
+    if (sim.level.heatless) sim.T = 0;
 
     // ice slowly re-freezes, so a trickle of heat can never melt it
     for (const w of sim.walls) if (w.kind === 'ice') w.heat *= Math.exp(-0.15 * dt);
@@ -779,6 +792,28 @@
     if (sim.M < CFG.MIN_MASS && sim.status === 'play') { sim.status = 'dead'; toast(sim, 'The swarm dissipated'); }
   }
 
-  const api = { CFG, STATES, createSim, step, transition, eject, availableEdges, edgeKeys, LAYOUT, rad, addObj, applyState, regroup, passes, describeFilter };
+  // ---- look-ahead: copy a sim (cheaply) and run it forward. Used for the path preview and by the solver in the tests.
+  function cloneSim(sim) {
+    const c = Object.assign({}, sim);
+    c.rng = mulberry32(12345);
+    c.parts = sim.parts.map((p) => Object.assign({}, p));
+    c.objs = sim.objs.map((o) => Object.assign({}, o));
+    c.walls = sim.walls.map((w) => Object.assign({}, w, w.filter ? { filter: Object.assign({}, w.filter) } : {}));
+    c.zones = sim.zones.slice(); c.wells = sim.wells.slice();
+    c.fx = []; c.toasts = []; c.input = Object.assign({}, sim.input);
+    return c;
+  }
+  // centroid path over the next `secs` seconds; `edge` (index into availableEdges) switches state first, undefined keeps the state
+  function predict(sim, secs, edge, every) {
+    const c = cloneSim(sim); if (edge != null) transition(c, edge, false);
+    const pts = [{ x: c.cx, y: c.cy, t: 0 }], dt = 1 / 30; every = every || 0.2; let nx = every;
+    for (let t = 0; t < secs && c.status === 'play'; t += dt) {
+      step(c, dt); if (t + dt >= nx) { pts.push({ x: c.cx, y: c.cy, t: t + dt }); nx += every; }
+    }
+    pts.status = c.status; pts.sim = c;
+    return pts;
+  }
+
+  const api = { cloneSim, predict, CFG, STATES, createSim, step, transition, eject, availableEdges, edgeKeys, LAYOUT, rad, addObj, applyState, regroup, passes, describeFilter };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.Quanta = Object.assign(root.Quanta || {}, { sim: api });
 })(typeof window !== 'undefined' ? window : globalThis);
