@@ -261,63 +261,6 @@ function toState(sim, st) { const e = S.availableEdges(sim).indexOf(st); if (e >
   ok(sim.t === 0.5 || Math.abs(sim.t - 0.5) < 0.02, 'predicting does not move the real simulation');
 }
 
-// ------------------------------------------------------------------ the level
-console.log('level "Coast"');
-const COAST = levels[0];
-// a human-like bot: looks every `react` seconds and acts on where the swarm is (thresholds can be blurred)
-function coastBot(seedN, o) {
-  o = o || {};
-  const J = o.J || 0, react = o.react || 0.1, s = S.createSim(Object.assign({}, COAST, o.states ? { states: o.states } : {}), seedN);
-  let seed = 11 + seedN, r = () => { seed = (seed * 1664525 + 1013904223) >>> 0; return seed / 4294967296; };
-  const jit = (v) => v + (r() * 2 - 1) * J, a = jit(1900), b = jit(1650), c = jit(800);
-  const go = (to) => { const e = S.availableEdges(s).indexOf(to); return e >= 0 && S.transition(s, e, false); };
-  let stage = 0; const every = Math.round(react * 60);
-  for (let k = 0; k < 60 * (o.secs || 30) && s.status === 'play'; k++) {
-    if (k % every === 0) {
-      if (o.script) o.script(s, go);
-      else if (stage === 0) { if (go('P')) stage = 1; }
-      else if (stage === 1 && s.state === 'P' && s.cy < a) { if (go('N')) stage = 2; }
-      else if (stage === 2 && s.state === 'N' && s.cy < b && s.vy < 0) { if (go('M')) stage = 3; }
-      else if (stage === 3 && s.state === 'M' && s.cy < c && s.vy < 0 && s.cx > 200 && s.cx < 400 && !o.noD) { if (go('D')) stage = 4; }
-    }
-    S.step(s, DT);
-  }
-  return s;
-}
-{
-  let wins = 0; for (let i = 1; i <= 10; i++) if (coastBot(i).status === 'won') wins++;
-  ok(wins >= 8, 'a bot that plays the intended sequence wins ' + wins + '/10');
-  let blur = 0; for (let i = 1; i <= 20; i++) if (coastBot(i, { J: 80, react: 0.2 }).status === 'won') blur++;
-  ok(blur >= 6, 'and still wins ' + blur + '/20 with sloppy thresholds and slower reactions (forgiving enough to play)');
-  ok(coastBot(1, { script: () => {} }).status === 'play', 'doing nothing does not win');
-  ok(coastBot(1, { script: (s, go) => { if (s.t < 0.2) go('P'); } }).status === 'play', 'turning Plus once and never again does not win');
-  ok(coastBot(1, { script: (s, go) => { if (s.state === 'N') go('M'); } }).status === 'play', 'staying Minus does not win');
-  ok(coastBot(1, { noD: true }).status !== 'won', 'without the Dense state the Dense door stops you');
-  let mass = 0, n = 0; for (let i = 1; i <= 5; i++) { const s = coastBot(i); if (s.status === 'won') { mass += s.M + s.saved; n++; } }
-  ok(n === 0 || mass / n >= 18, 'a good run keeps its mass (' + (n ? (mass / n).toFixed(1) : '-') + ')');
-}
-{
-  // nobody is ever stranded: from rest anywhere on the route, Plus or Minus (whichever fits) leads somewhere else
-  const rest = (x, y, st) => { const s = S.createSim(Object.assign({}, COAST, { start: { x, y, mass: 22 } }), 3); toState(s, st); run(s, 12); return s; };
-  const p = rest(560, 1620, 'P'), m = rest(560, 1620, 'M');
-  ok(p.cy < 1500, 'at rest below the Minus door, Plus drifts up to it (y=' + p.cy.toFixed(0) + ')');
-  ok(m.cy > 1830, 'and Minus falls back into the strong field (y=' + m.cy.toFixed(0) + ')');
-  // a failed attempt can be retried: bump the door as Neutral, fall back as Minus, try again as Plus
-  const b = S.createSim(COAST, 4); const go = (to) => S.transition(b, S.availableEdges(b).indexOf(to), false);
-  go('P'); run(b, 5.5); go('N'); run(b, 9);
-  go('M'); run(b, 14);
-  ok(b.cy > 1830, 'after a bump, Minus drops back below the door (y=' + b.cy.toFixed(0) + ')');
-  go('N'); run(b, 0.7); go('P'); run(b, 12);
-  ok(b.cy < 1500, 'and Plus climbs to the door again (y=' + b.cy.toFixed(0) + ')');
-}
-{
-  const Sv = require('../src/solver.js');
-  const res = Sv.solve(COAST, { width: 50 });
-  ok(res && res.t < 40, 'the solver finds a win' + (res ? ' in ' + res.t + ' s with ' + res.plan.length + ' state changes' : ''));
-  const used = new Set((res ? res.plan : []).map((p) => p[1]));
-  ok(used.has('P') && used.has('M') && used.has('D'), 'the solution needs Plus, Minus and Dense (' + [...used].join(',') + ')');
-}
-
 // ------------------------------------------------------------------ switches and gates
 console.log('switches: pads react to one charge, gates open, close and flip');
 {
@@ -379,14 +322,11 @@ console.log('flow: routes are precomputed; marks follow the state of the gates')
     }
   }
   const run3 = (L, gates, secs) => { const f = F.create(L, spec[L.name], { seed: 5 }); for (let i = 0; i < 60 * secs; i++) f.step(DT, gates); return f; };
-  const shut = run3(levels[2], { a: false }, 60), opened = run3(levels[2], { a: true }, 60);
+  const shut = run3(levels[0], { a: false }, 60), opened = run3(levels[0], { a: true }, 60);
   ok(shut.won === 0 && shut.cycled >= 3, 'Relay, gate shut: nobody gets through, ' + shut.cycled + ' carried back');
   ok(opened.won >= 8, 'Relay, gate open: the flow pours through (' + opened.won + ')');
   ok(opened.routeFor({ a: true }) !== shut.routeFor({ a: false }), 'new marks take the route made for the current gates');
-  const p0 = run3(levels[1], { a: true, b: false }, 80), p1 = run3(levels[1], { a: false, b: true }, 40);
-  ok(p0.won === 0 && p0.cycled >= 3, 'Points as it starts: nobody gets through (' + p0.cycled + ' carried back)');
-  ok(p1.won >= 5, 'Points once flipped: the flow goes straight up (' + p1.won + ')');
-  const free = run3(levels[0], undefined, 90); ok(free.won >= 5 && free.cycled >= 1, 'Coast: most get through (' + free.won + '), a few make mistakes (' + free.cycled + ')');
+  const free = run3(levels[1], undefined, 90); ok(free.won >= 5 && free.cycled >= 1, 'Fork: most get through (' + free.won + '), a few make mistakes (' + free.cycled + ')');
   ok(free.marks.length <= 150, 'the flow stays within its size');
   const tr = free.trail(free.marks[0], 9, 1.1); ok(tr.length === 9 && tr.every((p) => isFinite(p.x) && isFinite(p.y) && 'NPMD'.includes(p.st)), 'a ribbon is a list of points with a state');
 }
@@ -407,7 +347,7 @@ console.log('streams: a river carries everything, heavy particles lag, the neare
 }
 console.log('level "Fork": charge decides the branch');
 {
-  const FORK = levels[3], run4 = (plan, seedN) => { const s = S.createSim(FORK, seedN), go = (to) => { const e = S.availableEdges(s).indexOf(to); return e >= 0 && S.transition(s, e, false); };
+  const FORK = levels[1], run4 = (plan, seedN) => { const s = S.createSim(FORK, seedN), go = (to) => { const e = S.availableEdges(s).indexOf(to); return e >= 0 && S.transition(s, e, false); };
     for (let k = 0; k < 60 * 60 && s.status === 'play'; k++) { for (const [t, to] of plan) if (k === Math.round(t * 60)) go(to); S.step(s, DT); } return s; };
   let w = 0, nw = 0, mw = 0; for (let i = 1; i <= 6; i++) { if (run4([[0.1, 'P']], i).status === 'won') w++; if (run4([], i).status === 'won') nw++; if (run4([[0.1, 'N'], [1, 'M']], i).status === 'won') mw++; }
   ok(w >= 5, 'Plus at the fork wins ' + w + '/6');
@@ -418,7 +358,7 @@ console.log('level "Fork": charge decides the branch');
 
 console.log('level "Sort": a door for Minus, then the lanes sort by weight');
 {
-  const SORT = levels[4], run5 = (f, seedN) => { const s = S.createSim(SORT, seedN), go = (to) => { const e = S.availableEdges(s).indexOf(to); return e >= 0 && S.transition(s, e, false); };
+  const SORT = levels[2], run5 = (f, seedN) => { const s = S.createSim(SORT, seedN), go = (to) => { const e = S.availableEdges(s).indexOf(to); return e >= 0 && S.transition(s, e, false); };
     for (let k = 0; k < 60 * 70 && s.status === 'play'; k++) { f(s, go, k); S.step(s, DT); } return s; };
   const right = (s, go, k) => { if (k === 6) go('M'); if (s.state === 'M' && s.cy < 1500 && s.cy > 1000) go('D'); };
   let w = 0; for (let i = 1; i <= 6; i++) if (run5(right, i).status === 'won') w++;
@@ -432,18 +372,41 @@ console.log('level "Sort": a door for Minus, then the lanes sort by weight');
 console.log('tracers: specks carried by the same water');
 {
   const F = require('../src/flow.js'), spec = globalThis.Quanta.flowRoutes, tr = (L, sim, secs, seed) => { const f = F.tracers(L, spec[L.name], { seed: seed || 5 }); for (let i = 0; i < 60 * secs; i++) f.step(DT, sim); return f; };
-  const FORKL = levels[3], f1 = tr(FORKL, S.createSim(FORKL, 1), 60);
+  const FORKL = levels[1], f1 = tr(FORKL, S.createSim(FORKL, 1), 60);
   ok(f1.won > 5 && f1.cycled > 5, 'Fork: some specks reach the exit and some the drain (' + f1.won + ', ' + f1.cycled + ')');
-  const RL = levels[2], shut = S.createSim(RL, 1), open = S.createSim(RL, 1); open.walls.find((w) => w.gate).open = true;
+  const RL = levels[0], shut = S.createSim(RL, 1), open = S.createSim(RL, 1); open.walls.find((w) => w.gate).open = true;
   const a = tr(RL, shut, 40), b = tr(RL, open, 40);
   ok(a.won === 0 && b.won > 5, 'Relay: with the gate shut no speck reaches the exit, with it open they do (' + a.won + ' vs ' + b.won + ')');
-  const SL = levels[4], f3 = tr(SL, S.createSim(SL, 1), 60);
+  const SL = levels[2], f3 = tr(SL, S.createSim(SL, 1), 60);
   ok(f3.won > 0 && f3.cycled > 0, 'Sort: specks of one weight reach the exit, the others the drain (' + f3.won + ', ' + f3.cycled + ')');
   const t0 = f1.marks.find((m) => m.mode === 'go'); const trail = f1.trail(t0, 9, 1.1); ok(trail.length >= 2 && trail.every((p) => isFinite(p.x) && 'NPMD'.includes(p.st)), 'a speck has a trail with a state');
 }
 
+console.log('level "Delta": everything at once');
+{
+  const DEL = levels[3], bot = (seedN, f) => { const s = S.createSim(DEL, seedN), go = (to) => { const e = S.availableEdges(s).indexOf(to); return e >= 0 && S.transition(s, e, false); }; let st = 0;
+    for (let k = 0; k < 60 * 100 && s.status === 'play'; k++) { if (k % 6 === 0) st = f(s, go, st); S.step(s, DT); } return s; };
+  const full = (s, go, st) => {
+    if (st === 0) return go('M') ? 1 : 0;
+    if (st === 1) return s.cy < 2530 && go('N') ? 2 : 1;
+    if (st === 2) return s.cy < 2440 && go('P') ? 3 : 2;
+    if (st === 3) return s.walls.some((w) => w.gate && w.open) && go('N') ? 4 : 3;
+    if (st === 4) return s.cy < 1900 && s.cx > 250 && s.cx < 390 && go('D') ? 5 : 4;
+    return st;
+  };
+  let w = 0; for (let i = 1; i <= 8; i++) if (bot(i, full).status === 'won') w++;
+  ok(w >= 7, 'Minus, Neutral, Plus, Neutral, Dense in order wins ' + w + '/8');
+  ok(bot(1, (s, go, st) => (st === 0 ? (go('M') ? 1 : 0) : st)).status !== 'won', 'Minus alone ends in a drain');
+  ok(bot(1, () => 0).status === 'play', 'Neutral alone cannot pass the door');
+  const noDense = (s, go, st) => (st === 4 ? 4 : full(s, go, st));
+  ok(bot(1, noDense).status !== 'won', 'without Dense for the last fork the light particles go to the drain');
+  const noPlus = (s, go, st) => (st === 2 ? (s.cy < 2440 ? 4 : 2) : full(s, go, st));
+  ok(bot(1, noPlus).status !== 'won', 'without Plus at the first fork you drift into the right branch, the drain');
+  ok(bot(1, full).walls.some((x) => x.gate && x.open), 'and the pad opened the sluice on the way');
+}
+
 // ------------------------------------------------------------------ levels 2 and 3
-const POINTS = levels[1], RELAY = levels[2];
+const RELAY = levels[0];
 // a human-like script for a level: acts when the swarm is somewhere, looking every 0.1 s
 function playScript(level, seedN, steps, secs) {
   const s = S.createSim(level, seedN), go = (to) => { const e = S.availableEdges(s).indexOf(to); return e >= 0 && S.transition(s, e, false); };
@@ -455,20 +418,8 @@ function playScript(level, seedN, steps, secs) {
   s.stage = stage; return s;
 }
 const stepP = (s, go) => go('P'), stepN = (s, go) => go('N'), stepM = (s, go) => go('M');
-const POINTS_STEPS = [stepP, (s, go) => s.cy < 1200 && s.cx > 520 && go('N'), stepM, (s, go) => s.cx < 130 && s.cy > 2050 && go('N'), stepP];
 const RELAY_STEPS = [stepP, (s, go) => s.cy < 1200 && go('N')];   // Plus up the shaft, then Neutral: the stream carries you to the pad, the pad reverses it, and it carries you through the gate and up to the exit
-console.log('level "Points" (railway points)');
-{
-  let w = 0; for (let i = 1; i <= 8; i++) if (playScript(POINTS, i, POINTS_STEPS).status === 'won') w++;
-  ok(w >= 6, 'going round the loop and back wins ' + w + '/8');
-  const g = playScript(POINTS, 1, POINTS_STEPS); const gs = g.walls.filter((x) => x.gate).map((x) => (x.open ? 'o' : 'c')).join('');
-  ok(gs === 'co', 'and leaves the points flipped (' + gs + ')');
-  const plus = playScript(POINTS, 1, [stepP], 50);
-  ok(plus.status === 'play' && plus.cy > 900, 'Plus alone ends pressed against the shut branch (y=' + plus.cy.toFixed(0) + ')');
-  const noLoop = playScript(POINTS, 1, POINTS_STEPS.slice(0, 3), 60);
-  ok(noLoop.status === 'play', 'going down the open branch but not coming back does not win');
-}
-console.log('level "Relay" (a pad opens a gate)');
+console.log('level "Sluice" (a pad opens a gate and reverses the water)');
 {
   let w = 0; for (let i = 1; i <= 8; i++) if (playScript(RELAY, i, RELAY_STEPS).status === 'won') w++;
   ok(w >= 6, 'going to the pad and coming back wins ' + w + '/8');

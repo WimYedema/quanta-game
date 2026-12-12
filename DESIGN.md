@@ -241,3 +241,9 @@ Levels: 3 Relay (the sluice), 4 Fork (the river splits; the left branch is the e
 On levels with streams the ribbons are specks of dye carried by the very same water the swarm feels (`Sim.streamVelocity`), so they always agree with the physics: they split at a fork, run back when a gate re-routes the water, end in the drain, and the heavy ones take the heavy lane. They appear at the sources (streams that start where no other stream is) and are coloured by the state the solver's route has at that spot, which is the hint. Levels without streams still use the route ribbons.
 
 A stream can be the lane of heavy (Dense) or light particles (`for`): particles of the other kind get only 40% of its pull, so at a fork they choose the other stream, but nobody is stranded in a channel with no water. Level 5 Sort uses it: a Minus-only door, then a fork where Dense goes right (exit) and light particles go left (drain). The solver cannot find the Sort route (its beam loses the late Dense change), so `level.hintPlan` is a hand-made plan that the flow follows; tests replay it.
+
+## Old levels removed, finale added
+
+The Coast and Points levels were dropped: they were built for steering by charge alone and did not fit the flow idea. The levels are now Sluice, Fork, Sort and Delta, all streams. Delta combines the lot: a Minus-only door, a charge fork (Plus goes left into the pad pool), a pad that opens the gate and reverses the water, then weight lanes (heavy and light) so that a late switch to Dense is needed. Its `hintPlan` is `M, N, P, N, D`; the solver cannot find it by itself yet (as with Sort). Gate-flow currents are still supported but no level uses them.
+
+Ribbon fix: the sideways wave of a route ribbon takes its direction from a wide window of the route and fades out over the last 1.5 s, so a swarm standing at the exit no longer makes the ribbons fan out.

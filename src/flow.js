@@ -26,7 +26,14 @@
   function at(rt, u, off, out) {
     out = out || {}; const f = Math.max(0, Math.min(rt.n - 1.001, u / rt.dt)), i = Math.floor(f), t = f - i, a = rt.pts[i], b = rt.pts[i + 1];
     let x = a[0] + (b[0] - a[0]) * t, y = a[1] + (b[1] - a[1]) * t;
-    if (off) { let dx = b[0] - a[0], dy = b[1] - a[1]; const l = Math.hypot(dx, dy); if (l > 0.5) { dx /= l; dy /= l; } else { dx = 0; dy = -1; } x += -dy * off; y += dx * off; }
+    if (off) {
+      // the sideways direction comes from a wide window, so the jitter of the centroid (and standing still at the exit) cannot flip it; the wave dies out towards the end
+      let dx = 0, dy = 0;
+      for (let r = 3; r <= 12 && Math.hypot(dx, dy) < 12; r += 3) { const p = rt.pts[Math.max(0, i - r)], q = rt.pts[Math.min(rt.n - 1, i + 1 + r)]; dx = q[0] - p[0]; dy = q[1] - p[1]; }
+      const l = Math.hypot(dx, dy); if (l > 1e-6) { dx /= l; dy /= l; } else { dx = 0; dy = -1; }
+      const k = Math.max(0, Math.min(1, ((rt.n - 1) * rt.dt - u) / 1.5));
+      x += -dy * off * k; y += dx * off * k;
+    }
     out.x = x; out.y = y; out.st = (t < 0.5 ? a : b)[2]; return out;
   }
 

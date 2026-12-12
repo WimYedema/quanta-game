@@ -43,9 +43,10 @@ GitHub Pages: Settings → Pages → deploy from branch `main`, folder `/ (root)
 
 ## Levels
 
-1. **Coast**: navigate by charge, momentum and drag.
-2. **Points**: railway points. The pad flips the fork, so the way back is not the way out.
-3. **Relay**: you are in a stream; the pad reverses it so it carries you through the gate.
+1. **Sluice**: you are in a stream; a pad reverses it so it carries you through the gate.
+2. **Fork**: the river splits; charge decides the branch.
+3. **Sort**: a Minus-only door, then lanes that sort by weight.
+4. **Delta**: everything at once: door, charge fork, pad and sluice, weight lanes.
 4. **Fork**: the river splits round a divider; charge decides which branch you take, and one of them is a drain.
 5. **Sort**: a Minus-only door, then a fork whose lanes sort by weight: only the heavy (Dense) ones reach the exit.
 
