@@ -98,6 +98,15 @@
     { k: 'x', l: 'from x', t: 'num', d: 0 }, { k: 'y', l: 'y (top)', t: 'num', d: 1000 }, { k: 'w', l: 'width', t: 'num', d: 120 }, { k: 'h', l: 'height', t: 'num', d: 120 },
     { k: 'feeds', l: 'feeds', t: 'sel', d: 'M', o: [['M', 'Minus'], ['P', 'Plus'], ['D', 'Dense']] },
     { k: 'amount', l: 'holds (mass)', t: 'num', d: 8 }, { k: 'rate', l: 'gives (mass per s)', t: 'num', d: 4 }, { k: 'regen', l: 'refills (mass per s)', t: 'num', d: 0 }] };
+  ITEMS.resonator = { label: 'Resonator (swipe Plus/Minus on its beat to open a gate)', fields: [
+    { k: 'x', l: 'from x', t: 'num', d: 0 }, { k: 'y', l: 'y (top)', t: 'num', d: 1000 }, { k: 'w', l: 'width', t: 'num', d: 640 }, { k: 'h', l: 'height', t: 'num', d: 500 },
+    { k: 'beat', l: 'beat (s)', t: 'num', d: 1.5 }, { k: 'need', l: 'swipes on the beat in a row', t: 'num', d: 4 }, { k: 'tol', l: 'how close to the beat (s)', t: 'num', d: 0.3 },
+    { k: 'maxGap', l: 'may skip beats (1 = every beat)', t: 'num', d: 2 },
+    { k: 'id', l: 'moves gate', t: 'sel', d: 'a', o: GATE_IDS }, { k: 'act', l: 'it', t: 'sel', d: 'open', o: [['open', 'opens it'], ['close', 'closes it'], ['toggle', 'flips it']] }] };
+  ITEMS.radiation = { label: 'Radiation (flips the charge of a few particles)', fields: [
+    { k: 'x', l: 'from x', t: 'num', d: 0 }, { k: 'y', l: 'y (top)', t: 'num', d: 1000 }, { k: 'w', l: 'width', t: 'num', d: 640 }, { k: 'h', l: 'height', t: 'num', d: 300 },
+    { k: 'rate', l: 'hits per second', t: 'num', d: 3 },
+    { k: 'gate', l: 'on depending on gate', t: 'sel', d: '', o: [['', '(always)']].concat(GATE_IDS) }, { k: 'when', l: '...while that gate is', t: 'sel', d: 'closed', o: [['closed', 'closed'], ['open', 'open']] }] };
   ITEMS.cargo = { label: 'Cargo (a body you push with your charge or weight)', fields: [
     { k: 'x', l: 'x', t: 'num', d: 320 }, { k: 'y', l: 'y', t: 'num', d: 1000 },
     { k: 'q', l: 'charge (+ is pushed by Plus, pulled by Minus)', t: 'num', d: 2 }, { k: 'm', l: 'mass', t: 'num', d: 3 }, { k: 'r', l: 'radius', t: 'num', d: 16 },
@@ -191,6 +200,11 @@
         if (v.chargeable === 'yes') o.chargeable = true;
         if (v.tag) o.tag = String(v.tag);
         objs.push(o);
+      } else if (it.type === 'resonator' || it.type === 'radiation') {
+        const zx = Math.max(0, Math.min(W - 20, num(v.x, 0))), z = { kind: it.type, x: zx, y, w: Math.max(20, Math.min(W - zx, num(v.w, 640))), h: Math.max(20, num(v.h, 300)) };
+        if (it.type === 'resonator') Object.assign(z, { beat: Math.max(0.8, num(v.beat, 1.5)), need: Math.max(1, Math.round(num(v.need, 4))), tol: Math.max(0.05, num(v.tol, 0.3)), maxGap: Math.max(1, Math.round(num(v.maxGap, 2))), acts: [{ gate: String(v.id || 'a'), to: v.act || 'open' }] });
+        else { z.rate = Math.max(0, num(v.rate, 3)); if (v.gate) { z.gate = String(v.gate); z.when = v.when === 'open' ? 'open' : 'closed'; } }
+        zones.push(z);
       } else if (it.type === 'magnet' || it.type === 'source') {
         const zx = Math.max(0, Math.min(W - 20, num(v.x, 0))), z = { kind: it.type, x: zx, y, w: Math.max(20, Math.min(W - zx, num(v.w, 200))), h: Math.max(20, num(v.h, 200)) };
         if (it.type === 'magnet') { z.strength = Math.max(-4, Math.min(4, num(v.strength, 1))); if (v.gate) { z.gate = String(v.gate); z.when = v.when === 'open' ? 'open' : 'closed'; } }

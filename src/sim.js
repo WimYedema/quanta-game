@@ -78,7 +78,7 @@
     const sim = {
       level, rng, t: 0, status: 'play', state: 'N', T: level.startT || 0,
       parts: [], objs: [], walls: [], zones: [], wells: [],
-      fx: [], toasts: [], nextId: 1,
+      fx: [], toasts: [], events: [], nextId: 1,
       input: { x: 0, y: 0, pull: 0 }, cd: 0, tcd: 0,
       cx: 0, cy: 0, M: 0, vx: 0, vy: 0,
       lost: 0, saved: 0, goalWarn: 0, overheatFlag: false,
@@ -237,6 +237,8 @@
     if (wm > 0) { sim.vx = vx / wm; sim.vy = vy / wm; }
   }
 
+  // things that happened, for the sound (and anything else that listens): the game drains sim.events every frame
+  function ev(sim, e) { if (!sim.events) return; e.t = sim.t; sim.events.push(e); if (sim.events.length > 64) sim.events.shift(); }
   function toast(sim, text) { sim.toasts.push({ text, t: sim.t }); if (sim.toasts.length > 6) sim.toasts.shift(); }
 
   function spark(sim, x, y, color, n) {
@@ -307,9 +309,36 @@
       if (hz) { toast(sim, hz.holdMsg || ('The field holds you in ' + STATES[sim.state].name)); return false; }
       if (target === 'H' && sim.T < CFG.HOT_ENTRY) { toast(sim, 'Too cold to excite: need temperature ' + CFG.HOT_ENTRY + '+'); return false; }
     }
+    const from = sim.state;
     applyState(sim, target, !force);
     sim.tcd = sim.coast ? CFG.COAST_TCD : 0.15;
+    ev(sim, { k: 'switch', from, to: target, forced: !!force });
+    if (!force) resonate(sim, from, target);
     return true;
+  }
+
+  // Resonators: a zone with a beat. A swipe from Plus to Minus (or back) while the cloud is in it, on the beat, rings it a little more; a swipe off the beat
+  // stops it ringing. Enough on the beat in a row (gaps of up to `maxGap` beats are fine) and it opens its gates. The beat is the level's clock: tick k at k * beat.
+  function resonate(sim, from, to) {
+    const flip = STATES[from].q * STATES[to].q < 0;
+    for (const z of sim.zones) {
+      if (z.kind !== 'resonator' || sim.cx < z.x || sim.cx > z.x + z.w || sim.cy < z.y || sim.cy > z.y + z.h) continue;
+      if (!flip) continue;                                                     // Dense has no charge: it does not ring a resonator (and does not break its rhythm)
+      const beat = z.beat || 1.5, tb = sim.t / beat, k = Math.round(tb), off = Math.abs(tb - k) * beat, tol = z.tol == null ? 0.3 : z.tol;
+      if (off <= tol) {
+        z.streak = z.lastK != null && k - z.lastK >= 1 && k - z.lastK <= (z.maxGap || 2) ? (z.streak || 0) + 1 : 1;
+        z.lastK = k; z.flash = 1;
+        ev(sim, { k: 'reso', ok: true, streak: z.streak, need: z.need || 4, zone: sim.zones.indexOf(z) });
+        if (z.streak >= (z.need || 4) && !z.done) {
+          z.done = true;
+          for (const a of z.acts || []) for (const w of sim.walls) if (w.gate === a.gate) { w.open = a.to === 'open' ? true : a.to === 'close' ? false : !w.open; w.openT = 0; }
+          toast(sim, z.msg || 'It rings: a gate opens'); ev(sim, { k: 'open', zone: sim.zones.indexOf(z) });
+        }
+      } else {
+        if (z.streak) toast(sim, 'Off the beat');
+        z.streak = 0; z.lastK = null; ev(sim, { k: 'reso', ok: false, streak: 0, need: z.need || 4, zone: sim.zones.indexOf(z) });
+      }
+    }
   }
 
   // ramp: particles change one by one, in random order, over a time that depends on heat (hot swarms change quickly)
@@ -323,11 +352,12 @@
       let first = true;
       const rt = rampTime(sim, target);
       for (const p of sim.parts) {
+        if (p.rogue) continue;                            // a particle knocked into a state of its own does not listen to the swarm
         p.qd = STATES[target].q;
         if (p.tq != null) continue;                       // still waiting: keeps its colour and time, new target
         p.oc = old.color; p.tq = first ? sim.t : sim.t + sim.rng() * rt; first = false;
       }
-    } else for (const p of sim.parts) { p.q = STATES[target].q * p.m; p.tq = null; p.oc = null; }
+    } else for (const p of sim.parts) { if (p.rogue) continue; p.q = STATES[target].q * p.m; p.tq = null; p.oc = null; }
     updateStats(sim);
     for (const p of sim.parts) spark(sim, p.x, p.y, STATES[target].color, 0);
     spark(sim, sim.cx, sim.cy, STATES[target].color, 14);
@@ -336,7 +366,7 @@
   // Change particle size while conserving mass and momentum:
   // small particles agglomerate into big ones; big ones split into rings of small ones.
   function regroup(sim, unit) {
-    const P = sim.parts.filter((p) => !p.dead);
+    const P = sim.parts.filter((p) => !p.dead && !p.rogue), rogues = sim.parts.filter((p) => !p.dead && p.rogue);
     for (;;) {
       let bi = -1, bj = -1, bd = Infinity;
       for (let i = 0; i < P.length; i++) for (let j = i + 1; j < P.length; j++) {
@@ -363,7 +393,7 @@
           vx: p.vx + Math.cos(a) * 40, vy: p.vy + Math.sin(a) * 40, m: mm, q: qq, ax: 0, ay: 0 });
       }
     }
-    sim.parts = out;
+    sim.parts = out.concat(rogues);
   }
 
   // ---------------------------------------------------------------- ejection
@@ -451,15 +481,16 @@
         if (i === j) continue;
         const b = P[j], dx = b.x - a.x, dy = b.y - a.y;
         const d2 = dx * dx + dy * dy;
-        if (d2 < R2) { sx += b.x; sy += b.y; c++; }
+        if (d2 < R2 && (a.rogue || null) === (b.rogue || null)) { sx += b.x; sy += b.y; c++; }   // a rogue only holds on to rogues like itself
         // loose by default: neighbours keep some air between them; Pull squeezes it out, Spread adds more
         const gap = rad(a.m) + rad(b.m) + CFG.SPREAD_GAP + (a.q * b.q > 0 ? CFG.CHARGE_GAP : 0);   // like charges keep more air between them: a charged cloud is wide, a Dense one tight
         if (d2 < gap * gap && spreadK > 0) { const d = Math.sqrt(d2) || 1e-3, f = spreadK * (gap - d) / gap; a.ax -= f * dx / d; a.ay -= f * dy / d; }
       }
       // the pull back to the cloud fades with distance: neighbours always hold together, but a particle far out of the cloud is on its own
       const dc = Math.hypot(sim.cx - a.x, sim.cy - a.y), g = dc <= CFG.STRAY_NEAR ? 1 : dc >= CFG.STRAY_FAR ? 0 : 1 - (dc - CFG.STRAY_NEAR) / (CFG.STRAY_FAR - CFG.STRAY_NEAR);
-      a.ax += coh * (CFG.COH_LOCAL * (sx / c - a.x) + g * CFG.COH_GLOBAL * (sim.cx - a.x));
-      a.ay += coh * (CFG.COH_LOCAL * (sy / c - a.y) + g * CFG.COH_GLOBAL * (sim.cy - a.y));
+      const gg = a.rogue ? 0 : g;                                          // knocked loose: the cloud does not pull a rogue back (taking on its state does)
+      a.ax += coh * (CFG.COH_LOCAL * (sx / c - a.x) + gg * CFG.COH_GLOBAL * (sim.cx - a.x));
+      a.ay += coh * (CFG.COH_LOCAL * (sy / c - a.y) + gg * CFG.COH_GLOBAL * (sim.cy - a.y));
     }
 
     // --- forces on and from free objects
@@ -848,7 +879,7 @@
       }
       if (n >= need && z.armed !== false) {
         z.armed = false; z.fired = true; z.flash = 1; z.rearm = 0;
-        move(false);
+        move(false); ev(sim, { k: 'gate' });
         toast(sim, z.msg || 'Click: a gate moves');
       }
       if (n === 0) { z.rearm = (z.rearm || 0) + dt; if (z.rearm > 0.5) z.armed = true; } else z.rearm = 0;
@@ -872,7 +903,7 @@
 
     // charge relaxes toward the state's native charge, shedding heat
     for (const p of P) {
-      const target = st.q * p.m, dq = target - p.q;
+      const target = (p.rogue ? STATES[p.rogue].q : st.q) * p.m, dq = target - p.q;
       if (Math.abs(dq) > 1e-6) { const ch = dq * (1 - Math.exp(-0.3 * dt)); p.q += ch; sim.T = Math.min(150, sim.T + 0.8 * Math.abs(ch) / Math.max(1, sim.M / 10)); }
     }
 
@@ -889,7 +920,7 @@
       if (p.m < 0.1 * STATES[sim.state].unit) { sim.lost += p.m; continue; }
       if (p.m > 1.6 * STATES[sim.state].unit) {
         const a = sim.rng() * TAU, o = rad(p.m) * 0.4;
-        out.push({ id: sim.nextId++, x: p.x + Math.cos(a) * o, y: p.y + Math.sin(a) * o, vx: p.vx, vy: p.vy, m: p.m / 2, q: p.q / 2, ax: 0, ay: 0 });
+        out.push({ id: sim.nextId++, x: p.x + Math.cos(a) * o, y: p.y + Math.sin(a) * o, vx: p.vx, vy: p.vy, m: p.m / 2, q: p.q / 2, ax: 0, ay: 0, rogue: p.rogue });
         p.x -= Math.cos(a) * o; p.y -= Math.sin(a) * o; p.m /= 2; p.q /= 2;
       }
       out.push(p);
@@ -920,6 +951,40 @@
     }
 
     // goal: every particle that reaches the exit is saved (it leaves the swarm and counts); save enough mass and the level is won. Lose too much and it cannot be won any more
+    // radiation: hits a few charged particles at random (rate per second) and flips their charge. A hit particle keeps its new state on its own (a rogue):
+    // it ignores your swipes, and fields, magnets and pads treat it by its own charge, so it tends to wander off. Dense has no charge to flip: it is immune.
+    for (const z of sim.zones) {
+      if (z.kind !== 'radiation') continue;
+      const gOpen = z.gate ? !!(sim.walls.find((w) => w.gate === z.gate) || {}).open : false;
+      if (z.gate && (z.when === 'open' ? !gOpen : gOpen)) continue;
+      z.acc = (z.acc || 0) + (z.rate == null ? 3 : z.rate) * dt;
+      while (z.acc >= 1) {
+        z.acc -= 1;
+        const cand = sim.parts.filter((p) => p.q !== 0 && p.x >= z.x && p.x <= z.x + z.w && p.y >= z.y && p.y <= z.y + z.h);
+        if (!cand.length) break;
+        z.n = (z.n || 0) + 1;                                                   // its own random numbers (a hash of a hit counter), so copies of the sim (preview, solver, replays) agree with the real one
+        const hsh = Math.abs(Math.sin((z.n + 1) * 12.9898 + (z.x + z.y) * 0.0131) * 43758.5453) % 1;
+        const p = cand[Math.floor(hsh * cand.length)], to = p.q > 0 ? 'M' : 'P';
+        p.q = STATES[to].q * p.m; p.qd = STATES[to].q; p.tq = null; p.oc = null; p.rogue = to === sim.state ? null : to;
+        sim.hits = (sim.hits || 0) + 1; z.flash = 1; ev(sim, { k: 'hit', to });
+        sim.fx.push({ ring: true, x: p.x, y: p.y, r0: 3, r1: 16, life: 0.35, max: 0.35, color: '#ffe680' });
+        if (!z.told) { z.told = true; toast(sim, z.msg || 'Radiation: a hit particle flips its charge and goes its own way'); }
+      }
+    }
+    // rogues come back when the swarm takes on their state while they are near the cloud
+    for (const p of sim.parts) if (p.rogue && p.rogue === sim.state && !p.stray) { p.rogue = null; p.qd = STATES[sim.state].q; sim.recaptured = (sim.recaptured || 0) + 1; ev(sim, { k: 'recapture' }); }
+    // resonators keep time: a tick every beat (for the sound and the pulse); a streak that has gone too long without an on-beat swipe dies away
+    for (const z of sim.zones) {
+      if (z.kind !== 'resonator') continue;
+      const beat = z.beat || 1.5, k = Math.floor(sim.t / beat + 1e-9);
+      if (z.tick !== k) {
+        z.tick = k; z.pulse = 1;
+        const near = Math.max(0, Math.abs(sim.cx - (z.x + z.w / 2)) - z.w / 2) + Math.max(0, Math.abs(sim.cy - (z.y + z.h / 2)) - z.h / 2);
+        if (near < 500) ev(sim, { k: 'beat', zone: sim.zones.indexOf(z), inside: near === 0, streak: z.streak || 0, need: z.need || 4, done: !!z.done });
+      }
+      z.pulse = Math.max(0, (z.pulse || 0) - dt * 2.5);
+      if (z.streak && z.lastK != null && sim.t / beat - z.lastK > (z.maxGap || 2) + 0.5) { z.streak = 0; z.lastK = null; if (!z.done) ev(sim, { k: 'reso', ok: false, streak: 0, need: z.need || 4, zone: sim.zones.indexOf(z), lapsed: true }); }
+    }
     // sources: a reservoir that gives particles to a swarm passing it in the right state (only the cloud, not strays). They come out in your state, next to your particles.
     for (const z of sim.zones) {
       if (z.kind !== 'source') continue;
@@ -933,7 +998,7 @@
       while (z.acc >= unit && z.res >= unit * 0.999) {
         const b = inside[Math.floor(sim.rng() * inside.length)], a = sim.rng() * TAU, r = rad(b.m) * 2 + 2;
         sim.parts.push({ id: sim.nextId++, x: b.x + Math.cos(a) * r, y: b.y + Math.sin(a) * r, vx: b.vx, vy: b.vy, m: unit, q: STATES[sim.state].q * unit, ax: 0, ay: 0 });
-        z.acc -= unit; z.res -= unit; z.flash = 1; sim.gained = (sim.gained || 0) + unit;
+        z.acc -= unit; z.res -= unit; z.flash = 1; sim.gained = (sim.gained || 0) + unit; ev(sim, { k: 'source', st: sim.state });
         sim.fx.push({ ring: true, x: b.x, y: b.y, r0: 4, r1: 18, life: 0.4, max: 0.4, color: '#6dffb0' });
       }
       if (!z.toldOnce) { z.toldOnce = true; toast(sim, z.msg || 'A source: it feeds you while you pass it as ' + STATES[z.feeds].name); }
@@ -949,7 +1014,7 @@
           const p = sim.parts[i]; if (p.x < z.x || p.x > z.x + z.w || p.y < z.y || p.y > z.y + z.h) continue;
           if (!drainEats(z, p)) continue;                                                 // a drain only swallows some states: by default small particles, so Dense passes over it
           if (cap > 0 && z.fill + p.m > cap + 0.5) { z.fullT = sim.t; continue; }           // full (or this particle no longer fits): it passes over
-          z.fill += p.m; z.q += p.q; z.flash = 1;
+          z.fill += p.m; z.q += p.q; z.flash = 1; ev(sim, { k: 'drain' });
           sim.drained = (sim.drained || 0) + p.m; sim.parts.splice(i, 1);
           for (let k = 0; k < 3; k++) sim.fx.push({ x: p.x, y: p.y, vx: (sim.rng() - 0.5) * 60, vy: 20 + sim.rng() * 40, life: 0.6, max: 0.6, color: '#ff6a55' });
         }
@@ -965,8 +1030,8 @@
     }
     if (sim.status === 'play') {
       updateStats(sim);
-      if (sim.saved >= need) { sim.status = 'won'; toast(sim, 'Level complete'); }
-      else if (sim.M + sim.saved + sourcesLeft(sim, need) < need) { sim.status = 'dead'; toast(sim, 'Too few made it: ' + sim.saved.toFixed(0) + ' saved, ' + need + ' needed'); }
+      if (sim.saved >= need) { sim.status = 'won'; toast(sim, 'Level complete'); ev(sim, { k: 'won' }); }
+      else if (sim.M + sim.saved + sourcesLeft(sim, need) < need) { sim.status = 'dead'; ev(sim, { k: 'lost' }); toast(sim, 'Too few made it: ' + sim.saved.toFixed(0) + ' saved, ' + need + ' needed'); }
     }
   }
 
@@ -1026,8 +1091,8 @@
     c.parts = sim.parts.map((p) => Object.assign({}, p));
     c.objs = sim.objs.map((o) => Object.assign({}, o));
     c.walls = sim.walls.map((w) => Object.assign({}, w, w.filter ? { filter: Object.assign({}, w.filter) } : {}));
-    c.zones = sim.zones.map((z) => (z.kind === 'switch' || z.kind === 'drain' || z.kind === 'source' ? Object.assign({}, z) : z)); c.wells = sim.wells.slice();   // pads and drains change while you play
-    c.fx = []; c.toasts = []; c.input = Object.assign({}, sim.input);
+    c.zones = sim.zones.map((z) => (z.kind === 'switch' || z.kind === 'drain' || z.kind === 'source' || z.kind === 'resonator' || z.kind === 'radiation' ? Object.assign({}, z) : z)); c.wells = sim.wells.slice();   // pads and drains change while you play
+    c.fx = []; c.toasts = []; c.events = []; c.input = Object.assign({}, sim.input);
     return c;
   }
   // centroid path over the next `secs` seconds; `edge` (index into availableEdges) switches state first, undefined keeps the state
