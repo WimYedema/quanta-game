@@ -109,7 +109,7 @@
   // Level 5: sorting. A Minus-only door, then a fork whose two lanes are sorted by weight: only Dense particles are carried into the right branch (the exit).
   const sort = B.compile({
     name: 'Sort', length: 2200, head: 70, startX: 320, startMass: 22, needMass: 10, states: ['N', 'P', 'M', 'D'],
-    hint: 'First the door: only Minus passes. After it the river splits into two lanes by weight. The left lane is the light particles' and ends in a drain; the right (violet) lane is the heavy ones' and leads to the exit. Become Dense after the door, before the fork.',
+    hint: 'First the door: only Minus passes. After it the river splits into two lanes by weight. The left lane is for light particles and ends in a drain; the right (violet) lane is for heavy ones and leads to the exit. Become Dense after the door, before the fork.',
     items: [
       it('row', { y: 1750, x0: 220, x1: 420, filter: 'minus' }),
       it('row', { y: 1560, x0: 220, x1: 420 }),
