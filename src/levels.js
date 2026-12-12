@@ -69,14 +69,17 @@
   // Level 3: a pad (a button) opens a gate. The gate is in the way, the pad is the other way.
   const relay = B.compile({
     name: 'Relay', length: 2200, head: 70, startX: 320, startMass: 22, needMass: 12, states: ['N', 'P', 'M', 'D'],
-    hint: 'The amber gate is shut, and a current flows back along the corridor. Let it carry you (Neutral) to the pad on the far wall: that opens the gate and the current stops. Charge only nudges you off the stream: Plus creeps against it, Minus runs with it.',
+    hint: 'You are in a stream. While the amber gate is shut it flows back along the corridor to the pad on the far wall; touch the pad and it reverses and carries you through the gate. Charge only nudges you across the stream.',
     items: [
       it('field', { x: 240, y: 1300, w: 160, h: 900, dir: 'up', strength: 0.4 }),                       // the shaft is right above the start: Plus climbs
       it('row', { y: 1900, x0: 240, x1: 400 }),
       it('vwall', { x: 225, y: 1270, h: 630 }), it('vwall', { x: 415, y: 1270, h: 630 }),
       it('row', { y: 1270, x0: 240, x1: 400 }),                                                          // floor of the corridor
       it('field', { x: 0, y: 1000, w: 460, h: 270, dir: 'right', strength: 0.55 }),                      // corridor: Plus goes right, Minus goes left
-      it('gate', { x: 460, y: 1000, w: 30, h: 270, id: 'a', flow: 'left', reach: 460, fstrength: 0.35 }),   // shut: the corridor flows back towards the pad, gently: Plus can still creep against it
+      it('gate', { x: 460, y: 1000, w: 30, h: 270, id: 'a' }),
+      it('stream', { x1: 440, y1: 1135, x2: 40, y2: 1135, width: 250, speed: 110, gate: 'a', when: 'closed' }),   // shut: the corridor flows back towards the pad
+      it('stream', { x1: 40, y1: 1135, x2: 565, y2: 1135, width: 250, speed: 110, gate: 'a', when: 'open' }),    // open: the same water runs the other way, through the gate
+      it('stream', { x1: 565, y1: 1135, x2: 565, y2: 600, width: 140, speed: 110 }),                             // and up the far shaft to the exit
       it('switch', { x: 0, y: 1000, w: 44, h: 270, needs: 'any', need: 6, id: 'a', act: 'open' }),
       it('row', { y: 970, x0: 490, x1: 640 }),                                                           // roof, open over the far end
       it('field', { x: 490, y: 500, w: 150, h: 770, dir: 'up', strength: 0.6 }),                         // far end: Plus rises
@@ -85,6 +88,23 @@
     ],
   });
   relay.custom = false; levels.push(relay);
+
+  // Level 4: a fork in the river. The stream splits round a divider; charge decides which way you go, and the wrong branch is a drain.
+  const fork = B.compile({
+    name: 'Fork', length: 2200, head: 70, startX: 320, startMass: 22, needMass: 14, states: ['N', 'P', 'M', 'D'],
+    hint: 'The river splits. The left branch leads to the exit, the right one to a drain. A field in the junction pushes Plus left and Minus right; Neutral just goes where the water takes it, half and half. Plus is the safe choice.',
+    items: [
+      it('row', { y: 1560, x0: 220, x1: 420 }),
+      it('vwall', { x: 320, y: 700, w: 30, h: 650 }),                                                    // the divider
+      it('vwall', { x: 55, y: 700, w: 30, h: 860 }), it('vwall', { x: 585, y: 700, w: 30, h: 860 }),
+      it('stream', { x1: 320, y1: 2190, x2: 320, y2: 1420, width: 220, speed: 130 }),
+      it('stream', { x1: 320, y1: 1420, x2: 190, y2: 1180, width: 240, speed: 130 }), it('stream', { x1: 190, y1: 1180, x2: 190, y2: 450, width: 230, speed: 130 }),
+      it('stream', { x1: 320, y1: 1420, x2: 450, y2: 1180, width: 240, speed: 130 }), it('stream', { x1: 450, y1: 1180, x2: 450, y2: 450, width: 230, speed: 130 }),
+      it('field', { x: 70, y: 1250, w: 500, h: 270, dir: 'left', strength: 0.25 }),
+      it('exit', { x: 0, y: 360, w: 320, h: 200 }), it('drain', { x: 320, y: 360, w: 320, h: 200 }),
+    ],
+  });
+  fork.custom = false; levels.push(fork);
 
   if (typeof module !== 'undefined' && module.exports) module.exports = levels; else root.Quanta = Object.assign(root.Quanta || {}, { levels });
 })(typeof window !== 'undefined' ? window : globalThis);

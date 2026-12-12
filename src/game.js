@@ -138,6 +138,22 @@
     for (let a = -span; a <= span; a += sp) for (let b = -span; b <= span; b += 30) { const x = a + off + ((Math.round(b / 30) % 2) ? sp / 2 : 0); ctx.beginPath(); ctx.moveTo(x - 14, b); ctx.lineTo(x + 6, b); ctx.stroke(); }
     ctx.restore();
   }
+  // a stream: a river along a centre line, faster in the middle; it is drawn as a band with water moving along it
+  function drawStream(z, t) {
+    const on = currentOn(z), dx = z.x2 - z.x1, dy = z.y2 - z.y1, L = Math.hypot(dx, dy) || 1, ang = Math.atan2(dy, dx), half = z.width / 2, sp = z.speed || 120;
+    ctx.save(); ctx.translate((z.x1 + z.x2) / 2, (z.y1 + z.y2) / 2); ctx.rotate(ang);
+    if (!on) { ctx.strokeStyle = 'rgba(120,225,215,0.12)'; ctx.setLineDash([2, 10]); ctx.strokeRect(-L / 2, -half, L, z.width); ctx.setLineDash([]); ctx.restore(); return; }
+    ctx.beginPath(); ctx.rect(-L / 2, -half, L, z.width); ctx.clip();
+    const g = ctx.createLinearGradient(0, -half, 0, half); g.addColorStop(0, 'rgba(110,220,210,0.03)'); g.addColorStop(0.5, 'rgba(110,220,210,0.12)'); g.addColorStop(1, 'rgba(110,220,210,0.03)');
+    ctx.fillStyle = g; ctx.fillRect(-L / 2, -half, L, z.width);
+    ctx.lineCap = 'round'; const lanes = Math.max(2, Math.round(z.width / 28));
+    for (let i = 0; i < lanes; i++) {
+      const b = -half + (i + 0.5) * (z.width / lanes), prof = 1 - 0.7 * Math.pow(b / half, 2), gap = 54, off = (t * sp * prof * 0.9 + i * 17) % gap;
+      ctx.strokeStyle = 'rgba(150,240,230,' + (0.16 + 0.3 * prof) + ')'; ctx.lineWidth = 2.2;
+      for (let a = -L / 2 - gap; a < L / 2 + gap; a += gap) { const x = a + off; ctx.beginPath(); ctx.moveTo(x, b); ctx.lineTo(x + 8 + 14 * prof, b); ctx.stroke(); }
+    }
+    ctx.restore();
+  }
   const GC = Q.builder.GATE_COLORS;
   // a switch pad: coloured like the gate it moves, marked with the charge it reacts to
   function drawSwitch(z, t) {
@@ -176,6 +192,7 @@
     for (const z of sim.zones) {
       if (z.kind === 'field') drawField(z, t);
       else if (z.kind === 'current') drawCurrent(z, t);
+      else if (z.kind === 'stream') drawStream(z, t);
       else if (z.kind === 'switch') drawSwitch(z, t);
       else if (z.kind === 'hot' || z.kind === 'cold') {
         const c = z.kind === 'hot' ? '255,120,40' : '80,170,255';
@@ -183,6 +200,9 @@
       } else if (z.kind === 'force') {
         const c = STATES[z.to].color; ctx.fillStyle = rgba(c, 0.09); ctx.fillRect(z.x, z.y, z.w, z.h);
         ctx.fillStyle = rgba(c, 0.9); ctx.font = '600 12px system-ui'; ctx.fillText('FIELD · you become ' + STATES[z.to].name, z.x + 10, z.y + 18);
+      } else if (z.kind === 'drain') {
+        ctx.fillStyle = 'rgba(255,70,60,0.12)'; ctx.fillRect(z.x, z.y, z.w, z.h); ctx.strokeStyle = 'rgba(255,100,90,0.6)'; ctx.setLineDash([6, 6]); ctx.strokeRect(z.x, z.y, z.w, z.h); ctx.setLineDash([]);
+        ctx.fillStyle = 'rgba(255,140,130,0.9)'; ctx.font = '13px system-ui'; ctx.fillText('DRAIN · lost', z.x + 10, z.y + z.h - 10);
       } else if (z.kind === 'goal') {
         const pulse = 0.5 + 0.5 * Math.sin(t * 2.5);
         ctx.fillStyle = 'rgba(80,255,160,' + (0.10 + 0.08 * pulse) + ')'; ctx.fillRect(z.x, z.y, z.w, z.h);

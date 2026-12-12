@@ -391,6 +391,31 @@ console.log('flow: routes are precomputed; marks follow the state of the gates')
   const tr = free.trail(free.marks[0], 9, 1.1); ok(tr.length === 9 && tr.every((p) => isFinite(p.x) && isFinite(p.y) && 'NPMD'.includes(p.st)), 'a ribbon is a list of points with a state');
 }
 
+// ------------------------------------------------------------------ streams
+console.log('streams: a river carries everything, heavy particles lag, the nearest stream wins at a fork, a gate can re-route it');
+{
+  const strm = (o) => Object.assign({ kind: 'stream', x1: 200, y1: 1000, x2: 1800, y2: 1000, width: 300, speed: 120 }, o || {});
+  const drift = (st, o) => { const sim = S.createSim(coastLevel([strm(o)], { start: { x: 300, y: 1000, mass: 22 } }), 1); toState(sim, st); run(sim, 3); return sim.cx - 300; };
+  const n = drift('N'), p = drift('P'), d = drift('D');
+  ok(n > 120 && Math.abs(p - n) < 20, 'a stream carries a neutral swarm and charge does not matter (' + n.toFixed(0) + ', ' + p.toFixed(0) + ')');
+  ok(d > 40 && d < n * 0.85, 'a Dense swarm is carried too, but lags (' + d.toFixed(0) + ' vs ' + n.toFixed(0) + ')');
+  const sh = S.createSim(coastLevel([strm({ gate: 'a', when: 'closed' }), strm({ x1: 1800, y1: 1000, x2: 200, y2: 1000, gate: 'a', when: 'open' })], { walls: [{ x: 1500, y: 0, w: 20, h: 20, gate: 'a' }], start: { x: 1000, y: 1000, mass: 22 } }), 1); run(sh, 3);
+  const op = S.createSim(coastLevel([strm({ gate: 'a', when: 'closed' }), strm({ x1: 1800, y1: 1000, x2: 200, y2: 1000, gate: 'a', when: 'open' })], { walls: [{ x: 1500, y: 0, w: 20, h: 20, gate: 'a', startOpen: true }], start: { x: 1000, y: 1000, mass: 22 } }), 1); run(op, 3);
+  ok(sh.cx > 1150 && op.cx < 850, 'a gate re-routes the water: shut runs one way, open the other (' + sh.cx.toFixed(0) + ' vs ' + op.cx.toFixed(0) + ')');
+  const dr = S.createSim(coastLevel([strm(), { kind: 'drain', x: 500, y: 800, w: 200, h: 400 }], { start: { x: 300, y: 1000, mass: 22 } }), 1); run(dr, 5);
+  ok(dr.drained > 10 && dr.parts.length < 10, 'a drain removes whatever reaches it (' + (dr.drained || 0).toFixed(0) + ' drained)');
+}
+console.log('level "Fork": charge decides the branch');
+{
+  const FORK = levels[3], run4 = (plan, seedN) => { const s = S.createSim(FORK, seedN), go = (to) => { const e = S.availableEdges(s).indexOf(to); return e >= 0 && S.transition(s, e, false); };
+    for (let k = 0; k < 60 * 60 && s.status === 'play'; k++) { for (const [t, to] of plan) if (k === Math.round(t * 60)) go(to); S.step(s, DT); } return s; };
+  let w = 0, nw = 0, mw = 0; for (let i = 1; i <= 6; i++) { if (run4([[0.1, 'P']], i).status === 'won') w++; if (run4([], i).status === 'won') nw++; if (run4([[0.1, 'N'], [1, 'M']], i).status === 'won') mw++; }
+  ok(w >= 5, 'Plus at the fork wins ' + w + '/6');
+  ok(nw <= 1, 'Neutral, going where the water takes it, almost never wins (' + nw + '/6)');
+  ok(mw === 0, 'Minus goes right and ends in the drain (' + mw + '/6)');
+  ok(run4([[0.1, 'N'], [1, 'M']], 1).drained > 5, 'and the drain counts what it takes');
+}
+
 // ------------------------------------------------------------------ levels 2 and 3
 const POINTS = levels[1], RELAY = levels[2];
 // a human-like script for a level: acts when the swarm is somewhere, looking every 0.1 s
@@ -405,7 +430,7 @@ function playScript(level, seedN, steps, secs) {
 }
 const stepP = (s, go) => go('P'), stepN = (s, go) => go('N'), stepM = (s, go) => go('M');
 const POINTS_STEPS = [stepP, (s, go) => s.cy < 1200 && s.cx > 520 && go('N'), stepM, (s, go) => s.cx < 130 && s.cy > 2050 && go('N'), stepP];
-const RELAY_STEPS = [stepP, (s, go) => s.cy < 1200 && go('N'), (s, go) => s.walls.some((w) => w.gate && w.open) && go('P')];   // Plus up the shaft, then Neutral: the stream carries you to the pad, which opens the gate; then Plus runs through
+const RELAY_STEPS = [stepP, (s, go) => s.cy < 1200 && go('N')];   // Plus up the shaft, then Neutral: the stream carries you to the pad, the pad reverses it, and it carries you through the gate and up to the exit
 console.log('level "Points" (railway points)');
 {
   let w = 0; for (let i = 1; i <= 8; i++) if (playScript(POINTS, i, POINTS_STEPS).status === 'won') w++;
@@ -421,8 +446,9 @@ console.log('level "Relay" (a pad opens a gate)');
 {
   let w = 0; for (let i = 1; i <= 8; i++) if (playScript(RELAY, i, RELAY_STEPS).status === 'won') w++;
   ok(w >= 6, 'going to the pad and coming back wins ' + w + '/8');
-  { const g = playScript(RELAY, 1, [stepP], 50); ok(g.status === 'play' && g.cx < 460, 'Plus alone only creeps against the stream and is stopped by the shut gate (x=' + g.cx.toFixed(0) + ')'); }
-  ok(playScript(RELAY, 1, RELAY_STEPS.slice(0, 2), 50).status === 'play', 'hitting the pad but not going through does not win');
+  ok(playScript(RELAY, 1, [stepP], 50).status === 'won', 'Plus alone is enough: it climbs the shaft and the stream does the rest');
+  ok(playScript(RELAY, 1, [], 40).status === 'play', 'Neutral alone never leaves the start')
+  ok(playScript(RELAY, 1, [stepP, (s, go) => s.cy < 1200 && go('N'), (s, go) => s.cx < 120 && go('P'), (s, go) => s.cx < 120 && go('N')], 6).status === 'play', 'it takes the whole trip, not just the first seconds');
   const Sv = require('../src/solver.js'); const r = Sv.solve(RELAY, { width: 50 });
   ok(r && r.t < 40, 'the solver finds a way through Relay' + (r ? ' (' + r.t + ' s)' : ''));
 }

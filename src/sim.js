@@ -29,6 +29,7 @@
     HOT_ENTRY: 40,         // minimum temperature to excite into Hot by choice
     ICE_K: 0.03,           // heat transfer into ice walls per particle per K per s
     COAST_TCD: 0.6,        // coast levels: minimum time between two state changes
+    STREAM_K: 2.2,         // how hard a stream pulls a unit-mass particle towards its own velocity (per second); heavier particles are pulled less, mass^-0.3
     CURRENT_A: 240,        // acceleration a current of strength 1 gives a unit-mass particle of any charge (heavier particles resist it)
     FIELD_A: 240,          // acceleration of a unit charge-to-mass particle in a field of strength 1, px/s^2 (coast levels)
     MIN_MASS: 2,           // below this the swarm is gone
@@ -475,6 +476,22 @@
         else { p.ax += k * z.fx / p.m; p.ay += k * z.fy / p.m; }       // a current drags everything, and heavy particles resist
       }
     }
+    // streams: a river along a centre line from (x1,y1) to (x2,y2), `width` wide, fastest in the middle. It pulls a particle towards the water's velocity,
+    // which gives a top speed, carries a swarm round with it and lets heavy particles lag and run wide. Where streams overlap, the one whose centre line is nearer wins, so a fork divides the swarm.
+    {
+      const streams = sim.zones.filter((z) => z.kind === 'stream' && zoneOn(z));
+      if (streams.length) for (const p of P) {
+        let bw = 0, tx = 0, ty = 0;
+        for (const z of streams) {
+          const dx = z.x2 - z.x1, dy = z.y2 - z.y1, L2 = dx * dx + dy * dy; if (!L2) continue;
+          const t = ((p.x - z.x1) * dx + (p.y - z.y1) * dy) / L2; if (t < 0 || t > 1) continue;
+          const d = Math.hypot(p.x - (z.x1 + dx * t), p.y - (z.y1 + dy * t)), half = z.width / 2; if (d >= half) continue;
+          const w = 1 - 0.7 * (d / half) * (d / half);
+          if (w > bw) { bw = w; const L = Math.sqrt(L2), sp = (z.speed == null ? 120 : z.speed) * w; tx = sp * dx / L; ty = sp * dy / L; }     // the stream whose centre line is nearest wins, so a split really divides the swarm
+        }
+        if (bw > 0) { const k = CFG.STREAM_K * bw / Math.pow(p.m, 0.3); p.ax += k * (tx - p.vx); p.ay += k * (ty - p.vy); }
+      }
+    }
     // gravity wells: acceleration independent of mass
     for (const g of sim.wells) {
       const soft = (g.soft || 40) * (g.soft || 40);
@@ -807,6 +824,10 @@
     // goal: every particle that reaches the exit is saved (it leaves the swarm and counts); save enough mass and the level is won. Lose too much and it cannot be won any more
     const need = Math.max(1, sim.level.needMass || 0);
     for (const z of sim.zones) {
+      if (z.kind === 'drain') {                                          // a drain: whatever reaches it is gone
+        for (let i = sim.parts.length - 1; i >= 0; i--) { const p = sim.parts[i]; if (p.x < z.x || p.x > z.x + z.w || p.y < z.y || p.y > z.y + z.h) continue; sim.drained = (sim.drained || 0) + p.m; sim.parts.splice(i, 1); for (let k = 0; k < 3; k++) sim.fx.push({ x: p.x, y: p.y, vx: (sim.rng() - 0.5) * 60, vy: 20 + sim.rng() * 40, life: 0.6, max: 0.6, color: '#ff6a55' }); }
+        continue;
+      }
       if (z.kind !== 'goal') continue;
       for (let i = sim.parts.length - 1; i >= 0; i--) {
         const p = sim.parts[i];

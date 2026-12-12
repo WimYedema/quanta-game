@@ -229,3 +229,9 @@ Every particle that reaches the exit leaves the swarm and is **saved** (its mass
 ## Stream and charge
 
 Currents are the natural flow: they carry everything, so Neutral travels on them. Charge only nudges you off the stream (a field against a weak current lets Plus creep against it, Minus runs with it). Relay now works like that: a gentle stream carries you along the corridor to the pad, the pad reacts to any particles, and Plus is for the run through the open gate. The flow of ribbons shows up to 150 marks at once.
+
+## Streams (the river)
+
+You are part of a stream. `kind:'stream'` is a river along a centre line (`x1,y1 → x2,y2`, `width`, `speed`), fastest in the middle. It pulls every particle towards the water's velocity (`STREAM_K * w / mass^0.3`, `w` = 1 at the centre down to 0.3 at the edge), which gives a top speed and carries a swarm round bends, and heavy particles are pulled less, so they lag and run wide. Where streams overlap, the one whose centre line is nearer wins, so a fork really divides the swarm. A stream can depend on a gate (`gate`, `when`), so a gate does not just block: it re-routes the water (Relay: shut, the corridor flows to the pad; open, it flows through the gate). Charge fields still act on top, and steer you across the stream. `drain` zones remove what reaches them.
+
+Levels: 3 Relay (the sluice), 4 Fork (the river splits; the left branch is the exit, the right one a drain; a field in the junction pushes Plus left and Minus right, Neutral splits half and half, so Plus reliably wins and the rest do not). Not done yet: the ribbons are still the solver routes, not tracers carried by the stream field, and there is no level where mass decides a split.

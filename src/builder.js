@@ -57,6 +57,8 @@
     field: { label: 'Field (pushes Plus, pulls Minus)', fields: [
       { k: 'x', l: 'from x', t: 'num', d: 0 }, { k: 'y', l: 'y (top)', t: 'num', d: 1000 }, { k: 'w', l: 'width', t: 'num', d: 640 }, { k: 'h', l: 'height', t: 'num', d: 300 },
       { k: 'dir', l: 'Plus is pushed', t: 'sel', d: 'right', o: DIR_OPTIONS }, { k: 'strength', l: 'strength (0.2 gentle, 0.6 strong)', t: 'num', d: 0.5 }] },
+    drain: { label: 'Drain (particles that reach it are lost)', fields: [
+      { k: 'x', l: 'from x', t: 'num', d: 320 }, { k: 'y', l: 'y (top)', t: 'num', d: 360 }, { k: 'w', l: 'width', t: 'num', d: 320 }, { k: 'h', l: 'height', t: 'num', d: 200 }] },
     exit: { label: 'Exit', fields: [
       { k: 'x', l: 'from x', t: 'num', d: 0 }, { k: 'y', l: 'y (top)', t: 'num', d: 0 }, { k: 'w', l: 'width', t: 'num', d: 640 }, { k: 'h', l: 'height', t: 'num', d: 120 }] },
   };
@@ -67,6 +69,10 @@
     { k: 'id', l: 'gate', t: 'sel', d: 'a', o: GATE_IDS }, { k: 'open', l: 'starts', t: 'sel', d: 'closed', o: [['closed', 'closed'], ['open', 'open']] },
     { k: 'flow', l: 'while shut, a current pushes you', t: 'sel', d: 'none', o: [['none', 'nowhere'], ['left', 'left'], ['right', 'right'], ['up', 'up'], ['down', 'down']] },
     { k: 'reach', l: 'current reaches (px)', t: 'num', d: 220 }, { k: 'fstrength', l: 'current strength', t: 'num', d: 0.8 }] };
+  ITEMS.stream = { label: 'Stream (a river: carries you along, you steer inside it)', fields: [
+    { k: 'x1', l: 'from x', t: 'num', d: 320 }, { k: 'y1', l: 'from y', t: 'num', d: 1900 }, { k: 'x2', l: 'to x', t: 'num', d: 320 }, { k: 'y2', l: 'to y', t: 'num', d: 1500 },
+    { k: 'width', l: 'width', t: 'num', d: 180 }, { k: 'speed', l: 'speed (px/s)', t: 'num', d: 130 },
+    { k: 'gate', l: 'runs depending on gate', t: 'sel', d: '', o: [['', '(always)']].concat(GATE_IDS) }, { k: 'when', l: '...while that gate is', t: 'sel', d: 'closed', o: [['closed', 'closed'], ['open', 'open']] }] };
   ITEMS.current = { label: 'Current (drags everything, heavy ones resist)', fields: [
     { k: 'x', l: 'from x', t: 'num', d: 0 }, { k: 'y', l: 'y (top)', t: 'num', d: 1000 }, { k: 'w', l: 'width', t: 'num', d: 640 }, { k: 'h', l: 'height', t: 'num', d: 300 },
     { k: 'dir', l: 'flows', t: 'sel', d: 'right', o: [['right', 'right'], ['left', 'left'], ['up', 'up'], ['down', 'down']] }, { k: 'strength', l: 'strength', t: 'num', d: 0.25 }] };
@@ -111,6 +117,11 @@
       } else if (it.type === 'movingrow') {
         const f = FILTERS[v.filter];
         walls.push(...movingRow(y, num(v.center, 320), Math.max(60, num(v.gap, 200)), num(v.amp, 150), Math.max(1, num(v.period, 5)), num(v.phase, 0), f ? Object.assign({}, f) : null));
+      } else if (it.type === 'stream') {
+        const x1 = num(v.x1, 320), y1 = num(v.y1, 1900), x2 = num(v.x2, 320), y2 = num(v.y2, 1500), wd = Math.max(40, num(v.width, 180));
+        const z = { kind: 'stream', x1, y1, x2, y2, width: wd, speed: num(v.speed, 130), x: Math.min(x1, x2) - wd / 2, y: Math.min(y1, y2) - wd / 2, w: Math.abs(x2 - x1) + wd, h: Math.abs(y2 - y1) + wd };
+        if (v.gate) { z.gate = String(v.gate); z.when = v.when === 'open' ? 'open' : 'closed'; }
+        zones.push(z);
       } else if (it.type === 'gate') {
         const gx = num(v.x, 300), gw = Math.max(8, num(v.w, 30)), gh = Math.max(8, num(v.h, 250)), id = String(v.id || 'a');
         walls.push({ x: gx, y, w: gw, h: gh, gate: id, startOpen: v.open === 'open' });
@@ -124,10 +135,11 @@
         }
       } else if (it.type === 'switch') {
         zones.push({ kind: 'switch', x: num(v.x, 0), y, w: Math.max(10, num(v.w, 44)), h: Math.max(10, num(v.h, 250)), needs: v.needs || 'M', need: Math.max(1, num(v.need, 4)), acts: [{ gate: String(v.id || 'a'), to: v.act || 'open' }].concat(v.id2 ? [{ gate: String(v.id2), to: v.act || 'open' }] : []) });
-      } else if (it.type === 'field' || it.type === 'exit' || it.type === 'current') {
+      } else if (it.type === 'field' || it.type === 'exit' || it.type === 'current' || it.type === 'drain') {
         const zx = Math.max(0, Math.min(W - 40, num(v.x, 0)));
         const z = { x: zx, y, w: Math.max(40, Math.min(W - zx, num(v.w, W))), h: Math.max(40, num(v.h, 300)) };
         if (it.type === 'exit') { z.kind = 'goal'; hasExit = true; }
+        else if (it.type === 'drain') z.kind = 'drain';
         else { const d = DIRS[v.dir] || DIRS.right; z.kind = it.type === 'current' ? 'current' : 'field'; z.fx = d[0]; z.fy = d[1]; z.strength = Math.max(0.05, Math.min(1.5, num(v.strength, 0.5))); }
         zones.push(z);
       }

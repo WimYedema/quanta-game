@@ -109,6 +109,14 @@
     ctx.font = '10px system-ui'; ctx.textAlign = 'left';
     for (let y = 0; y <= H; y += 100) { ctx.strokeStyle = y % 500 ? 'rgba(120,150,210,.07)' : 'rgba(120,150,210,.18)'; ctx.beginPath(); ctx.moveTo(X(0), Y(y)); ctx.lineTo(X(640), Y(y)); ctx.stroke(); ctx.fillStyle = '#566a94'; ctx.fillText(String(y), X(0) - 34, Y(y) + 3); }
     for (const z of L.zones) {
+      if (z.kind === 'stream') {
+        const dx = z.x2 - z.x1, dy = z.y2 - z.y1, L = Math.hypot(dx, dy) * sc;
+        ctx.save(); ctx.translate(X((z.x1 + z.x2) / 2), Y((z.y1 + z.y2) / 2)); ctx.rotate(Math.atan2(dy, dx));
+        ctx.fillStyle = 'rgba(110,220,210,0.14)'; ctx.fillRect(-L / 2, -z.width * sc / 2, L, z.width * sc); ctx.strokeStyle = 'rgba(130,230,220,0.7)'; ctx.setLineDash(z.gate ? [4, 3] : []);
+        ctx.strokeRect(-L / 2, -z.width * sc / 2, L, z.width * sc); ctx.setLineDash([]);
+        ctx.beginPath(); ctx.moveTo(-L / 2 + 6, 0); ctx.lineTo(L / 2 - 6, 0); ctx.lineTo(L / 2 - 14, -5); ctx.moveTo(L / 2 - 6, 0); ctx.lineTo(L / 2 - 14, 5); ctx.stroke(); ctx.restore();
+        continue;
+      }
       if (z.kind === 'switch') {
         const gc = B.GATE_COLORS[(z.acts && z.acts[0] ? z.acts[0].gate : 'a')] || '#fff';
         ctx.fillStyle = gc + '33'; ctx.fillRect(X(z.x), Y(z.y), z.w * sc, z.h * sc); ctx.strokeStyle = gc; ctx.setLineDash([2, 4]); ctx.strokeRect(X(z.x), Y(z.y), z.w * sc, z.h * sc); ctx.setLineDash([]);
@@ -116,10 +124,11 @@
         ctx.fillText((z.needs === 'P' ? '+' : z.needs === 'M' ? '\u2212' : z.needs === 'D' ? 'D' : '\u2022') + (z.acts && z.acts.some((a) => a.to === 'toggle') ? ' \u21c4' : ''), X(z.x) + 4, Y(z.y) + 16); ctx.font = '10px system-ui';
         continue;
       }
-      const goal = z.kind === 'goal', cur = z.kind === 'current', c = goal ? '80,255,160' : cur ? '120,225,215' : '255,106,85';
+      const goal = z.kind === 'goal', cur = z.kind === 'current', drn = z.kind === 'drain', c = goal ? '80,255,160' : drn ? '255,80,80' : cur ? '120,225,215' : '255,106,85';
       ctx.fillStyle = 'rgba(' + c + ',' + (goal ? 0.14 : 0.10) + ')'; ctx.fillRect(X(z.x), Y(z.y), z.w * sc, z.h * sc);
       ctx.strokeStyle = 'rgba(' + c + ',0.35)'; ctx.strokeRect(X(z.x), Y(z.y), z.w * sc, z.h * sc);
       if (goal) { ctx.fillStyle = 'rgba(120,255,190,0.9)'; ctx.fillText('EXIT', X(z.x) + 6, Y(z.y) + 13); continue; }
+      if (drn) { ctx.fillStyle = 'rgba(255,120,110,0.9)'; ctx.fillText('DRAIN', X(z.x) + 6, Y(z.y) + 13); continue; }
       const ang = Math.atan2(z.fy, z.fx); ctx.save(); ctx.beginPath(); ctx.rect(X(z.x), Y(z.y), z.w * sc, z.h * sc); ctx.clip();
       ctx.strokeStyle = (cur ? 'rgba(130,230,220,' : 'rgba(255,130,105,') + (0.25 + 0.3 * z.strength) + ')'; ctx.lineWidth = 2;
       for (let gx = z.x + 25; gx < z.x + z.w; gx += 50) for (let gy = z.y + 25; gy < z.y + z.h; gy += 50) {
@@ -149,7 +158,7 @@
     statusEl.textContent = (note ? note + ' · ' : '') + 'length ' + H + ' px · ' + L.walls.length + ' walls, ' + L.zones.length + ' zones';
   }
   // ---- direct manipulation: hit-test the items under the pointer, drag them (or their gap / edges)
-  const RECT = { field: 1, exit: 1, gate: 1, switch: 1, current: 1 };
+  const RECT = { field: 1, exit: 1, gate: 1, switch: 1, current: 1, drain: 1 };
   const SNAP = (v) => Math.round(v / 10) * 10;
   const clampX = (v) => Math.max(0, Math.min(640, v));
   function toWorld(e) { const r = cv.getBoundingClientRect(); return { x: (e.clientX - r.left - cv.clientWidth / 2) / sc + 320, y: (e.clientY - r.top) / sc + scrollY }; }
