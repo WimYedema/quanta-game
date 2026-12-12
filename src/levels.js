@@ -1,125 +1,50 @@
-/* Quanta — levels. You are part of a stream: it carries you, and you steer inside it with charge and weight. Pads work gates, gates re-route the water.
- * (The old shooter levels and the first Coast and Points levels are in git history.) */
+/* Quanta — levels. You are part of a river: it carries you, and the state you are in decides what the world does to you:
+ * charge picks a branch, a magnet bends you, a drain swallows you unless you are Dense, a source feeds one state, and mass makes you slow to turn.
+ * Every wrong branch loops back to the start, so a mistake costs a lap (and a few particles), not the level.
+ * (The square levels Sluice, Fork, Sort and Delta, and the shooter and Coast levels before them, are in git history.) */
 (function (root) {
   'use strict';
   const B = typeof module !== 'undefined' && module.exports ? require('./builder.js') : root.Quanta.builder;
-  const { W, box, row } = B;
-  const H = 2400;
-
-  const field = (x, y, w, h, fx, fy, strength) => ({ kind: 'field', x, y, w, h, fx, fy, strength });
-  const door = (x, y, w, h, kind) => ({ x, y, w, h, kind: 'membrane', filter: { kind } });
-
-  const levels = [];
-  // charged walls: the tall solid walls (the sides of the tunnels) are split into segments of alternating charge, so Plus and Minus are pushed to one side or the other
-  // and you can steer a little inside the tunnel. A positive wall repels Plus and attracts Minus. `phase` shifts the pattern per level.
-  function chargeWalls(level, phase, q) {
-    const out = []; let n = phase || 0;
-    for (const w of level.walls) {
-      if (w.gate || (w.kind && w.kind !== 'solid') || w.x < 0 || w.x + w.w > 640 || w.h < w.w * 3 || w.h < 240 || w.q) { out.push(w); continue; }
-      const k = Math.max(1, Math.round(w.h / 300)), seg = w.h / k;
-      for (let i = 0; i < k; i++) out.push(Object.assign({}, w, { y: w.y + seg * i, h: seg, mu: 0.05, q: ((n + i + Math.round(w.x / 300)) % 2 ? -1 : 1) * (q || 1) }));   // slippery: a particle drawn onto it slides on with the water instead of clinging
-      n += k;
-    }
-    level.walls = out; return level;
-  }
-
-  // The levels are written as editor specs, so they are also a check that the editor can express a real level.
   const D = B.defaults, it = (t, o) => Object.assign(D(t), o);
-  // Level 1: a sluice. A pad opens a gate, and the gate re-routes the water.
-  const relay = B.compile({
-    name: 'Sluice', length: 2200, head: 70, startX: 320, startMass: 22, needMass: 12, states: ['P', 'M', 'D'], startState: 'P',
-    hint: 'You are in a stream. While the amber gate is shut it flows back along the corridor to the pad on the far wall; touch the pad and it reverses and carries you through the gate. Charge only nudges you across the stream.',
-    items: [
-      it('field', { x: 240, y: 1300, w: 160, h: 900, dir: 'up', strength: 0.4 }),                       // the shaft is right above the start: Plus climbs
-      it('row', { y: 1900, x0: 240, x1: 400 }),
-      it('vwall', { x: 225, y: 1270, h: 630 }), it('vwall', { x: 415, y: 1270, h: 630 }),
-      it('row', { y: 1270, x0: 240, x1: 400 }),                                                          // floor of the corridor
-      it('field', { x: 0, y: 1000, w: 460, h: 270, dir: 'right', strength: 0.55 }),                      // corridor: Plus goes right, Minus goes left
-      it('gate', { x: 460, y: 1000, w: 30, h: 270, id: 'a' }),
-      it('stream', { x1: 440, y1: 1135, x2: 40, y2: 1135, width: 250, speed: 110, gate: 'a', when: 'closed' }),   // shut: the corridor flows back towards the pad
-      it('stream', { x1: 40, y1: 1135, x2: 565, y2: 1135, width: 250, speed: 110, gate: 'a', when: 'open' }),    // open: the same water runs the other way, through the gate
-      it('stream', { x1: 565, y1: 1135, x2: 565, y2: 450, width: 140, speed: 110, gate: 'a', when: 'open' }),                             // and up the far shaft to the exit
-      it('switch', { x: 0, y: 1000, w: 44, h: 270, needs: 'any', need: 6, id: 'a', act: 'open' }),
-      it('row', { y: 970, x0: 490, x1: 640 }),                                                           // roof, open over the far end
-      it('field', { x: 490, y: 500, w: 150, h: 770, dir: 'up', strength: 0.6 }),                         // far end: Plus rises
-      it('vwall', { x: 475, y: 560, h: 410 }),
-      it('exit', { x: 0, y: 360, w: 640, h: 200 }),
-    ],
-  });
-  relay.custom = false; chargeWalls(relay, 0); levels.push(relay);
+  const levels = [];
 
-  // Level 2: a fork in the river. The stream splits round a divider; charge decides which way you go, and the wrong branch is a drain.
-  const fork = B.compile({
-    name: 'Fork', length: 2200, head: 70, startX: 320, startMass: 22, needMass: 14, states: ['P', 'M', 'D'], startState: 'M',
-    hint: 'The river splits, and both branches reach the exit. A field in the junction pushes Plus left and Minus right. The right branch has small drains in it, so it costs you particles. You start as Minus: change in time.',
-    items: [
-      it('row', { y: 1560, x0: 220, x1: 420 }),
-      it('vwall', { x: 320, y: 700, w: 30, h: 650 }),                                                    // the divider
-      it('vwall', { x: 55, y: 700, w: 30, h: 860 }), it('vwall', { x: 585, y: 700, w: 30, h: 860 }),
-      it('stream', { x1: 320, y1: 2190, x2: 320, y2: 1420, width: 220, speed: 130 }),
-      it('stream', { x1: 320, y1: 1420, x2: 190, y2: 1180, width: 240, speed: 130 }), it('stream', { x1: 190, y1: 1180, x2: 190, y2: 450, width: 230, speed: 130 }),
-      it('stream', { x1: 320, y1: 1420, x2: 450, y2: 1180, width: 240, speed: 130 }), it('stream', { x1: 450, y1: 1180, x2: 450, y2: 450, width: 230, speed: 130 }),
-      it('field', { x: 70, y: 1250, w: 500, h: 270, dir: 'left', strength: 0.25 }),
-      it('exit', { x: 0, y: 360, w: 640, h: 200 }),
-      it('drain', { x: 512, y: 1000, w: 30, h: 60 }), it('drain', { x: 352, y: 750, w: 30, h: 60 }), it('drain', { x: 80, y: 900, w: 35, h: 70 }),   // small drains: the right lane has three in the middle, the left one a single one at the edge
-    ],
-  });
-  fork.custom = false; chargeWalls(fork, 1); levels.push(fork);
+  // Level 1: the river. Charge picks the branch: a field at the fork sends Plus to the exit and Minus round the loop (back to the start, past two small drains).
+  const river = B.compile({
+  name: 'River', length: 2400, head: 60, startX: 320, startMass: 22, needMass: 10, states: ['P', 'M', 'D'], startState: 'M',
+  hint: 'You are part of the river. At the fork a field pushes Plus left, towards the exit, and Minus right, round the loop and back. Swipe up to become Plus before the fork.',
+  items: [
+    it('stream', { x1: 320, y1: 2390, x2: 320, y2: 1440, via: '320,2150 230,1900 320,1680', round: 140, width: 200, speed: 160 }),
+    it('stream', { x1: 320, y1: 1440, x2: 150, y2: 430, via: '150,1230', round: 140, width: 190, speed: 160, for: 'light' }),                 // the way out
+    it('stream', { x1: 320, y1: 1440, x2: 340, y2: 2320, via: '500,1230 520,2250', round: 140, width: 170, speed: 160, for: 'heavy', other: 0.85 }),       // the loop back
+    it('field', { x: 150, y: 1350, w: 320, h: 200, dir: 'left', strength: 0.45 }),
+    it('vwall', { x: 330, y: 0, w: 60, h: 1300 }),
+    it('vwall', { x: 428, y: 1650, w: 14, h: 560 }),
+    it('drain', { x: 500, y: 1700, w: 40, h: 40, cap: 3 }), it('drain', { x: 480, y: 2000, w: 40, h: 40, cap: 3 }),
+    it('exit', { x: 0, y: 360, w: 300, h: 200 }),
+  ],
+});
+  river.hintPlan = [[0.5, 'P']];
+  river.custom = false; levels.push(river);
 
-  // Level 3: sorting. A Minus-only door, then a fork whose two lanes are sorted by weight: only Dense particles are carried into the right branch (the exit).
-  const sort = B.compile({
-    name: 'Sort', length: 2200, head: 70, startX: 320, startMass: 22, needMass: 13, states: ['P', 'M', 'D'], startState: 'M',
-    hint: 'First the door: only Minus passes. After it the river splits into two lanes by weight. Heavy particles take the right (violet) lane; light ones the left, which has small drains in it. Become Dense after the door, before the fork.',
-    items: [
-      it('row', { y: 1750, x0: 220, x1: 420, filter: 'minus' }),
-      it('row', { y: 1560, x0: 220, x1: 420 }),
-      it('vwall', { x: 320, y: 700, w: 30, h: 650 }),
-      it('vwall', { x: 55, y: 700, w: 30, h: 860 }), it('vwall', { x: 585, y: 700, w: 30, h: 860 }),
-      it('stream', { x1: 320, y1: 2190, x2: 320, y2: 1420, width: 220, speed: 130 }),
-      it('stream', { x1: 320, y1: 1420, x2: 190, y2: 1180, width: 240, speed: 130, for: 'light' }), it('stream', { x1: 190, y1: 1180, x2: 190, y2: 450, width: 230, speed: 130, for: 'light' }),
-      it('stream', { x1: 320, y1: 1420, x2: 450, y2: 1180, width: 240, speed: 130, for: 'heavy' }), it('stream', { x1: 450, y1: 1180, x2: 450, y2: 450, width: 230, speed: 130, for: 'heavy' }),
-      it('exit', { x: 0, y: 360, w: 640, h: 200 }),
-      it('drain', { x: 165, y: 900, w: 50, h: 40, cap: 3 }), it('drain', { x: 165, y: 650, w: 50, h: 40, cap: 3 }), it('drain', { x: 535, y: 900, w: 30, h: 70 }),   // drains fill up, so they can sit in the middle of the light lane: each takes a share, never the lot
-    ],
-  });
-  sort.hintPlan = [[6, 'D']];      // the solver cannot find this one (the beam loses it behind the door), so the flow follows this hand-made route
-  sort.custom = false; chargeWalls(sort, 0); levels.push(sort);
+  // Level 2: the gauntlet. Drains only swallow small particles, so Dense passes over them; but Dense is heavy and cannot take the sharp bend after them (it swings wide, round the loop).
+  const gauntlet = B.compile({
+  name: 'Gauntlet', length: 2600, head: 60, startX: 320, startMass: 22, needMass: 9, states: ['P', 'M', 'D'], startState: 'P',
+  hint: 'Drains only swallow small particles: Dense passes over them. But Dense is heavy and cannot take the sharp bend after them; it swings wide, round the loop. Dense through the drains, then light again before the bend.',
+  items: [
+    it('stream', { x1: 320, y1: 2590, x2: 320, y2: 1330, via: '320,2250', width: 170, speed: 160 }),                                  // up through the gauntlet
+    it('stream', { x1: 320, y1: 1330, x2: 140, y2: 430, via: '320,1180 140,1050', round: 110, width: 170, speed: 160, for: 'light' }),   // the sharp bend to the exit
+    it('stream', { x1: 320, y1: 1330, x2: 330, y2: 2480, via: '330,1050 540,1050 540,2400', round: 170, width: 170, speed: 160, for: 'heavy', other: 0.85 }),   // wide: the loop back
+    it('vwall', { x: 230, y: 1450, w: 14, h: 1000 }), it('vwall', { x: 410, y: 1450, w: 14, h: 1000 }),
+    it('vwall', { x: 240, y: 0, w: 40, h: 960 }),
+    it('row', { y: 930, x0: 0, x1: 260, sx0: 260, sx1: 640 }),                              // roof over the loop: heavy particles that fly wide bounce back into it
+    it('drain', { x: 300, y: 2050, w: 40, h: 40, cap: 5 }), it('drain', { x: 300, y: 1850, w: 40, h: 40, cap: 5 }), it('drain', { x: 300, y: 1650, w: 40, h: 40, cap: 5 }),
+    it('exit', { x: 0, y: 360, w: 220, h: 200 }),
+  ],
+});
+  gauntlet.hintPlan = [[1, 'D'], [9, 'P']];
+  gauntlet.custom = false; levels.push(gauntlet);
 
-  const SL = (x1, y1, x2, y2, width, extra) => it('stream', Object.assign({ x1, y1, x2, y2, width, speed: 170 }, extra || {}));
-
-  // Level 4: the delta. Everything at once: a Minus-only door; a fork where charge picks the way; a pad that opens a sluice and reverses the water; lanes sorted by weight.
-  const delta = B.compile({
-    name: 'Delta', length: 2900, head: 70, startX: 320, startMass: 22, needMass: 8, states: ['P', 'M', 'D'], startState: 'M',
-    hint: 'Minus gets you through the door. At the fork the field pushes Plus left, Minus right; each side has a pool with a pad, and either opens the sluice, but the right side has more drains. The water then flushes you back, now straight on. Be Dense for the last fork: heavy particles take the right lane, light ones the left, with drains.',
-    items: [
-
-      it('row',{y:2600,x0:220,x1:420,filter:'minus'}),
-      it('row',{y:2300,x0:220,x1:420}),
-      it('row',{y:1200,x0:245,x1:395}),
-      it('vwall',{x:55,y:300,w:30,h:2000}), it('vwall',{x:585,y:300,w:30,h:2000}),
-      it('vwall',{x:230,y:1250,w:30,h:900}), it('vwall',{x:410,y:1250,w:30,h:900}),
-      it('vwall',{x:320,y:650,w:30,h:300}),
-      it('gate',{x:245,y:2130,w:150,h:24,id:'a',open:'closed'}),
-      SL(320,2890,320,2220,200),
-      SL(320,2220,145,2080,190,{gate:'a',when:'closed'}), SL(145,2080,145,1330,150,{gate:'a',when:'closed'}),
-      SL(145,1220,145,2080,150,{gate:'a',when:'open'}), SL(145,2080,320,2220,190,{gate:'a',when:'open'}),
-      SL(320,2220,495,2080,190,{gate:'a',when:'closed'}), SL(495,2080,495,1290,150,{gate:'a',when:'closed'}),
-      SL(320,2220,320,1300,150,{gate:'a',when:'open'}), SL(320,1300,320,1050,150,{gate:'a',when:'open'}),
-      SL(320,1050,190,900,240,{gate:'a',when:'open',for:'light'}), SL(190,900,190,450,230,{gate:'a',when:'open',for:'light'}),
-      SL(320,1050,450,900,240,{gate:'a',when:'open',for:'heavy'}), SL(450,900,450,450,230,{gate:'a',when:'open',for:'heavy'}),
-      it('field',{x:70,y:2150,w:500,h:150,dir:'left',strength:0.25}),
-      it('switch',{x:70,y:1260,w:145,h:60,needs:'any',need:6,id:'a',act:'open'}),
-      it('switch',{x:430,y:1260,w:145,h:60,needs:'any',need:6,id:'a',act:'open'}),
-      SL(495,1220,495,2080,150,{gate:'a',when:'open'}), SL(495,2080,320,2220,190,{gate:'a',when:'open'}),
-      it('drain',{x:425,y:1700,w:40,h:80}), it('drain',{x:525,y:1500,w:40,h:80}), it('drain',{x:85,y:1700,w:35,h:80}),
-      it('drain',{x:100,y:800,w:40,h:70}), it('drain',{x:225,y:620,w:40,h:70}),
-      it('exit',{x:0,y:360,w:640,h:200}),
-    ],
-  });
-  delta.custom = false; chargeWalls(delta, 1, 0.55); levels.push(delta);
-
-
-  // Level 5: the tug. A cargo: a body that obeys the same rules as you. Minus tows the + cargo out of its bay, Plus shoves it into the socket, and the socket
+  // Level 3: the tug. A cargo: a body that obeys the same rules as you. Minus tows the + cargo out of its bay, Plus shoves it into the socket, and the socket
   // holds the gate open only while the cargo sits in it. The right branch loops back to the start (a miss costs a lap, and the drains on the loop a few particles);
   // once the gate is open, Dense takes the heavy lane out. All the water is bent streams: no square corners.
   const tug = B.compile({
@@ -144,6 +69,54 @@
   });
   tug.hintPlan = [[0.5, 'M'], [13, 'P'], [32, 'D']];   // tow, shove, (a lap), Dense out. The solver only finds fragile ways through cargo levels, so the flow follows this one
   tug.custom = false; levels.push(tug);
+
+  // Level 4: the spring. You start too small; the source feeds only Minus. Then drains that only Dense passes, then a fork only Plus takes to the exit. Three changes, each for a reason.
+  const spring = B.compile({
+  name: 'Spring', length: 2900, head: 60, startX: 320, startMass: 14, needMass: 16, states: ['P', 'M', 'D'], startState: 'P',
+  hint: 'You are too small to finish (save 16). The spring feeds you, but only while you are Minus. Then the drains: Dense passes over them. At the fork the field sends Plus left to the exit; anything else goes round again, past the spring.',
+  items: [
+    it('stream', { x1: 320, y1: 2890, x2: 320, y2: 1330, via: '320,2600', width: 180, speed: 160 }),
+    it('source', { x: 230, y: 2150, w: 180, h: 380, feeds: 'M', amount: 14, rate: 5, regen: 0.4 }),
+    it('vwall', { x: 220, y: 1450, w: 14, h: 1350 }), it('vwall', { x: 420, y: 1450, w: 14, h: 1350 }),
+    it('drain', { x: 300, y: 1950, w: 40, h: 40, cap: 5 }), it('drain', { x: 300, y: 1750, w: 40, h: 40, cap: 5 }), it('drain', { x: 300, y: 1550, w: 40, h: 40, cap: 5 }),
+    it('stream', { x1: 320, y1: 1330, x2: 140, y2: 430, via: '140,1120', round: 140, width: 180, speed: 160, for: 'light' }),
+    it('stream', { x1: 320, y1: 1330, x2: 330, y2: 2780, via: '510,1120 530,2700', round: 150, width: 160, speed: 160, for: 'heavy', other: 0.85 }),
+    it('field', { x: 140, y: 1230, w: 340, h: 200, dir: 'left', strength: 0.45 }),
+    it('vwall', { x: 330, y: 0, w: 60, h: 1180 }),
+    it('row', { y: 1000, x0: 0, x1: 300, sx0: 360, sx1: 640 }),
+    it('exit', { x: 0, y: 360, w: 300, h: 200 }),
+  ],
+});
+  spring.hintPlan = [[0.5, 'M'], [5, 'D'], [9.5, 'P']];
+  spring.custom = false; levels.push(spring);
+
+  // Level 5: the magnet. Moving charges curve: Plus clockwise, Minus anticlockwise, Dense straight on. Rising into the first basin, Plus turns right (out); falling into the second, Minus turns east (out).
+  const magnet = B.compile({
+  name: 'Magnet', length: 2600, head: 60, startX: 320, startMass: 22, needMass: 10, states: ['P', 'M', 'D'], startState: 'M',
+  hint: 'In a magnetic field a moving charge curves: Plus turns clockwise, Minus anticlockwise, Dense goes straight on. In the first basin you rise, and Plus turns right, out. The second you fall into: which way out is it now?',
+  items: [
+    // basin 1: you rise into it; Plus turns right (clockwise), out
+    it('stream', { x1: 320, y1: 2590, x2: 320, y2: 2010, width: 180, speed: 170 }),
+    it('vwall', { x: 220, y: 2010, w: 14, h: 440 }), it('vwall', { x: 420, y: 2010, w: 14, h: 440 }),
+    it('magnet', { x: 100, y: 1760, w: 400, h: 250, strength: 1 }),
+    it('stream', { x1: 440, y1: 1890, x2: 320, y2: 820, via: '600,1890 600,520 320,520', round: 110, width: 110, speed: 170 }),   // right: up the side, over the top, and down into basin 2
+    it('stream', { x1: 200, y1: 1890, x2: 300, y2: 2560, via: '60,1890 60,2480', round: 90, width: 120, speed: 160 }),   // left: round again
+    it('stream', { x1: 320, y1: 1780, x2: 60, y2: 1820, via: '320,1640 60,1640', round: 90, width: 140, speed: 160 }),   // straight on: round again
+    it('row', { y: 1540, x0: 0, x1: 130, sx0: 0, sx1: 520 }),                                // roof over basin 1 (open on the far left, where basin 2's misses fall back)
+    it('vwall', { x: 530, y: 650, w: 20, h: 1150 }),                                           // the right channel's inner wall
+    // basin 2: you fall into it; now Minus (anticlockwise) turns east, out
+    it('vwall', { x: 230, y: 430, w: 14, h: 350 }), it('vwall', { x: 410, y: 600, w: 14, h: 180 }),   // the chute down into basin 2
+    it('row', { y: 400, x0: 0, x1: 0, sx0: 220, sx1: 640 }),                                 // roof over the top: the turn into the chute
+    it('magnet', { x: 100, y: 780, w: 410, h: 300, strength: 1 }),
+    it('stream', { x1: 420, y1: 850, x2: 480, y2: 1060, via: '480,850', round: 50, width: 120, speed: 140 }),           // east: into the exit
+    it('stream', { x1: 220, y1: 850, x2: 60, y2: 1700, via: '70,850', round: 90, width: 120, speed: 160 }),             // west: down the left, back to basin 1's loop
+    it('stream', { x1: 320, y1: 1080, x2: 70, y2: 1430, via: '320,1430', round: 90, width: 130, speed: 160 }),          // straight down: the same
+    it('drain', { x: 40, y: 2150, w: 40, h: 40, cap: 3 }),                                    // a lap round costs a few particles
+    it('exit', { x: 440, y: 960, w: 80, h: 160 }),
+  ],
+});
+  magnet.hintPlan = [[0.5, 'P'], [14, 'M']];
+  magnet.custom = false; levels.push(magnet);
 
   if (typeof module !== 'undefined' && module.exports) module.exports = levels; else root.Quanta = Object.assign(root.Quanta || {}, { levels });
 })(typeof window !== 'undefined' ? window : globalThis);
