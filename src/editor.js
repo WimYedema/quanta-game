@@ -132,6 +132,12 @@
         ctx.fillText((z.needs === 'P' ? '+' : z.needs === 'M' ? '\u2212' : z.needs === 'D' ? 'D' : z.needs === 'cargo' ? '\u25ce' : '\u2022') + (z.acts && z.acts.some((a) => a.to === 'toggle') ? ' \u21c4' : '') + (z.hold ? ' hold' : ''), X(z.x) + 4, Y(z.y) + 16); ctx.font = '10px system-ui';
         continue;
       }
+      if (z.kind === 'resonator' || z.kind === 'radiation') {
+        const c = z.kind === 'resonator' ? (B.GATE_COLORS[(z.acts && z.acts[0] ? z.acts[0].gate : 'a')] || '#ffd36b') : '#ffe16e';
+        ctx.fillStyle = c + '1e'; ctx.fillRect(X(z.x), Y(z.y), z.w * sc, z.h * sc); ctx.strokeStyle = c; ctx.setLineDash([8, 5]); ctx.strokeRect(X(z.x), Y(z.y), z.w * sc, z.h * sc); ctx.setLineDash([]);
+        ctx.fillStyle = c; ctx.fillText(z.kind === 'resonator' ? 'RESONATOR \u266a ' + z.need + ' on a ' + z.beat + ' s beat' : 'RADIATION \u2622 ' + z.rate + '/s', X(z.x) + 6, Y(z.y) + 13);
+        continue;
+      }
       if (z.kind === 'magnet' || z.kind === 'source') {
         const c = z.kind === 'magnet' ? '190,150,255' : (z.feeds === 'P' ? '255,106,85' : z.feeds === 'M' ? '74,163,255' : '180,140,255');
         ctx.fillStyle = 'rgba(' + c + ',0.12)'; ctx.fillRect(X(z.x), Y(z.y), z.w * sc, z.h * sc); ctx.strokeStyle = 'rgba(' + c + ',0.6)'; ctx.setLineDash(z.kind === 'source' ? [3, 3] : []); ctx.strokeRect(X(z.x), Y(z.y), z.w * sc, z.h * sc); ctx.setLineDash([]);
@@ -178,7 +184,7 @@
     statusEl.textContent = (note ? note + ' · ' : '') + 'length ' + H + ' px · ' + L.walls.length + ' walls, ' + L.zones.length + ' zones';
   }
   // ---- direct manipulation: hit-test the items under the pointer, drag them (or their gap / edges)
-  const RECT = { field: 1, exit: 1, gate: 1, switch: 1, current: 1, drain: 1, magnet: 1, source: 1 };
+  const RECT = { field: 1, exit: 1, gate: 1, switch: 1, current: 1, drain: 1, magnet: 1, source: 1, resonator: 1, radiation: 1 };
   const SNAP = (v) => Math.round(v / 10) * 10;
   const clampX = (v) => Math.max(0, Math.min(640, v));
   function toWorld(e) { const r = cv.getBoundingClientRect(); return { x: (e.clientX - r.left - cv.clientWidth / 2) / sc + 320, y: (e.clientY - r.top) / sc + scrollY }; }

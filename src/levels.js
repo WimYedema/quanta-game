@@ -1,5 +1,6 @@
 /* Quanta — levels. You are part of a river: it carries you, and the state you are in decides what the world does to you:
- * charge picks a branch, a magnet bends you, a drain swallows you unless you are Dense, a source feeds one state, and mass makes you slow to turn.
+ * charge picks a branch, a magnet bends you, a drain swallows you unless you are Dense, a source feeds one state, mass makes you slow to turn,
+ * a resonator answers swipes on its beat, and radiation knocks a few particles loose into a state of their own.
  * Every wrong branch loops back to the start, so a mistake costs a lap (and a few particles), not the level.
  * (The square levels Sluice, Fork, Sort and Delta, and the shooter and Coast levels before them, are in git history.) */
 (function (root) {
@@ -117,6 +118,46 @@
 });
   magnet.hintPlan = [[0.5, 'P'], [14, 'M']];
   magnet.custom = false; levels.push(magnet);
+
+  // Level 6: the chorus. A slow pool that is a resonator: swipe between Plus and Minus on its beat while you drift through, and the gate at the top opens; miss, and the water takes you round.
+  const chorus = B.compile({
+  name: 'Chorus', length: 2800, head: 60, startX: 320, startMass: 22, needMass: 10, states: ['P', 'M', 'D'], startState: 'P',
+  hint: 'The pool is a resonator. While you drift through it, swipe between Plus and Minus on its beat (the ring round you closes on the beat): four in a row and the gate opens. Miss, and the water takes you round again.',
+  items: [
+    it('stream', { x1: 320, y1: 2790, x2: 320, y2: 2250, width: 200, speed: 160 }),                            // the run in
+    it('stream', { x1: 320, y1: 2250, x2: 320, y2: 1330, width: 270, speed: 65 }),                             // the pool: slow
+    it('resonator', { x: 175, y: 1340, w: 290, h: 910, beat: 1.5, need: 4, tol: 0.3, maxGap: 2, id: 'a', act: 'open' }),
+    it('vwall', { x: 168, y: 1340, w: 14, h: 1360 }), it('vwall', { x: 472, y: 1450, w: 14, h: 1250 }),
+    it('gate', { x: 182, y: 1250, w: 284, h: 30, id: 'a', open: 'closed' }),
+    it('row', { y: 1250, x0: 182, x1: 466, sx0: 0, sx1: 640 }),
+    it('stream', { x1: 320, y1: 1330, x2: 340, y2: 2720, via: '540,1350 560,2640', round: 120, width: 150, speed: 160, gate: 'a', when: 'closed' }),   // shut: round again
+    it('stream', { x1: 320, y1: 1330, x2: 320, y2: 430, width: 220, speed: 160, gate: 'a', when: 'open' }),                                         // open: up and out
+    it('drain', { x: 540, y: 1900, w: 40, h: 40, cap: 3 }),
+    it('exit', { x: 0, y: 360, w: 640, h: 200 }),
+  ],
+});
+  chorus.hintPlan = [[4.5, 'M'], [6, 'P'], [7.5, 'M'], [9, 'P']];
+  chorus.custom = false; levels.push(chorus);
+
+  // Level 7: the halo. Radiation flips the charge of a few particles, which then go their own way until you take on their state. Only Plus leaves at the fork, and you need 18 of 22:
+  // cross as Minus (the hit particles turn Plus, and are yours again when you switch), shield yourself as Dense, or recapture them with a quick swipe.
+  const halo = B.compile({
+  name: 'Halo', length: 2800, head: 60, startX: 320, startMass: 22, needMass: 18, states: ['P', 'M', 'D'], startState: 'P',
+  hint: 'Radiation flips the charge of a few particles: they go their own way until you take on their state. Only Plus reaches the exit at the fork, and you must bring 18. Dense is immune, but what if you cross it as Minus?',
+  items: [
+    it('stream', { x1: 320, y1: 2790, x2: 320, y2: 1410, width: 200, speed: 160 }),
+    it('vwall', { x: 210, y: 1600, w: 14, h: 1080 }), it('vwall', { x: 430, y: 1600, w: 14, h: 1080 }),
+    it('radiation', { x: 217, y: 1750, w: 206, h: 600, rate: 2.5 }),
+    it('stream', { x1: 320, y1: 1410, x2: 150, y2: 430, via: '150,1200', round: 140, width: 190, speed: 160 }),
+    it('stream', { x1: 320, y1: 1410, x2: 340, y2: 2740, via: '510,1200 525,2670', round: 140, width: 170, speed: 160 }),
+    it('field', { x: 150, y: 1300, w: 320, h: 200, dir: 'left', strength: 0.6 }),
+    it('vwall', { x: 330, y: 0, w: 60, h: 1260 }),
+    it('drain', { x: 505, y: 1900, w: 40, h: 40, cap: 3 }),
+    it('exit', { x: 0, y: 360, w: 300, h: 200 }),
+  ],
+});
+  halo.hintPlan = [[0.5, 'M'], [8.5, 'P']];
+  halo.custom = false; levels.push(halo);
 
   if (typeof module !== 'undefined' && module.exports) module.exports = levels; else root.Quanta = Object.assign(root.Quanta || {}, { levels });
 })(typeof window !== 'undefined' ? window : globalThis);

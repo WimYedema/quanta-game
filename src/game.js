@@ -10,6 +10,7 @@
   const ui = document.getElementById('ui');
 
   let W = 0, H = 0, DPR = 1, scale = 1, ghost = null, ghostsOn = true, showHint = false;
+  const AU = window.Quanta && window.Quanta.audio;
   var sim = null;
   function resize() {
     DPR = Math.min(window.devicePixelRatio || 1, 2); W = window.innerWidth; H = window.innerHeight;
@@ -61,10 +62,12 @@
     if (e.repeat) return;
     const k = e.key.toLowerCase();
     keys.add(k);
+    if (AU) AU.start();                                                    // sound may only start after a key or a touch
     if (k === 'w' || k === 'a' || k === 's' || k === 'd') doKey(k);
     else if (k === 'r') startLevel(levelIndex);
     else if (k === 'g') ghostsOn = !ghostsOn;
     else if (k === 'h') showHint = !showHint;
+    else if (k === 'm' && AU) AU.setMuted(!AU.muted);
     else if (k === 'n' || k === 'enter') advance();
     else if (k === ']') startLevel(levelIndex + 1);
     else if (k === '[') startLevel(levelIndex - 1);
@@ -75,6 +78,7 @@
   window.addEventListener('blur', () => { keys.clear(); swipe.on = false; swipe.id = null; });
 
   canvas.addEventListener('pointerdown', (e) => {
+    if (AU) AU.start();
     if (sim.status !== 'play') { advance(); return; }
     swipe.id = e.pointerId; swipe.on = true; swipe.x0 = swipe.x = e.clientX; swipe.y0 = swipe.y = e.clientY;
     try { canvas.setPointerCapture(e.pointerId); } catch (err) { /* ignore */ }
@@ -98,7 +102,7 @@
       const kk = Object.entries(S.edgeKeys(sim)).find(([, ix]) => ix === i);
       b.textContent = (kk ? kk[0].toUpperCase() : i + 1) + ' · ' + STATES[s].name;
       b.style.borderColor = STATES[s].color; b.style.color = STATES[s].color;
-      b.addEventListener('pointerdown', (e) => { e.preventDefault(); e.stopPropagation(); S.transition(sim, i); preview = null; });
+      b.addEventListener('pointerdown', (e) => { e.preventDefault(); e.stopPropagation(); if (AU) AU.start(); S.transition(sim, i); preview = null; });
       ui.appendChild(b);
     });
   }
@@ -213,6 +217,46 @@
     ctx.strokeStyle = 'rgba(190,150,255,0.3)'; ctx.setLineDash([6, 6]); ctx.strokeRect(z.x, z.y, z.w, z.h); ctx.setLineDash([]);
     ctx.fillStyle = 'rgba(210,185,255,0.8)'; ctx.font = '600 11px system-ui'; ctx.fillText('MAGNET', z.x + 8, z.y + 16);
   }
+  // a resonator: rings drawn from its middle, a pulse on every beat, and a pip for every swipe on the beat it still needs
+  function drawResonator(z, t) {
+    const gid = z.acts && z.acts[0] ? z.acts[0].gate : 'a', c = GC[gid] || '#ffd36b', pu = z.pulse || 0, fl = z.flash || 0, need = z.need || 4, have = z.done ? need : (z.streak || 0);
+    ctx.save(); ctx.beginPath(); ctx.rect(z.x, z.y, z.w, z.h); ctx.clip();
+    ctx.fillStyle = rgba(c, 0.03 + 0.05 * pu + 0.08 * fl); ctx.fillRect(z.x, z.y, z.w, z.h);
+    const cx = z.x + z.w / 2, cy = z.y + z.h / 2, R = Math.hypot(z.w, z.h) / 2, ph = ((t / (z.beat || 1.5)) % 1);
+    ctx.lineWidth = 2;
+    for (let i = 0; i < 4; i++) { const r = ((i + ph) / 4) * R; ctx.strokeStyle = rgba(c, 0.10 * (1 - r / R) + 0.05); ctx.beginPath(); ctx.arc(cx, cy, r, 0, 6.2832); ctx.stroke(); }   // waves leaving the middle, one per beat
+    ctx.restore(); ctx.lineWidth = 1;
+    ctx.strokeStyle = rgba(c, 0.45 + 0.4 * pu); ctx.setLineDash([10, 6]); ctx.strokeRect(z.x, z.y, z.w, z.h); ctx.setLineDash([]);
+    for (let i = 0; i < need; i++) { ctx.fillStyle = i < have ? c : rgba(c, 0.2); ctx.beginPath(); ctx.arc(z.x + 14 + i * 16, z.y + 14, 5, 0, 6.2832); ctx.fill(); }
+    ctx.fillStyle = rgba(c, 0.9); ctx.font = '600 11px system-ui'; ctx.fillText(z.done ? 'RINGING' : 'RESONATOR · swipe + / − on the beat', z.x + 14 + need * 16, z.y + 18);
+    ctx.strokeStyle = rgba(c, 0.25); ctx.setLineDash([3, 8]);
+    for (const a of z.acts || []) for (const w of sim.walls) if (w.gate === a.gate) { ctx.beginPath(); ctx.moveTo(cx, cy); ctx.lineTo(w.x + w.w / 2, w.y + w.h / 2); ctx.stroke(); }
+    ctx.setLineDash([]);
+  }
+  // while your cloud is in a resonator: a ring round it that closes exactly on the beat, in the colour you should swipe to
+  function drawBeatRing(t) {
+    const z = sim.zones.find((q) => q.kind === 'resonator' && !q.done && sim.cx >= q.x && sim.cx <= q.x + q.w && sim.cy >= q.y && sim.cy <= q.y + q.h);
+    if (!z || sim.status !== 'play') return;
+    const beat = z.beat || 1.5, ph = (sim.t / beat) % 1, next = sim.state === 'P' ? 'M' : 'P', c = STATES[next].color;
+    const r = 30 + 90 * (1 - ph);
+    ctx.strokeStyle = rgba(c, 0.25 + 0.6 * ph); ctx.lineWidth = 3; ctx.beginPath(); ctx.arc(sim.cx, sim.cy, r, 0, 6.2832); ctx.stroke();
+    ctx.strokeStyle = rgba(c, 0.35); ctx.lineWidth = 1.5; ctx.setLineDash([3, 5]); ctx.beginPath(); ctx.arc(sim.cx, sim.cy, 30, 0, 6.2832); ctx.stroke(); ctx.setLineDash([]); ctx.lineWidth = 1;
+  }
+  // radiation: a pale yellow haze with rays and flickering sparks; it flips the charge of a few particles
+  function drawRadiation(z, t) {
+    const on = !z.gate || currentOn(z), fl = z.flash || 0;
+    ctx.save(); ctx.beginPath(); ctx.rect(z.x, z.y, z.w, z.h); ctx.clip();
+    if (!on) { ctx.strokeStyle = 'rgba(255,230,128,0.12)'; ctx.setLineDash([2, 10]); ctx.strokeRect(z.x, z.y, z.w, z.h); ctx.setLineDash([]); ctx.restore(); return; }
+    ctx.fillStyle = 'rgba(255,225,110,' + (0.05 + 0.06 * fl) + ')'; ctx.fillRect(z.x, z.y, z.w, z.h);
+    ctx.strokeStyle = 'rgba(255,225,110,0.16)'; ctx.lineWidth = 1.5;
+    for (let gx = z.x + 40; gx < z.x + z.w; gx += 90) for (let gy = z.y + 40; gy < z.y + z.h; gy += 90) {
+      for (let k = 0; k < 6; k++) { const a = k * 1.047 + t * 0.4; ctx.beginPath(); ctx.moveTo(gx + Math.cos(a) * 6, gy + Math.sin(a) * 6); ctx.lineTo(gx + Math.cos(a) * 16, gy + Math.sin(a) * 16); ctx.stroke(); }
+    }
+    for (let i = 0; i < 10; i++) { const sx = z.x + ((Math.sin(i * 12.9898 + Math.floor(t * 8)) * 43758.5453) % 1 + 1) % 1 * z.w, sy = z.y + ((Math.sin(i * 78.233 + Math.floor(t * 8)) * 12543.13) % 1 + 1) % 1 * z.h; ctx.fillStyle = 'rgba(255,240,160,0.7)'; ctx.fillRect(sx, sy, 2, 2); }
+    ctx.restore(); ctx.lineWidth = 1;
+    ctx.strokeStyle = 'rgba(255,225,110,0.4)'; ctx.setLineDash([4, 4]); ctx.strokeRect(z.x, z.y, z.w, z.h); ctx.setLineDash([]);
+    ctx.fillStyle = 'rgba(255,230,140,0.85)'; ctx.font = '600 11px system-ui'; ctx.fillText('RADIATION · flips charge (Dense is immune)', z.x + 8, z.y + 16);
+  }
   // a source: a spring in the colour of the state it feeds, with what it still holds as a bar
   function drawSource(z, t) {
     const c = STATES[z.feeds] ? STATES[z.feeds].color : '#6dffb0', full = z.amount == null ? S.CFG.SOURCE_AMOUNT : z.amount, k = full > 0 ? Math.max(0, Math.min(1, (z.res == null ? full : z.res) / full)) : 0, fl = z.flash || 0;
@@ -293,6 +337,8 @@
       } else if (z.kind === 'drain') drawDrain(z, t);
       else if (z.kind === 'magnet') drawMagnet(z, t);
       else if (z.kind === 'source') drawSource(z, t);
+      else if (z.kind === 'resonator') drawResonator(z, t);
+      else if (z.kind === 'radiation') drawRadiation(z, t);
       else if (z.kind === 'goal') {
         const pulse = 0.5 + 0.5 * Math.sin(t * 2.5);
         ctx.fillStyle = 'rgba(80,255,160,' + (0.10 + 0.08 * pulse) + ')'; ctx.fillRect(z.x, z.y, z.w, z.h);
@@ -357,10 +403,13 @@
     // the swarm
     const st = STATES[sim.state], col = st.color;
     ctx.save(); ctx.globalCompositeOperation = 'lighter';
-    for (const p of sim.parts) { if (p.stray) continue; ctx.globalAlpha = 0.16; ctx.fillStyle = p.oc || col; ctx.beginPath(); ctx.arc(p.x, p.y, S.rad(p.m) * 2.3, 0, 6.2832); ctx.fill(); }
+    const pcol = (p) => (p.rogue ? STATES[p.rogue].color : p.oc || col);
+    for (const p of sim.parts) { if (p.stray) continue; ctx.globalAlpha = 0.16; ctx.fillStyle = pcol(p); ctx.beginPath(); ctx.arc(p.x, p.y, S.rad(p.m) * 2.3, 0, 6.2832); ctx.fill(); }
     ctx.restore();
-    for (const p of sim.parts) { ctx.globalAlpha = p.stray ? 0.45 : 1; ctx.fillStyle = p.oc || col; ctx.beginPath(); ctx.arc(p.x, p.y, S.rad(p.m), 0, 6.2832); ctx.fill(); }   // a stray is out of the cloud's reach: faint, no glow
+    for (const p of sim.parts) { ctx.globalAlpha = p.stray ? 0.45 : 1; ctx.fillStyle = pcol(p); ctx.beginPath(); ctx.arc(p.x, p.y, S.rad(p.m), 0, 6.2832); ctx.fill(); }   // a stray is out of the cloud's reach: faint, no glow
     ctx.globalAlpha = 1;
+    for (const p of sim.parts) if (p.rogue) { ctx.strokeStyle = 'rgba(255,230,128,0.8)'; ctx.lineWidth = 1.5; ctx.setLineDash([2, 3]); ctx.beginPath(); ctx.arc(p.x, p.y, S.rad(p.m) + 4, 0, 6.2832); ctx.stroke(); ctx.setLineDash([]); ctx.lineWidth = 1; }   // knocked loose by radiation: its own state until you take it on
+    drawBeatRing(t);
     if (sim.state === 'P' || sim.state === 'M') {
       ctx.fillStyle = 'rgba(10,12,20,0.75)'; ctx.font = 'bold 9px system-ui';
       for (const p of sim.parts) if (p.m >= 0.9) ctx.fillText(p.q > 0 ? '+' : '−', p.x - 2.5, p.y + 3);
@@ -503,7 +552,7 @@
     const deciding = (swipe.on || keys.has('shift')) && sim.status === 'play';
     slow += ((deciding ? 1 : 0) - slow) * Math.min(1, dt * 10);
     acc += dt * (1 - 0.85 * slow);                                        // slow motion while you decide
-    while (acc >= 1 / 60) { S.step(sim, 1 / 60); if (ghost) { if (ghost.tracer) ghost.step(1 / 60, sim); else { const gt = {}; for (const w of sim.walls) if (w.gate) gt[w.gate] = !!w.open; ghost.step(1 / 60, gt); } } acc -= 1 / 60; }
+    while (acc >= 1 / 60) { S.step(sim, 1 / 60); if (AU) AU.drain(sim); else sim.events.length = 0; if (ghost) { if (ghost.tracer) ghost.step(1 / 60, sim); else { const gt = {}; for (const w of sim.walls) if (w.gate) gt[w.gate] = !!w.open; ghost.step(1 / 60, gt); } } acc -= 1 / 60; }
     if (sim.status === 'play' && (!preview || sim.t - previewAt > (deciding ? 0.12 : 0.5))) refreshPreview();
     buildButtons();
     if (sim.status === 'won' && !sim.recorded) {

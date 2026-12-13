@@ -365,7 +365,7 @@ const LV = (name) => levels.find((l) => l.name === name);
 
 console.log('the level set: five curvy levels, one idea each');
 {
-  ok(levels.map((l) => l.name).join(',') === 'River,Gauntlet,Tug,Spring,Magnet', 'River, Gauntlet, Tug, Spring, Magnet (' + levels.map((l) => l.name).join(', ') + ')');
+  ok(levels.map((l) => l.name).join(',') === 'River,Gauntlet,Tug,Spring,Magnet,Chorus,Halo', 'River, Gauntlet, Tug, Spring, Magnet, Chorus, Halo (' + levels.map((l) => l.name).join(', ') + ')');
   const Gh = require('../src/ghost.js');
   for (const L of levels) {
     let w = 0; for (let i = 1; i <= 4; i++) if (Gh.check(L, L.hintPlan, i, 150).status === 'won') w++;
@@ -521,6 +521,57 @@ console.log('bent streams: joined pieces, no still water in a bend, a gentle pul
   ok(f && f.ny < -0.9 && f.off > 0.7, 'off the centre line, the water steers back towards it');
 }
 
+console.log('resonators: swipes between Plus and Minus on the beat open a gate');
+{
+  const B = require('../src/builder.js');
+  const L = B.compile({ length: 2000, startX: 320, head: 60, startState: 'P', states: ['P', 'M', 'D'], needMass: 1, items: [{ type: 'stream', x1: 320, y1: 1990, x2: 320, y2: 200, width: 300, speed: 40 }, { type: 'resonator', x: 0, y: 0, w: 640, h: 2000, beat: 1.5, need: 4 }, { type: 'gate', x: 0, y: 100, w: 30, h: 30, id: 'a' }, { type: 'exit', x: 0, y: 0, w: 10, h: 10 }] });
+  const play = (swipes, start) => { const sim = S.createSim(L, 1); if (start) toState(sim, start); const go = (to) => { const e = S.availableEdges(sim).indexOf(to); return e >= 0 && S.transition(sim, e, false); };
+    let k = 0; for (let i = 0; i < 60 * 14; i++) { if (k < swipes.length && i / 60 >= swipes[k][0] - 1e-9) { go(swipes[k][1]); k++; } S.step(sim, DT); } return sim; };
+  const isOpen = (sim) => sim.walls.find((w) => w.gate).open;
+  ok(isOpen(play([[1.5, 'M'], [3, 'P'], [4.5, 'M'], [6, 'P']])), 'four swipes on the beat open its gate');
+  ok(isOpen(play([[1.5, 'M'], [4.5, 'P'], [7.5, 'M'], [10.5, 'P']])), 'skipping a beat between them is fine');
+  ok(!isOpen(play([[2.25, 'M'], [3.75, 'P'], [5.25, 'M'], [6.75, 'P']])), 'off the beat it never opens');
+  ok(!isOpen(play([[1.5, 'D'], [3, 'P'], [4.5, 'D'], [6, 'P']])), 'Dense has no charge: Plus-Dense-Plus does not ring it');
+  ok(!isOpen(play([[1.5, 'M'], [3, 'P'], [3.9, 'M'], [6, 'P'], [7.5, 'M']])), 'one swipe off the beat starts the count again');
+  const ev = play([[1.5, 'M'], [3, 'P'], [4.5, 'M'], [6, 'P']]).events.map((e) => e.k);
+  ok(ev.includes('beat') && ev.includes('reso') && ev.includes('open') && ev.includes('switch'), 'it tells the sound what happened (beat, ring, open, switch)');
+}
+
+console.log('radiation: a few particles flip and go their own way until you take on their state');
+{
+  const B = require('../src/builder.js');
+  const mk = (st, extra) => B.compile({ length: 2400, startX: 320, head: 60, startState: st, states: ['P', 'M', 'D'], needMass: 1, items: [{ type: 'stream', x1: 320, y1: 2390, x2: 320, y2: 100, width: 260, speed: 150 }, { type: 'radiation', x: 0, y: 1500, w: 640, h: 500, rate: 3 }, { type: 'exit', x: 0, y: 0, w: 10, h: 10 }].concat(extra || []) });
+  const p = S.createSim(mk('P'), 1); run(p, 7); const rog = p.parts.filter((q) => q.rogue);
+  ok(p.hits > 5 && rog.length >= 3 && rog.every((q) => q.rogue === 'M' && q.q < 0), 'a Plus swarm loses some particles to Minus (' + rog.length + ' rogues after ' + p.hits + ' hits)');
+  const d = S.createSim(mk('D'), 1); run(d, 7); ok(!d.hits, 'Dense has no charge to flip: it is immune');
+  const go = (sim, to) => { const e = S.availableEdges(sim).indexOf(to); S.transition(sim, e, true); };
+  go(p, 'D'); ok(p.parts.filter((q) => q.rogue).every((q) => q.q < 0), 'rogues ignore your swipes');
+  go(p, 'M'); S.step(p, DT); ok(p.parts.every((q) => !q.rogue) && p.recaptured >= 3, 'take on their state and they are yours again (' + p.recaptured + ' recaptured)');
+  const f = S.createSim(mk('P', [{ type: 'field', x: 0, y: 600, w: 640, h: 500, dir: 'left', strength: 0.4 }]), 1); run(f, 14);
+  const rx = f.parts.filter((q) => q.rogue), cx = f.parts.filter((q) => !q.rogue);
+  ok(rx.length && rx.reduce((a, q) => a + q.x, 0) / rx.length > cx.reduce((a, q) => a + q.x, 0) / cx.length + 40, 'the cloud does not hold them: a field sends them the other way');
+  const a = S.createSim(mk('P'), 1), b = S.createSim(mk('P'), 1); run(a, 7); for (let i = 0; i < 7 * 60; i++) { const c = S.cloneSim(b); b.parts = c.parts; b.zones = c.zones; b.rng = c.rng; S.step(b, DT); }
+  ok(a.hits === b.hits, 'copies of the sim (preview, replays) get the same hits (' + a.hits + ', ' + b.hits + ')');
+}
+
+console.log('level "Chorus": swipe on the beat in the pool');
+{
+  const C = LV('Chorus'), beat = 1.5;
+  const rhythm = (every) => (s) => { const z = s.zones.find((q) => q.kind === 'resonator'); if (z.done || s.cy > z.y + z.h || s.cy < z.y) return null; const ph = (s.t / beat) % 1; return ph < 0.06 && Math.round(s.t / beat) % every === 0 ? (s.state === 'P' ? 'M' : 'P') : null; };
+  ok(wins(C, rhythm(1)) >= 6, 'a player who swipes on every beat in the pool opens the gate and wins');
+  ok(wins(C, rhythm(2)) >= 6, 'every other beat works too');
+  ok(wins(C, (s) => { const ph = (s.t / beat) % 1; return ph > 0.45 && ph < 0.52 && s.cy < 2250 ? (s.state === 'P' ? 'M' : 'P') : null; }, 3) === 0, 'swiping between the beats never opens it');
+}
+
+console.log('level "Halo": cross the radiation as Minus (or shielded as Dense), leave as Plus');
+{
+  const Hl = LV('Halo'), fork = (s) => s.cy < 1650;
+  ok(wins(Hl, (s) => (fork(s) ? 'P' : 'M')) >= 6, 'Minus across the radiation, Plus at the fork: the hit particles were already Plus');
+  ok(wins(Hl, (s) => (fork(s) ? 'P' : 'D')) >= 5, 'Dense across (immune), Plus at the fork');
+  ok(wins(Hl, () => 'P', 4) === 0, 'Plus all the way: the hit particles go round the loop and too few reach the exit');
+  ok(wins(Hl, (s) => (s.cy < 1700 && s.cy > 1600 ? 'M' : s.cy <= 1600 ? 'P' : null), 6) >= 5, 'or recapture them: a quick Minus after the radiation, then Plus');
+}
+
 console.log('level "Tug": tow the cargo, shove it into the socket, go round, leave as Dense');
 {
   const TUG = levels.find((l) => l.name === 'Tug'), Gh = require('../src/ghost.js');
@@ -581,6 +632,9 @@ console.log('editor: compile');
   const ms = B.newSpec(); ms.items.push(Object.assign(B.defaults('magnet'), { strength: -2, gate: 'b', when: 'open' }), Object.assign(B.defaults('source'), { feeds: 'D', amount: 12, regen: 1 }), Object.assign(B.defaults('drain'), { eats: 'minus' }));
   const MS = B.compile(ms), mg = MS.zones.find((z) => z.kind === 'magnet'), so = MS.zones.find((z) => z.kind === 'source');
   ok(mg.strength === -2 && mg.gate === 'b' && so.feeds === 'D' && so.amount === 12 && so.regen === 1 && MS.zones.find((z) => z.kind === 'drain').eats === 'minus', 'magnets, sources and choosy drains compile');
+  const rs = B.newSpec(); rs.items.push(Object.assign(B.defaults('resonator'), { beat: 2, need: 3, id: 'c' }), Object.assign(B.defaults('radiation'), { rate: 5, gate: 'c', when: 'open' }));
+  const RS = B.compile(rs), rz = RS.zones.find((z) => z.kind === 'resonator'), az = RS.zones.find((z) => z.kind === 'radiation');
+  ok(rz.beat === 2 && rz.need === 3 && rz.acts[0].gate === 'c' && az.rate === 5 && az.gate === 'c', 'resonators and radiation compile');
   // a first level made in the editor (the one the editor starts with) can be beaten
   const st = B.newSpec(); st.length = 1400; st.states = ['N', 'P', 'M']; st.head = 80; st.startX = 70;
   st.items.push(Object.assign(B.defaults('field'), { x: 0, y: 1100, w: 440, h: 300, dir: 'right', strength: 0.5 }), Object.assign(B.defaults('row'), { y: 1000, x0: 440, x1: 640 }),
