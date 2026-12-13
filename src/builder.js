@@ -116,6 +116,7 @@
     { k: 'chargeable', l: 'takes charge from what touches it', t: 'sel', d: 'no', o: [['no', 'no (keeps its charge)'], ['yes', 'yes']] },
     { k: 'tag', l: 'tag (for sockets)', t: 'text', d: '' },
     { k: 'floats', l: 'over a drain it', t: 'sel', d: 'sinks', o: [['sinks', 'sinks in and plugs it (a stone)'], ['floats', 'floats over it (a buoy)']] },
+    { k: 'sail', l: 'rides the water (1 = like you, up to 2 = runs ahead of you)', t: 'num', d: 1 },
     { k: 'grants', l: 'while it is near your cloud, it opens', t: 'sel', d: '', o: [['', '(nothing)'], ['I', 'Ion (heavy and Plus)'], ['D', 'Dense'], ['P', 'Plus'], ['M', 'Minus']] }] };
   ITEMS.core = { label: 'Core (absorb it: it opens a state while you carry it)', fields: [
     { k: 'x', l: 'x', t: 'num', d: 320 }, { k: 'y', l: 'y', t: 'num', d: 1000 },
@@ -212,6 +213,7 @@
         if (v.tag) o.tag = String(v.tag);
         if (v.grants) o.grants = [String(v.grants)];
         if (v.floats === 'floats') o.floats = true;
+        if (num(v.sail, 1) > 1) o.sail = Math.min(2, num(v.sail, 1));
         objs.push(o);
       } else if (it.type === 'core') {
         objs.push({ kind: 'core', x: Math.max(12, Math.min(W - 12, num(v.x, 320))), y, grants: [String(v.grants || 'I')] });

@@ -34,7 +34,10 @@
     FIELD_A: 240,          // acceleration of a unit charge-to-mass particle in a field of strength 1, px/s^2 (coast levels)
     MIN_MASS: 2,           // below this the swarm is gone
     STRAY_NEAR: 110,       // the swarm's pull on a particle starts to fade beyond this distance from the main cloud...
-    STRAY_FAR: 240,        // ...and is gone beyond this one: a particle that far out is a stray and only finds its way back by luck (or the water)
+    STRAY_FAR: 200,        // ...and is gone beyond this one: a particle that far out is a stray and only finds its way back by luck (or the water)
+    STRAY_DECAY: 3,        // a stray that sits still (stuck in a corner, pinned to a plate) fades away after this many seconds; one the water still carries lasts STRAY_DRIFT times longer
+    STRAY_DRIFT: 10,
+    STUCK_V: 30,           // slower than this (px/s) counts as sitting still
     STREAM_CENTER: 45,     // a stream steers what it carries gently back towards its centre line (px/s^2 at the edge), so a swarm no longer hugs the outer wall after every bend
     DRAIN_CAP: 6,          // default mass a drain holds before it is full; a full drain eats nothing
     DRAIN_LEAK: 0.25,      // a drain empties (and loses its charge) at this rate, 1/s
@@ -635,8 +638,8 @@
       const big = Math.min(1, Math.sqrt(CFG.BIG_M / Math.max(1, sim.M)));       // a fat swarm is carried less tightly: it swings wide in a bend
       const carry = (p) => {
         const f = streamVelocity(streams, p.x, p.y, p.m); p.wet = !!f; if (!f) return;
-        const mk = Math.pow(p.m, CFG.STREAM_MASS_EXP), k = CFG.STREAM_K * f.w / mk * big, c = (f.center == null ? CFG.STREAM_CENTER : f.center) * f.off / mk;
-        p.ax += k * (f.vx - p.vx) + c * f.nx; p.ay += k * (f.vy - p.vy) + c * f.ny;
+        const mk = Math.pow(p.m, CFG.STREAM_MASS_EXP), sl = p.sail || 1, k = CFG.STREAM_K * f.w / mk * big * sl, c = (f.center == null ? CFG.STREAM_CENTER : f.center) * f.off / mk;
+        p.ax += k * (f.vx * sl - p.vx) + c * f.nx; p.ay += k * (f.vy * sl - p.vy) + c * f.ny;   // a cargo with a sail rides the water harder and a little faster than the swarm: it runs ahead of you
       };
       if (streams.length) { for (const p of P) carry(p); for (const o of O) if (o.kind === 'cargo') carry(o); } else for (const o of O) o.wet = false;
     }
@@ -878,6 +881,17 @@
     updateStats(sim);
     sim.cd = Math.max(0, sim.cd - dt); sim.tcd = Math.max(0, sim.tcd - dt);
     for (const o of sim.objs) o.age += dt;
+    // strays fade: lost particles do not hang about in corners for ever. Coming back to the cloud undoes it.
+    for (let i = sim.parts.length - 1; i >= 0; i--) {
+      const p = sim.parts[i]; if (p.core) continue;
+      if (!p.stray) { if (p.lost) p.lost = Math.max(0, p.lost - 2 * dt); continue; }
+      const still = p.vx * p.vx + p.vy * p.vy < CFG.STUCK_V * CFG.STUCK_V;
+      p.lost = (p.lost || 0) + dt * (still ? 1 : 1 / CFG.STRAY_DRIFT) * (p.rogue ? 0.3 : 1);
+      if (p.lost >= CFG.STRAY_DECAY) {
+        sim.parts.splice(i, 1); sim.decayed = (sim.decayed || 0) + p.m; ev(sim, { k: 'decay' });
+        for (let k = 0; k < 4; k++) sim.fx.push({ x: p.x, y: p.y, vx: (sim.rng() - 0.5) * 50, vy: (sim.rng() - 0.5) * 50, life: 0.7, max: 0.7, color: '#8a96ab' });
+      }
+    }
     const P = sim.parts, st = STATES[sim.state];
     const frac = (z) => { if (!P.length) return 0; let n = 0; for (const p of P) if (p.x >= z.x && p.x <= z.x + z.w && p.y >= z.y && p.y <= z.y + z.h) n++; return n / P.length; };
 

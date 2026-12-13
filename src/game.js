@@ -27,7 +27,8 @@
   let levelIndex = 0, cam = { x: 0, y: 0 }, uiKey = '';
   const keys = new Set();
   let slow = 0;                                   // 0..1: how far into slow motion we are
-  let preview = null, previewAt = -1;             // predicted paths, refreshed a few times a second while deciding
+  let preview = null, previewAt = -1, intro = 0, zoom = 1;   // intro: seconds since the level began (it starts slow, to get your bearings)
+  const INTRO = 2.2;             // predicted paths, refreshed a few times a second while deciding
   const swipe = { id: null, x0: 0, y0: 0, x: 0, y: 0, on: false };
 
   function bestKey(i) { return 'quanta.best.' + i; }
@@ -37,7 +38,7 @@
 
   function startLevel(i) {
     levelIndex = (i + levels.length) % levels.length; keyHint();
-    sim = S.createSim(levels[levelIndex], (Math.random() * 1e9) | 0);
+    sim = S.createSim(levels[levelIndex], (Math.random() * 1e9) | 0); intro = 0;
     const hasStreams = sim.zones.some((z) => z.kind === 'stream');
     ghost = Q.flow && Q.flowRoutes && Q.flowRoutes[sim.level.name] ? (hasStreams ? Q.flow.tracers : Q.flow.create)(sim.level, Q.flowRoutes[sim.level.name], { seed: (Math.random() * 1e9) | 0 }) : null;
     updateScale(); cam.x = sim.level.size.w / 2; cam.y = sim.cy - 120; uiKey = ''; preview = null; slow = 0; sim.best = readBest(levelIndex);
@@ -45,7 +46,7 @@
   }
   // ------------------------------------------------------------------ the run: chambers joined end to end (?run, or no ?level)
   // You carry your particles and state from chamber to chamber. Once the read-out has enough of you, stragglers may still come in: tap (or Enter/Space)
-  // to go on, or it goes on by itself once nobody else is coming. A chamber's target scales with what you bring in. Lose, and you go back to the checkpoint.
+  // to go on, or it goes on by itself once nobody else is coming. A chamber's target scales with what you bring in. Lose, and you try that chamber again with what you came in with.
   const RUN = Q.run;
   let run = null;
   const MIN_RUN = 4;
@@ -58,7 +59,8 @@
     sim = S.createSim(lvl, (Math.random() * 1e9) | 0, { mass, state, hold: true, need });
     const hasStreams = sim.zones.some((z) => z.kind === 'stream');
     ghost = Q.flow && Q.flowRoutes && Q.flowRoutes[lvl.name] ? (hasStreams ? Q.flow.tracers : Q.flow.create)(lvl, Q.flowRoutes[lvl.name], { seed: (Math.random() * 1e9) | 0 }) : null;
-    updateScale(); cam.x = sim.cx; cam.y = sim.cy - 120; uiKey = ''; preview = null; slow = 0; run.said = {};
+    updateScale(); cam.x = sim.cx; cam.y = sim.cy - 120; uiKey = ''; preview = null; slow = 0; run.said = {}; run.transit = null; intro = 0;
+    prepareNext();
     try { history.replaceState(null, '', '?run=' + (zi + 1) + '.' + (ci + 1)); } catch (e) { /* file:// */ }
   }
   function startRun(zi, ci) { run = { zi: 0, ci: 0, done: null, chambers: 0, t0: performance.now() }; startChamber(zi || 0, ci || 0, 22, null); }   // the first chamber starts in its own state
@@ -94,6 +96,72 @@
     ctx.textAlign = 'center'; ctx.fillStyle = 'rgba(154,167,186,0.8)'; ctx.font = '12px system-ui';
     ctx.fillText('tap, or press 1–' + menu.items.length + ' · Esc or a tap on the title brings this back', W / 2, top + menu.items.length * (bh + gap) + 14); ctx.fillText('version ' + VERSION, W / 2, top + menu.items.length * (bh + gap) + 34); ctx.textAlign = 'left';
   }
+  // ---- the next chamber, beyond the read-out. Chambers are not made to tile, so it goes beside this one, on whichever side a short channel
+  // can join the read-out to its way in without crossing either chamber. While the read-out is open you can see it; going on, the swarm flows along that channel.
+  const DIRS4 = { up: [0, -1], down: [0, 1], left: [-1, 0], right: [1, 0] };
+  function nearestSide(x, y, w, h) { const d = { up: y, down: h - y, left: x, right: w - x }; return Object.keys(d).reduce((a, b) => (d[b] < d[a] ? b : a)); }
+  function nextInLine(zi, ci) { const cs = RUN.zones[zi].chambers; let i = ci + 1; while (i < cs.length && cs[i].hidden) i++; return i < cs.length ? { zi, ci: i } : zi + 1 < RUN.zones.length ? { zi: zi + 1, ci: 0 } : null; }
+  function layoutNext(cur, nxt) {
+    const W0 = cur.size.w, H0 = cur.size.h, g = cur.zones.find((z) => z.kind === 'goal' && !z.to) || cur.zones.find((z) => z.kind === 'goal'); if (!g) return null;
+    const E = [g.x + g.w / 2, g.y + g.h / 2], ed = nearestSide(E[0], E[1], W0, H0), ev = DIRS4[ed];
+    const Ee = [ed === 'left' ? 0 : ed === 'right' ? W0 : E[0], ed === 'up' ? 0 : ed === 'down' ? H0 : E[1]], E1 = [Ee[0] + ev[0] * 70, Ee[1] + ev[1] * 70];
+    const nw = nxt.size.w, nh = nxt.size.h, S0 = [nxt.start.x, nxt.start.y], sd = nearestSide(S0[0], S0[1], nw, nh), sv = DIRS4[sd], G = 170;
+    const inBox = (p, x0, y0, w, h) => p[0] > x0 + 6 && p[0] < x0 + w - 6 && p[1] > y0 + 6 && p[1] < y0 + h - 6;
+    const cands = [[W0 + G, E[1] - S0[1]], [-G - nw, E[1] - S0[1]], [E[0] - S0[0], -G - nh], [E[0] - S0[0], H0 + G]];
+    let best = null;
+    for (const [ox, oy] of cands) {
+      const S = [S0[0] + ox, S0[1] + oy], Se = [sd === 'left' ? ox : sd === 'right' ? ox + nw : S[0], sd === 'up' ? oy : sd === 'down' ? oy + nh : S[1]], S1 = [Se[0] + sv[0] * 70, Se[1] + sv[1] * 70];
+      for (const corner of [[E1[0], S1[1]], [S1[0], E1[1]]]) {
+        const pts = [E, Ee, E1, corner, S1, Se, S];
+        let bad = 0, len = 0;
+        for (let i = 2; i < 5; i++) { const a = pts[i], b = pts[i + 1]; len += Math.hypot(b[0] - a[0], b[1] - a[1]); for (let k = 1; k < 12; k++) { const q = [a[0] + (b[0] - a[0]) * k / 12, a[1] + (b[1] - a[1]) * k / 12]; if (inBox(q, 0, 0, W0, H0) || inBox(q, ox, oy, nw, nh)) bad++; } }
+        const cost = len + bad * 3000;
+        if (!best || cost < best.cost) best = { cost, ox, oy, pts };
+      }
+    }
+    return best;
+  }
+  function prepareNext() {
+    run.next = null; if (!RUN) return;
+    const nx = nextInLine(run.zi, run.ci); if (!nx) return;
+    const lvl = RUN.zones[nx.zi].chambers[nx.ci], lay = layoutNext(sim.level, lvl); if (!lay) return;
+    const ns = S.createSim(lvl, 1); ns.parts = [];                                    // only the chamber: no swarm of its own
+    run.next = { zi: nx.zi, ci: nx.ci, sim: ns, ox: lay.ox, oy: lay.oy, pts: lay.pts, name: lvl.name };
+  }
+  function pathAt(pts, f) {   // a point a fraction f of the way along a polyline
+    let tot = 0; const seg = []; for (let i = 1; i < pts.length; i++) { const l = Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]); seg.push(l); tot += l; }
+    let d = Math.max(0, Math.min(1, f)) * tot;
+    for (let i = 0; i < seg.length; i++) { if (d <= seg[i] || i === seg.length - 1) { const k = seg[i] ? Math.min(1, d / seg[i]) : 0; return [pts[i][0] + (pts[i + 1][0] - pts[i][0]) * k, pts[i][1] + (pts[i + 1][1] - pts[i][1]) * k]; } d -= seg[i]; }
+    return pts[pts.length - 1];
+  }
+  function pathLen(pts) { let t = 0; for (let i = 1; i < pts.length; i++) t += Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]); return t; }
+  // the next chamber, dimmed, drawn in this chamber's coordinates (by borrowing the drawing code: it draws whatever `sim` is)
+  function drawNext(t) {
+    const N = run && run.next; if (!N) return;
+    const keep = sim, keepG = ghost, keepP = preview, nl = N.sim.level, open = keep.ready || !!run.transit;
+    sim = N.sim; ghost = null; preview = null;
+    ctx.save(); ctx.translate(N.ox, N.oy);
+    try { drawWorld(t); } finally { sim = keep; ghost = keepG; preview = keepP; }
+    ctx.fillStyle = 'rgba(5,7,12,' + (open ? 0.18 : 0.42) + ')'; ctx.fillRect(-100, -100, nl.size.w + 200, nl.size.h + 200);   // dim until the read-out opens
+    ctx.fillStyle = 'rgba(160,200,255,' + (open ? 0.85 : 0.45) + ')'; ctx.font = '600 14px system-ui'; ctx.textAlign = 'center';
+    ctx.fillText('NEXT · ' + N.name, nl.start.x, nl.start.y + (nl.start.y > nl.size.h / 2 ? 50 : -30)); ctx.textAlign = 'left';
+    ctx.restore();
+    // the channel between: water running from the read-out to the next way in
+    ctx.save(); ctx.lineJoin = 'round'; ctx.lineCap = 'round';
+    const line = () => { ctx.beginPath(); ctx.moveTo(N.pts[1][0], N.pts[1][1]); for (let i = 2; i < N.pts.length; i++) ctx.lineTo(N.pts[i][0], N.pts[i][1]); };
+    ctx.strokeStyle = 'rgba(70,140,170,0.22)'; ctx.lineWidth = 110; line(); ctx.stroke();
+    ctx.strokeStyle = 'rgba(140,220,240,0.45)'; ctx.lineWidth = 2; ctx.setLineDash([10, 22]); ctx.lineDashOffset = -t * 90; line(); ctx.stroke(); ctx.setLineDash([]);
+    ctx.restore();
+  }
+  // the swarm on its way through the channel
+  function drawTransit() {
+    const T = run && run.transit; if (!T) return;
+    const f = T.t / T.dur;
+    for (let i = 0; i < T.n; i++) { const lag = (i / Math.max(1, T.n)) * 0.18, p = pathAt(T.pts, f * 1.18 - lag), j = T.jit[i];
+      ctx.globalAlpha = 0.9; ctx.fillStyle = STATES[T.state].color; ctx.beginPath(); ctx.arc(p[0] + j[0], p[1] + j[1], 5, 0, 6.2832); ctx.fill(); }
+    ctx.globalAlpha = 1;
+  }
+
   // close the read-out and go on: through the exit most of you reached, to the chamber it names (or the next one, or the next zone)
   function goOn() {
     if (!run || !sim.ready || sim.status !== 'play') return;
@@ -105,9 +173,16 @@
       nx = ci < cs.length ? { zi: run.zi, ci } : run.zi + 1 < RUN.zones.length ? { zi: run.zi + 1, ci: 0 } : null;
     }
     if (!nx) { run.done = { mass: r.mass, t: (performance.now() - run.t0) / 1000 }; return; }
+    const N = run.next;
+    if (N && N.zi === nx.zi && N.ci === nx.ci) {          // the next one in line: flow down the channel into it, no cut
+      const n = Math.max(3, Math.min(40, Math.round(r.mass)));
+      run.transit = { t: 0, dur: Math.max(0.6, Math.min(1.6, pathLen(N.pts) / 650)), pts: N.pts, n, state: r.state, jit: Array.from({ length: n }, () => [(Math.random() - 0.5) * 34, (Math.random() - 0.5) * 34]),
+        go: () => { const cx = cam.x, cy = cam.y; startChamber(nx.zi, nx.ci, r.mass, r.state); cam.x = cx - N.ox; cam.y = cy - N.oy; } };   // the view carries on where it was
+      return;
+    }
     startChamber(nx.zi, nx.ci, r.mass, r.state);
   }
-  function retryCheckpoint() { const c = run.checkpoint; startChamber(c.zi, c.ci, c.mass, c.state); }
+  function retryCheckpoint() { startChamber(run.zi, run.ci, run.entry.mass, run.entry.state); }   // try this chamber again, with what you came in with
   const q = new URLSearchParams(location.search);
   if (RUN && RUN.zones.length && !q.get('level')) { const asked = q.get('run'); const rv = (asked || '1.1').split('.'); startRun(Math.max(0, Math.min(RUN.zones.length - 1, (parseInt(rv[0], 10) || 1) - 1)), 0); if (rv[1]) startChamber(run.zi, Math.max(0, Math.min(RUN.zones[run.zi].chambers.length - 1, (parseInt(rv[1], 10) || 1) - 1)), 22, null); }
   else startLevel(Math.max(0, (parseInt(q.get('level') || '1', 10) || 1) - 1));
@@ -529,7 +604,7 @@
     const pcol = (p) => (p.rogue ? STATES[p.rogue].color : p.oc || col);
     for (const p of sim.parts) { if (p.stray) continue; ctx.globalAlpha = 0.16; ctx.fillStyle = pcol(p); ctx.beginPath(); ctx.arc(p.x, p.y, S.rad(p.m) * 2.3, 0, 6.2832); ctx.fill(); }
     ctx.restore();
-    for (const p of sim.parts) { ctx.globalAlpha = p.stray ? 0.45 : 1; ctx.fillStyle = pcol(p); ctx.beginPath(); ctx.arc(p.x, p.y, S.rad(p.m), 0, 6.2832); ctx.fill(); }   // a stray is out of the cloud's reach: faint, no glow
+    for (const p of sim.parts) { ctx.globalAlpha = p.stray ? 0.45 * (1 - Math.min(1, (p.lost || 0) / S.CFG.STRAY_DECAY)) + 0.08 : 1; ctx.fillStyle = pcol(p); ctx.beginPath(); ctx.arc(p.x, p.y, S.rad(p.m), 0, 6.2832); ctx.fill(); }   // a stray is out of the cloud's reach: faint, no glow, and fading as it is about to be lost
     ctx.globalAlpha = 1;
     for (const p of sim.parts) if (p.rogue) { ctx.strokeStyle = 'rgba(255,230,128,0.8)'; ctx.lineWidth = 1.5; ctx.setLineDash([2, 3]); ctx.beginPath(); ctx.arc(p.x, p.y, S.rad(p.m) + 4, 0, 6.2832); ctx.stroke(); ctx.setLineDash([]); ctx.lineWidth = 1; }   // knocked loose by radiation: its own state until you take it on
     for (const p of sim.parts) if (p.core) drawCore(p.x, p.y, p.core, t, true, p.stray);
@@ -708,7 +783,7 @@
       ctx.font = '600 28px system-ui'; ctx.fillStyle = run.done ? '#6dffb0' : '#ff8a7a';
       ctx.fillText(run.done ? 'End of the Circuit, for now' : 'Reclaimed', W / 2, H / 2 - 14);
       ctx.font = '15px system-ui'; ctx.fillStyle = '#c8d3e8';
-      const msg = run.done ? run.chambers + ' chambers · ' + run.done.mass.toFixed(0) + ' quanta left · ' + run.done.t.toFixed(0) + ' s — tap to run again' : 'Too few of you reached the read-out. Tap to go back to the checkpoint (' + RUN.zones[run.checkpoint.zi].chambers[run.checkpoint.ci].name + ').';
+      const msg = run.done ? run.chambers + ' chambers · ' + run.done.mass.toFixed(0) + ' quanta left · ' + run.done.t.toFixed(0) + ' s — tap to run again' : 'Too few of you reached the read-out. Tap to try ' + sim.level.name + ' again.';
       wrapLines(msg, Math.min(W - 40, 520)).forEach((ln, i) => ctx.fillText(ln, W / 2, H / 2 + 18 + i * 21));
       ctx.textAlign = 'left';
     }
@@ -731,31 +806,44 @@
     const dt = Math.min(0.1, (now - prev) / 1000); prev = now;
     const deciding = (swipe.on || keys.has('shift')) && sim.status === 'play';
     slow += ((deciding ? 1 : 0) - slow) * Math.min(1, dt * 10);
-    acc += menu ? 0 : dt * (1 - 0.85 * slow);                                        // slow motion while you decide
+    const tr = run && run.transit;
+    if (tr && !menu) { tr.t += dt; if (tr.t >= tr.dur) tr.go(); }
+    if (!menu && !(run && run.transit)) intro += dt;
+    const ease = Math.min(1, intro / INTRO), introK = 0.3 + 0.7 * ease * ease;      // every level starts slowly and comes up to speed: time to look around
+    acc += menu || (run && run.transit) ? 0 : dt * (1 - 0.85 * slow) * introK;                                        // slow motion while you decide
     while (acc >= 1 / 60) { for (const p of sim.parts) { p.px = p.x; p.py = p.y; } for (const o of sim.objs) { o.px = o.x; o.py = o.y; } S.step(sim, 1 / 60); if (AU) AU.drain(sim); else sim.events.length = 0; if (ghost) { if (ghost.tracer) ghost.step(1 / 60, sim); else { const gt = {}; for (const w of sim.walls) if (w.gate) gt[w.gate] = !!w.open; ghost.step(1 / 60, gt); } } acc -= 1 / 60; }
     if (sim.status === 'play' && (!preview || sim.t - previewAt > (deciding ? 0.12 : 0.5))) refreshPreview();
     advancePreview();
     if (run && sim.ready && sim.status === 'play') {               // the read-out goes on by itself once nobody else is coming (or after a while)
       const age = sim.t - sim.readyT, left = sim.parts.length, strays = sim.parts.filter((p) => p.stray).length;
-      if (left === 0 || age > 12 || (left === strays && age > 4)) goOn();
+      if ((left === 0 && age > 1.5) || age > 12 || (left === strays && age > 4)) goOn();   // at least a moment to look at what comes next
     }
     buildButtons();
     if (sim.status === 'won' && !sim.recorded && !run) {
       sim.recorded = true;
       if (!sim.best || sim.t < sim.best) { sim.newBest = true; sim.best = sim.t; writeBest(levelIndex, sim.t); } else sim.newBest = false;
     }
-    const L = sim.level, vw = W / scale, vh = H / scale;
-    const tx = vw >= L.size.w ? L.size.w / 2 : Math.max(vw / 2, Math.min(L.size.w - vw / 2, sim.cx + sim.vx * 0.35));   // lean ahead, whichever way the water takes you
-    const ty = vh >= L.size.h ? L.size.h / 2 : Math.max(vh / 2, Math.min(L.size.h - vh / 2, sim.cy + sim.vy * 0.35));
+    // near the read-out the view widens and leans towards the next chamber, so you see where you are going before you get there
+    let near = 0;
+    if (run && run.next) { const g = sim.level.zones.find((z) => z.kind === 'goal' && !z.to); if (g) near = Math.max(0, Math.min(1, 1 - (Math.hypot(sim.cx - (g.x + g.w / 2), sim.cy - (g.y + g.h / 2)) - 150) / 450)); }
+    if (run && (run.transit || (sim.ready && run.next))) near = 1;
+    zoom += ((1 - 0.25 * near) - zoom) * Math.min(1, dt * 2.5);
+    const sc = scale * zoom, L = sim.level, vw = W / sc, vh = H / sc;
+    let tx = vw >= L.size.w ? L.size.w / 2 : Math.max(vw / 2, Math.min(L.size.w - vw / 2, sim.cx + sim.vx * 0.35));   // lean ahead, whichever way the water takes you
+    let ty = vh >= L.size.h ? L.size.h / 2 : Math.max(vh / 2, Math.min(L.size.h - vh / 2, sim.cy + sim.vy * 0.35));
+    if (run && run.transit) { const p = pathAt(run.transit.pts, run.transit.t / run.transit.dur); tx = p[0]; ty = p[1]; }   // follow the swarm down the channel
+    else if (run && run.next && near > 0) { const N = run.next, nl = N.sim.level, k = 0.55 * near; tx += (nl.start.x + N.ox - tx) * k; ty += (nl.start.y + N.oy - ty) * k; }   // nearly there: look at what comes next
     cam.x += (tx - cam.x) * Math.min(1, dt * 5); cam.y += (ty - cam.y) * Math.min(1, dt * 5);
 
     ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
     ctx.fillStyle = '#05070c'; ctx.fillRect(0, 0, W, H);
-    ctx.save(); ctx.translate(W / 2, H / 2); ctx.scale(scale, scale); ctx.translate(-cam.x, -cam.y);
+    ctx.save(); ctx.translate(W / 2, H / 2); ctx.scale(sc, sc); ctx.translate(-cam.x, -cam.y);
     // draw between the last two physics steps (physics runs at 60 Hz; screens at 90, 120 or 144 Hz would otherwise see the swarm stutter)
     const al = Math.max(0, Math.min(1, acc * 60)), moved = [];
     for (const b of sim.parts.concat(sim.objs)) if (b.px != null) { moved.push(b, b.x, b.y); b.x = b.px + (b.x - b.px) * al; b.y = b.py + (b.y - b.py) * al; }
+    drawNext(sim.t);
     try { drawWorld(sim.t); } finally { for (let i = 0; i < moved.length; i += 3) { moved[i].x = moved[i + 1]; moved[i].y = moved[i + 2]; } }
+    drawTransit();
     ctx.restore();
     drawHUD(sim.t);
     if (ghost && ghostsOn && ghost.won + ghost.cycled > 0) { ctx.font = '12px system-ui'; ctx.fillStyle = 'rgba(160,175,205,0.7)'; ctx.fillText('the flow: ' + ghost.won + ' got through, ' + ghost.cycled + ' went round again', 16, H - 48); }

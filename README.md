@@ -15,7 +15,7 @@ Open `index.html` in a browser (no build step, no server needed), or serve the f
 | Esc, or tap the title (top left) | the menu |
 | H | show the level hint again |
 | buttons (bottom right) | the same, for a mouse or a touch screen |
-| R | restart (in the run: back to the last checkpoint) |
+| R | restart (in the run: this chamber again, with what you came in with) |
 | tap / Enter / Space / N | at a read-out: go on to the next chamber (or wait for stragglers); after finishing: play again |
 | `[` and `]` | previous / next level (in the run: chamber) |
 
@@ -81,9 +81,9 @@ The editor has all of it: Ion as a level state, cores, cargo that grants a state
 
 ## The run
 
-You are a packet in **the Lattice**, a quantum processor, and **the Conductor** talks you through it. Chambers join up: you keep the mass and state you finish with, and the read-out (exit) stays open for stragglers until you tap to go on. Losing sends you back to the last checkpoint. Some exits lead elsewhere.
+You are a packet in **the Lattice**, a quantum processor, and **the Conductor** talks you through it. Chambers join up: you keep the mass and state you finish with, and the read-out (exit) stays open for stragglers until you tap to go on. Losing lets you try that chamber again with what you came in with. Each chamber starts slowly, so you can look around, and near the read-out the view opens onto the next chamber, joined by a channel you flow down. Particles that get lost and stuck fade away after a few seconds. Some exits lead elsewhere.
 
 - **Calibration**: the eight levels above, with the Conductor.
-- **The Circuit**: *Bus* (charged plates on every leg, out at the side), *Throw* (tow a + stone as Minus and throw it into the sink with one swipe to Plus), *Sieve* (downhill: sink bank, sieve, P|P plates, P|M plates in six seconds), *Chute* (sideways, plates swapping on the beat over a sink floor), and somewhere off the line, *Leak*.
+- **The Circuit**: *Bus* (charged plates on every leg, out at the side), *Throw* (tow a + stone as Minus; it rides ahead of you, and one swipe to Plus throws it into the sink), *Sieve* (downhill: sink bank, sieve, P|P plates, P|M plates in six seconds), *Chute* (sideways, plates swapping on the beat over a sink floor), and somewhere off the line, *Leak*.
 
 New pieces: **charged plates** (walls with a charge: red pushes Plus away, blue pushes Minus away; some swap on a beat), the **sieve** (only small particles pass), and **stones that plug drains** (cargo swallowed by a drain shuts it for good; cargo that floats does not).

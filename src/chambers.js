@@ -33,8 +33,9 @@
   }, [[0.25, 'M'], [5.5, 'P']], { checkpoint: true });
 
   // 2. Throw: a + stone waits in a pocket. Minus pulls it out and tows it; one swipe to Plus throws it ahead, the + plates aim it, and it plugs the sink.
+  //    The stone has a sail (the water carries it a little faster than you), so a towed stone rides at the front of the cloud and a swipe throws it forward, not back.
   add({
-    name: 'Throw', width: 640, length: 1500, startX: 320, startY: 1420, startMass: 22, needMass: 12, states: ['P', 'M', 'D', 'I'], startState: 'P',
+    name: 'Throw', width: 640, length: 1500, startX: 320, startY: 1420, startMass: 22, needMass: 13, states: ['P', 'M', 'D', 'I'], startState: 'P',
     lines: [{ t: 0.6, text: 'A loose charge in a pocket. Take it with you, packet: Minus holds a Plus stone close.' },
       { t: 4, text: 'Plus pushes it away. The plates aim it. Mind the sink.' },
       { at: 'ready', text: 'Clever. You plugged my sink with my stone. I will have that cleared.' }],
@@ -42,12 +43,12 @@
       it('stream', { x1: 320, y1: 1490, x2: 320, y2: 20, width: 260, speed: 170 }),
       it('vwall', { x: 180, y: 0, w: 16, h: 1080 }), it('vwall', { x: 180, y: 1260, w: 16, h: 240 }), it('vwall', { x: 460, y: 0, w: 16, h: 1500 }),
       it('vwall', { x: 68, y: 1072, w: 16, h: 204 }), plate(1072, 60, 196), plate(1260, 60, 196),      // the pocket
-      it('cargo', { x: 160, y: 1170, q: 2, m: 3, r: 16 }),
+      it('cargo', { x: 160, y: 1170, q: 2, m: 3, r: 16, sail: 1.5 }),
       it('vwall', { x: 196, y: 560, w: 16, h: 420, charge: 'plus' }), it('vwall', { x: 444, y: 560, w: 16, h: 420, charge: 'plus' }),
       it('drain', { x: 196, y: 470, w: 248, h: 60, cap: 0, eats: 'all' }),                           // the sink: bottomless, wall to wall
       it('exit', { x: 190, y: 40, w: 260, h: 140 }),
     ],
-  }, [[0.25, 'P'], [0.5, 'M'], [6.25, 'P']]);
+  }, [[0.25, 'P'], [0.5, 'M'], [5, 'P']]);
 
   // 3. Sieve: downhill, four things in quick succession: a sink bank (Dense rides over it), a sieve (nothing big gets through),
   //    + plates with sinks on both edges (Plus rides the middle), and + | − plates with the way out on the Minus side.
