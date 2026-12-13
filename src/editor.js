@@ -96,7 +96,8 @@
 
   // ------------------------------------------------------------ preview
   function fit() { const H = B.compile(spec()).size.h; scrollY = Math.max(-60, H - cv.clientHeight / sc + 40); }
-  function resize() { cv.width = cv.clientWidth * devicePixelRatio; cv.height = cv.clientHeight * devicePixelRatio; sc = Math.min(0.85, (cv.clientWidth - 40) / 700); draw(); }
+  function resize() { cv.width = cv.clientWidth * devicePixelRatio; cv.height = cv.clientHeight * devicePixelRatio; sc = Math.min(0.85, (cv.clientWidth - 40) / (LW() + 60)); draw(); }
+  const LW = () => { const w = Number(spec().width); return Number.isFinite(w) && w > 0 ? Math.max(480, Math.min(4000, w)) : 640; };   // the chamber's width
   const X = (x) => (x - 320) * sc + cv.clientWidth / 2, Y = (y) => (y - scrollY) * sc;
   const COL = { plus: '#ff6a55', minus: '#4aa3ff', heavy: '#b48cff', tiny: '#ffb347', charged: '#e8eefc', fits: '#9ec5ff' };
   const SC = { N: '#cdd6e4', P: '#ff6a55', M: '#4aa3ff', D: '#b48cff', H: '#ffb347' };
@@ -105,9 +106,9 @@
     ctx.setTransform(devicePixelRatio, 0, 0, devicePixelRatio, 0, 0); ctx.fillStyle = '#080b12'; ctx.fillRect(0, 0, w, h);
     let L; try { L = B.compile(spec()); } catch (e) { statusEl.textContent = 'cannot build this level: ' + e.message; return; }
     const H = L.size.h;
-    ctx.fillStyle = '#0b0f1a'; ctx.fillRect(X(0), Y(0), 640 * sc, H * sc);
+    ctx.fillStyle = '#0b0f1a'; ctx.fillRect(X(0), Y(0), LW() * sc, H * sc);
     ctx.font = '10px system-ui'; ctx.textAlign = 'left';
-    for (let y = 0; y <= H; y += 100) { ctx.strokeStyle = y % 500 ? 'rgba(120,150,210,.07)' : 'rgba(120,150,210,.18)'; ctx.beginPath(); ctx.moveTo(X(0), Y(y)); ctx.lineTo(X(640), Y(y)); ctx.stroke(); ctx.fillStyle = '#566a94'; ctx.fillText(String(y), X(0) - 34, Y(y) + 3); }
+    for (let y = 0; y <= H; y += 100) { ctx.strokeStyle = y % 500 ? 'rgba(120,150,210,.07)' : 'rgba(120,150,210,.18)'; ctx.beginPath(); ctx.moveTo(X(0), Y(y)); ctx.lineTo(X(LW()), Y(y)); ctx.stroke(); ctx.fillStyle = '#566a94'; ctx.fillText(String(y), X(0) - 34, Y(y) + 3); }
     for (const z of L.zones) {
       if (z.kind === 'stream' && z.pts) {                                // a bent stream: its band and centre line, with an arrow at the end
         ctx.save(); ctx.lineJoin = 'round'; ctx.strokeStyle = 'rgba(110,220,210,0.14)'; ctx.lineWidth = z.width * sc; ctx.beginPath();
@@ -162,7 +163,7 @@
       if (wl.kind === 'membrane') { const f = wl.filter, c = COL[f.kind] || '#fff'; ctx.fillStyle = c + (f.kind === 'fits' ? '88' : '55'); ctx.fillRect(X(wl.x), Y(wl.y), wl.w * sc, Math.max(2, wl.h * sc)); if (f.kind !== 'fits') { ctx.strokeStyle = c; ctx.strokeRect(X(wl.x), Y(wl.y), wl.w * sc, wl.h * sc); } }
       else if (wl.kind === 'ice') { ctx.fillStyle = 'rgba(150,230,255,.45)'; ctx.fillRect(X(wl.x), Y(wl.y), wl.w * sc, wl.h * sc); }
       else if (wl.gate) { const gc = B.GATE_COLORS[wl.gate] || '#fff'; ctx.fillStyle = gc + (wl.startOpen ? '22' : '66'); ctx.fillRect(X(wl.x), Y(wl.y), wl.w * sc, wl.h * sc); ctx.strokeStyle = gc; ctx.setLineDash(wl.startOpen ? [3, 4] : []); ctx.strokeRect(X(wl.x), Y(wl.y), wl.w * sc, wl.h * sc); ctx.setLineDash([]); }
-      else { ctx.fillStyle = wl.track ? '#33405f' : '#27324d'; ctx.fillRect(X(wl.x), Y(wl.y), wl.w * sc, Math.max(1.5, wl.h * sc)); }
+      else { ctx.fillStyle = wl.plate ? (wl.plate > 0 ? '#ff6a55' : '#4aa3ff') : wl.track ? '#33405f' : '#27324d'; ctx.fillRect(X(wl.x), Y(wl.y), wl.w * sc, Math.max(1.5, wl.h * sc)); if (wl.beat) { ctx.fillStyle = '#ffd36b'; ctx.fillText('\u21c5 ' + wl.beat + 's', X(wl.x + wl.w) + 3, Y(wl.y) + 10); } }   // plates: red +, blue −; one that flips on a beat says so
     }
     for (const o of L.objs) {
       if (o.kind === 'core') {
@@ -181,17 +182,17 @@
       if (o.kind === 'turret') { ctx.fillStyle = '#fff'; ctx.fillText(o.alpha ? 'α' : o.to ? '→' + o.to : o.alt ? '±' : o.q > 0 ? '+' : '−', X(o.x) - 3, Y(o.y) + 3); }
     }
     ctx.fillStyle = '#cdd6e4'; ctx.beginPath(); ctx.arc(X(L.start.x), Y(L.start.y), 14 * sc, 0, 6.3); ctx.fill(); ctx.fillText('start', X(L.start.x) + 20, Y(L.start.y) + 4);
-    ctx.strokeStyle = '#c9a0ff'; ctx.setLineDash([6, 5]); ctx.beginPath(); ctx.moveTo(X(0), Y(H)); ctx.lineTo(X(640), Y(H)); ctx.stroke(); ctx.setLineDash([]);
+    ctx.strokeStyle = '#c9a0ff'; ctx.setLineDash([6, 5]); ctx.beginPath(); ctx.moveTo(X(0), Y(H)); ctx.lineTo(X(LW()), Y(H)); ctx.stroke(); ctx.setLineDash([]);
     ctx.fillStyle = '#c9a0ff'; ctx.fillText('sweep edge starts here', X(0) + 6, Y(H) - 5);
     const it = spec().items[sel];
-    if (it && it.y != null) { ctx.strokeStyle = '#ffd36b'; ctx.setLineDash([4, 4]); ctx.beginPath(); ctx.moveTo(X(-20), Y(it.y)); ctx.lineTo(X(660), Y(it.y)); ctx.stroke(); ctx.setLineDash([]); if (it.type === 'vwall') ctx.strokeRect(X(it.x - it.w / 2), Y(it.y), it.w * sc, it.h * sc); else if (RECT[it.type]) ctx.strokeRect(X(it.x || 0), Y(it.y), (it.w == null ? 640 : it.w) * sc, it.h * sc); else if (it.type === 'row' && (it.sx0 > 0 || it.sx1 < 640)) { ctx.strokeRect(X(it.sx0 || 0), Y(it.y), ((it.sx1 == null ? 640 : it.sx1) - (it.sx0 || 0)) * sc, 30 * sc); } else if (it.x != null) { ctx.beginPath(); ctx.arc(X(it.x), Y(it.y), 14 * sc, 0, 6.3); ctx.stroke(); } }
+    if (it && it.y != null) { ctx.strokeStyle = '#ffd36b'; ctx.setLineDash([4, 4]); ctx.beginPath(); ctx.moveTo(X(-20), Y(it.y)); ctx.lineTo(X(LW() + 20), Y(it.y)); ctx.stroke(); ctx.setLineDash([]); if (it.type === 'vwall') ctx.strokeRect(X(it.x - it.w / 2), Y(it.y), it.w * sc, it.h * sc); else if (RECT[it.type]) ctx.strokeRect(X(it.x || 0), Y(it.y), (it.w == null ? LW() : it.w) * sc, it.h * sc); else if (it.type === 'row' && (it.sx0 > 0 || it.sx1 < LW())) { ctx.strokeRect(X(it.sx0 || 0), Y(it.y), ((it.sx1 == null ? LW() : it.sx1) - (it.sx0 || 0)) * sc, 30 * sc); } else if (it.x != null) { ctx.beginPath(); ctx.arc(X(it.x), Y(it.y), 14 * sc, 0, 6.3); ctx.stroke(); } }
     ghost();
     statusEl.textContent = (note ? note + ' · ' : '') + 'length ' + H + ' px · ' + L.walls.length + ' walls, ' + L.zones.length + ' zones';
   }
   // ---- direct manipulation: hit-test the items under the pointer, drag them (or their gap / edges)
   const RECT = { field: 1, exit: 1, gate: 1, switch: 1, current: 1, drain: 1, magnet: 1, source: 1, resonator: 1, radiation: 1 };
   const SNAP = (v) => Math.round(v / 10) * 10;
-  const clampX = (v) => Math.max(0, Math.min(640, v));
+  const clampX = (v) => Math.max(0, Math.min(LW(), v));
   function toWorld(e) { const r = cv.getBoundingClientRect(); return { x: (e.clientX - r.left - cv.clientWidth / 2) / sc + 320, y: (e.clientY - r.top) / sc + scrollY }; }
   const near = (a, b, d) => Math.abs(a - b) <= d;
   // returns {i, mode, cursor, [which]} for the item under (x, y), or null. Points first, then walls, then zones.
@@ -204,7 +205,7 @@
     for (let i = items.length - 1; i >= 0; i--) {
       const it = items[i], t = it.type;
       if (t === 'vwall') { if (x >= it.x - it.w / 2 - tol && x <= it.x + it.w / 2 + tol && y >= it.y - tol && y <= it.y + it.h + tol) return near(y, it.y + it.h, 8 / sc) ? { i, mode: 'height', cursor: 'ns-resize' } : { i, mode: 'xy', cursor: 'move' }; continue; }
-      if (t === 'row' && (x < (it.sx0 || 0) - tol || x > (it.sx1 == null ? 640 : it.sx1) + tol)) continue;
+      if (t === 'row' && (x < (it.sx0 || 0) - tol || x > (it.sx1 == null ? LW() : it.sx1) + tol)) continue;
       if (t === 'row' || t === 'sieve' || t === 'movingrow' || t === 'ice') {
         const hh = t === 'sieve' ? 30 : 30; if (y < it.y - tol || y > it.y + hh + tol) continue;
         if (t === 'row') for (const [k0, k1] of [['x0', 'x1'], ['x0b', 'x1b']]) {
@@ -226,7 +227,7 @@
     for (let i = items.length - 1; i >= 0; i--) {
       const it = items[i];
       if (!RECT[it.type]) continue;
-      const zx = it.x || 0, zw = it.w == null ? 640 : it.w;
+      const zx = it.x || 0, zw = it.w == null ? LW() : it.w;
       if (y < it.y - tol || y > it.y + it.h + tol || x < zx - tol || x > zx + zw + tol) continue;
       if (near(y, it.y + it.h, 8 / sc)) return { i, mode: 'height', cursor: 'ns-resize' };
       if (near(x, zx, 8 / sc)) return { i, mode: 'zl', cursor: 'ew-resize' };
@@ -239,14 +240,14 @@
   function dragTo(e) {
     const w = toWorld(e), it = spec().items[drag.i], d = drag;
     if (d.mode === 'y') it.y = Math.max(0, SNAP(w.y - d.oy));
-    else if (d.mode === 'zmove') { const zw = it.w == null ? 640 : it.w; it.x = Math.max(0, Math.min(640 - zw, SNAP(w.x - d.ox))); it.y = Math.max(0, SNAP(w.y - d.oy)); }
-    else if (d.mode === 'zl') { const r = (it.x || 0) + (it.w == null ? 640 : it.w), nx = Math.max(0, Math.min(r - 40, SNAP(w.x))); it.x = nx; it.w = r - nx; }
-    else if (d.mode === 'zr') { it.w = Math.max(40, Math.min(640 - (it.x || 0), SNAP(w.x) - (it.x || 0))); }
+    else if (d.mode === 'zmove') { const zw = it.w == null ? LW() : it.w; it.x = Math.max(0, Math.min(LW() - zw, SNAP(w.x - d.ox))); it.y = Math.max(0, SNAP(w.y - d.oy)); }
+    else if (d.mode === 'zl') { const r = (it.x || 0) + (it.w == null ? LW() : it.w), nx = Math.max(0, Math.min(r - 40, SNAP(w.x))); it.x = nx; it.w = r - nx; }
+    else if (d.mode === 'zr') { it.w = Math.max(40, Math.min(LW() - (it.x || 0), SNAP(w.x) - (it.x || 0))); }
     else if (d.mode === 'xy') { it.x = clampX(SNAP(w.x - d.ox)); it.y = Math.max(0, SNAP(w.y - d.oy)); }
     else if (d.mode === 'height') it.h = Math.max(60, SNAP(w.y - it.y));
     else if (d.mode === 'center') it.center = clampX(SNAP(w.x - d.ox));
     else if (d.mode === 'edge') it[d.key] = clampX(SNAP(w.x));
-    else if (d.mode === 'gap') { const wd = d.w1 - d.w0, s0 = Math.max(0, Math.min(640 - wd, SNAP(d.w0 + w.x - d.sx))); it[d.k0] = s0; it[d.k1] = s0 + wd; }
+    else if (d.mode === 'gap') { const wd = d.w1 - d.w0, s0 = Math.max(0, Math.min(LW() - wd, SNAP(d.w0 + w.x - d.sx))); it[d.k0] = s0; it[d.k1] = s0 + wd; }
     if (it.type === 'row' && d.mode === 'edge' && it[d.key.replace('1', '0')] > it[d.key.replace('0', '1')]) { /* crossed: keep it valid */ const k = d.key.endsWith('0') ? [d.key, d.key.replace('0', '1')] : [d.key.replace('1', '0'), d.key]; const t = it[k[0]]; it[k[0]] = it[k[1]]; it[k[1]] = t; d.key = d.key === k[0] ? k[1] : k[0]; }
   }
   cv.addEventListener('pointerdown', (e) => {

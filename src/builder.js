@@ -12,14 +12,14 @@
   }
   // a horizontal wall across the whole width with gaps; a gap may carry a membrane filter
   function row(y, gaps, opts) {
-    const h = (opts && opts.h) || 30, kind = opts && opts.kind, out = [];
+    const h = (opts && opts.h) || 30, kind = opts && opts.kind, Wd = (opts && opts.width) || W, out = [];
     let x = 0;
     for (const g of gaps) {
       if (g.x0 > x) out.push({ x, y, w: g.x0 - x, h, kind });
       if (g.filter) out.push({ x: g.x0, y, w: g.x1 - g.x0, h, kind: 'membrane', filter: g.filter, shootable: g.shootable });
       x = g.x1;
     }
-    if (x < W) out.push({ x, y, w: W - x, h, kind });
+    if (x < Wd) out.push({ x, y, w: Wd - x, h, kind });
     return out;
   }
   // a row whose gap slides sideways: two bars (and an optional membrane in the gap) that share one track
@@ -35,9 +35,9 @@
   const STATES_ALL = ['N', 'P', 'M', 'D', 'I', 'H'];
   const FILTERS = {
     none: null, plus: { kind: 'plus' }, plusblock: { kind: 'plus', mode: 'block' }, minus: { kind: 'minus' },
-    heavy: { kind: 'heavy', value: 2.5 }, charged: { kind: 'charged' },
+    heavy: { kind: 'heavy', value: 2.5 }, charged: { kind: 'charged' }, sieve: { kind: 'fits', value: 9 },
   };
-  const FILTER_OPTIONS = [['none', 'open'], ['plus', 'Plus only'], ['minus', 'Minus only'], ['heavy', 'Dense only'], ['plusblock', 'anything but Plus'], ['charged', 'charged only (Plus or Minus)']];
+  const FILTER_OPTIONS = [['none', 'open'], ['plus', 'Plus only'], ['minus', 'Minus only'], ['heavy', 'Dense only'], ['plusblock', 'anything but Plus'], ['charged', 'charged only (Plus or Minus)'], ['sieve', 'a sieve: only small particles (not Dense, not Ion)']];
   const DIRS = { right: [1, 0], left: [-1, 0], up: [0, -1], down: [0, 1] };
   const DIR_OPTIONS = [['right', 'right →'], ['left', 'left ←'], ['up', 'up ↑'], ['down', 'down ↓']];
 
@@ -47,10 +47,12 @@
       { k: 'y', l: 'y', t: 'num', d: 1000 }, { k: 'x0', l: 'gap from x', t: 'num', d: 200 }, { k: 'x1', l: 'gap to x', t: 'num', d: 440 },
       { k: 'filter', l: 'gap is', t: 'sel', d: 'none', o: FILTER_OPTIONS },
       { k: 'sx0', l: 'wall spans from x', t: 'num', d: 0 }, { k: 'sx1', l: 'wall spans to x', t: 'num', d: 640 },
-      { k: 'x0b', l: '2nd gap from x (0 = none)', t: 'num', d: 0 }, { k: 'x1b', l: '2nd gap to x', t: 'num', d: 0 }, { k: 'filterb', l: '2nd gap is', t: 'sel', d: 'none', o: FILTER_OPTIONS }] },
+      { k: 'x0b', l: '2nd gap from x (0 = none)', t: 'num', d: 0 }, { k: 'x1b', l: '2nd gap to x', t: 'num', d: 0 }, { k: 'filterb', l: '2nd gap is', t: 'sel', d: 'none', o: FILTER_OPTIONS },
+      { k: 'charge', l: 'wall charge (a plate)', t: 'sel', d: 'none', o: [['none', 'none'], ['plus', '+ (pushes Plus away)'], ['minus', '− (pushes Minus away)']] }, { k: 'flips', l: 'flips charge every (s), 0 = never', t: 'num', d: 0 }] },
     vwall: { label: 'Vertical wall (tunnel side)', fields: [
       { k: 'x', l: 'x', t: 'num', d: 320 }, { k: 'y', l: 'y (top)', t: 'num', d: 1000 }, { k: 'h', l: 'height', t: 'num', d: 400 }, { k: 'w', l: 'thickness', t: 'num', d: 30 }, { k: 'q', l: 'charge (+ repels Plus, − repels Minus)', t: 'num', d: 0 },
-      { k: 'filter', l: 'wall is', t: 'sel', d: 'none', o: [['none', 'solid'], ['plus', 'door: Plus only'], ['minus', 'door: Minus only'], ['heavy', 'door: Dense only']] }] },
+      { k: 'filter', l: 'wall is', t: 'sel', d: 'none', o: [['none', 'solid'], ['plus', 'door: Plus only'], ['minus', 'door: Minus only'], ['heavy', 'door: Dense only'], ['sieve', 'a sieve: only small particles']] },
+      { k: 'charge', l: 'wall charge (a plate)', t: 'sel', d: 'none', o: [['none', 'none'], ['plus', '+ (pushes Plus away)'], ['minus', '− (pushes Minus away)']] }, { k: 'flips', l: 'flips charge every (s), 0 = never', t: 'num', d: 0 }] },
     movingrow: { label: 'Moving gap', fields: [
       { k: 'y', l: 'y', t: 'num', d: 1000 }, { k: 'center', l: 'centre x', t: 'num', d: 320 }, { k: 'gap', l: 'gap width', t: 'num', d: 200 }, { k: 'amp', l: 'swing', t: 'num', d: 150 },
       { k: 'period', l: 'period (s)', t: 'num', d: 5 }, { k: 'phase', l: 'phase', t: 'num', d: 0 }, { k: 'filter', l: 'gap is', t: 'sel', d: 'none', o: FILTER_OPTIONS }] },
@@ -63,7 +65,8 @@
       { k: 'cap', l: 'holds (mass) before it is full, 0 = bottomless', t: 'num', d: 6 }, { k: 'leak', l: 'empties at (per s)', t: 'num', d: 0.25 },
       { k: 'eats', l: 'swallows', t: 'sel', d: 'small', o: [['small', 'small particles (Dense passes)'], ['plus', 'Plus only'], ['minus', 'Minus only'], ['charged', 'Plus and Minus'], ['all', 'everything']] }] },
     exit: { label: 'Exit', fields: [
-      { k: 'x', l: 'from x', t: 'num', d: 0 }, { k: 'y', l: 'y (top)', t: 'num', d: 0 }, { k: 'w', l: 'width', t: 'num', d: 640 }, { k: 'h', l: 'height', t: 'num', d: 120 }] },
+      { k: 'x', l: 'from x', t: 'num', d: 0 }, { k: 'y', l: 'y (top)', t: 'num', d: 0 }, { k: 'w', l: 'width', t: 'num', d: 640 }, { k: 'h', l: 'height', t: 'num', d: 120 },
+      { k: 'to', l: 'in a run: leads to chamber (name; empty = the next one)', t: 'text', d: '' }, { k: 'label', l: 'name of this exit', t: 'text', d: '' }] },
   };
   const GATE_IDS = [['a', 'A (amber)'], ['b', 'B (green)'], ['c', 'C (cyan)'], ['d', 'D (pink)']];
   const GATE_COLORS = { a: '#ffd36b', b: '#6dffb0', c: '#6fe0ff', d: '#ff8ad8' };
@@ -112,13 +115,15 @@
     { k: 'q', l: 'charge (+ is pushed by Plus, pulled by Minus)', t: 'num', d: 2 }, { k: 'm', l: 'mass', t: 'num', d: 3 }, { k: 'r', l: 'radius', t: 'num', d: 16 },
     { k: 'chargeable', l: 'takes charge from what touches it', t: 'sel', d: 'no', o: [['no', 'no (keeps its charge)'], ['yes', 'yes']] },
     { k: 'tag', l: 'tag (for sockets)', t: 'text', d: '' },
+    { k: 'floats', l: 'over a drain it', t: 'sel', d: 'sinks', o: [['sinks', 'sinks in and plugs it (a stone)'], ['floats', 'floats over it (a buoy)']] },
     { k: 'grants', l: 'while it is near your cloud, it opens', t: 'sel', d: '', o: [['', '(nothing)'], ['I', 'Ion (heavy and Plus)'], ['D', 'Dense'], ['P', 'Plus'], ['M', 'Minus']] }] };
   ITEMS.core = { label: 'Core (absorb it: it opens a state while you carry it)', fields: [
     { k: 'x', l: 'x', t: 'num', d: 320 }, { k: 'y', l: 'y', t: 'num', d: 1000 },
     { k: 'grants', l: 'opens', t: 'sel', d: 'I', o: [['I', 'Ion (heavy and Plus)'], ['D', 'Dense'], ['P', 'Plus'], ['M', 'Minus']] }] };
   const SETTINGS = [
     { k: 'name', l: 'name', t: 'text', d: 'My level' }, { k: 'hint', l: 'hint (shown at the start)', t: 'area', d: '' },
-    { k: 'length', l: 'length (px)', t: 'num', d: 2000 }, { k: 'head', l: 'start height above the bottom', t: 'num', d: 80 }, { k: 'startX', l: 'start x', t: 'num', d: 70 },
+    { k: 'length', l: 'length (px)', t: 'num', d: 2000 }, { k: 'width', l: 'width (px; wider than 640 scrolls sideways)', t: 'num', d: 640 },
+    { k: 'head', l: 'start height above the bottom', t: 'num', d: 80 }, { k: 'startX', l: 'start x', t: 'num', d: 70 }, { k: 'startY', l: 'start y (0 = use the height above the bottom)', t: 'num', d: 0 },
     { k: 'startMass', l: 'start mass', t: 'num', d: 22 }, { k: 'needMass', l: 'mass to save at the exit', t: 'num', d: 10 },
   ];
   const defaults = (type) => { const o = { type }; for (const f of ITEMS[type].fields) o[f.k] = f.d; return o; };
@@ -146,9 +151,11 @@
     return out.map((p) => [Math.round(p[0] * 10) / 10, Math.round(p[1] * 10) / 10]);
   }
 
+  // a wall's plate charge, from the editor's fields: { plate: +1 or -1, beat: s (flips every beat), mu: slippery }
+  function plate(v) { const c = v.charge === 'plus' ? 1 : v.charge === 'minus' ? -1 : 0; if (!c) return {}; const o = { plate: c, mu: 0.05 }; const fl = Number(v.flips); if (Number.isFinite(fl) && fl > 0) o.beat = Math.max(0.5, fl); return o; }
   function compile(spec) {
     const num = (v, d) => (Number.isFinite(+v) ? +v : d);
-    const H = Math.max(900, Math.min(8000, num(spec.length, 2000)));
+    const H = Math.max(900, Math.min(8000, num(spec.length, 2000))), W = Math.max(480, Math.min(4000, num(spec.width, 640)));   // a chamber can be wide: the camera scrolls both ways
     const walls = box(W, H), zones = [], objs = [];
     let hasExit = false;
     for (const it of spec.items || []) {
@@ -163,14 +170,14 @@
         gaps.sort((a, b) => a.x0 - b.x0);
         for (let i = 1; i < gaps.length; i++) if (gaps[i].x0 < gaps[i - 1].x1) gaps[i].x0 = gaps[i - 1].x1;
         const sx0 = Math.max(0, num(v.sx0, 0)), sx1 = Math.min(W, num(v.sx1, W));
-        for (const wl of row(y, gaps.filter((g) => g.x1 - g.x0 > 4))) {          // a row may span only part of the width (tunnel mouths)
+        for (const wl of row(y, gaps.filter((g) => g.x1 - g.x0 > 4), { width: W })) {          // a row may span only part of the width (tunnel mouths)
           const a = Math.max(wl.x, sx0), b = Math.min(wl.x + wl.w, sx1);
-          if (b - a > 1) walls.push(Object.assign(wl, { x: a, w: b - a }));
+          if (b - a > 1) walls.push(Object.assign(wl, { x: a, w: b - a }, wl.kind === 'membrane' ? {} : plate(v)));
         }
       } else if (it.type === 'vwall') {
         const x = num(v.x, 320), w = Math.max(8, num(v.w, 30)), h = Math.max(20, num(v.h, 400)), f = FILTERS[v.filter];
         const wq = Math.max(-8, Math.min(8, num(v.q, 0)));
-        walls.push(f ? { x: x - w / 2, y, w, h, kind: 'membrane', filter: Object.assign({}, f) } : Object.assign({ x: x - w / 2, y, w, h }, wq ? { q: wq } : {}));
+        walls.push(f ? { x: x - w / 2, y, w, h, kind: 'membrane', filter: Object.assign({}, f) } : Object.assign({ x: x - w / 2, y, w, h }, wq ? { q: wq } : {}, plate(v)));
       } else if (it.type === 'movingrow') {
         const f = FILTERS[v.filter];
         walls.push(...movingRow(y, num(v.center, 320), Math.max(60, num(v.gap, 200)), num(v.amp, 150), Math.max(1, num(v.period, 5)), num(v.phase, 0), f ? Object.assign({}, f) : null));
@@ -204,6 +211,7 @@
         if (v.chargeable === 'yes') o.chargeable = true;
         if (v.tag) o.tag = String(v.tag);
         if (v.grants) o.grants = [String(v.grants)];
+        if (v.floats === 'floats') o.floats = true;
         objs.push(o);
       } else if (it.type === 'core') {
         objs.push({ kind: 'core', x: Math.max(12, Math.min(W - 12, num(v.x, 320))), y, grants: [String(v.grants || 'I')] });
@@ -221,7 +229,7 @@
         const mn = it.type === 'drain' ? 12 : 40;                               // drains may be small pockets
         const zx = Math.max(0, Math.min(W - mn, num(v.x, 0)));
         const z = { x: zx, y, w: Math.max(mn, Math.min(W - zx, num(v.w, W))), h: Math.max(mn, num(v.h, 300)) };
-        if (it.type === 'exit') { z.kind = 'goal'; hasExit = true; }
+        if (it.type === 'exit') { z.kind = 'goal'; hasExit = true; if (v.to) z.to = String(v.to); if (v.label) z.label = String(v.label); }
         else if (it.type === 'drain') { z.kind = 'drain'; z.cap = Math.max(0, num(v.cap, 6)); z.leak = Math.max(0, num(v.leak, 0.25)); if (v.eats && v.eats !== 'small') z.eats = String(v.eats); }
         else {
           const d = DIRS[v.dir] || DIRS.right; z.kind = it.type === 'current' ? 'current' : 'field'; z.fx = d[0]; z.fy = d[1]; z.strength = Math.max(0.05, Math.min(1.5, num(v.strength, 0.5)));
@@ -235,8 +243,8 @@
     return {
       name: String(spec.name || 'Custom level'), hint: String(spec.hint || ''), states, startState, custom: true, coast: true, heatless: true,
       needMass: Math.max(0, num(spec.needMass, 10)),
-      size: { w: W, h: H }, start: { x: Math.max(40, Math.min(W - 40, num(spec.startX, 70))), y: H - Math.max(50, num(spec.head, 80)), mass: Math.max(6, num(spec.startMass, 22)) },
-      walls, zones, objs,
+      size: { w: W, h: H }, start: { x: Math.max(40, Math.min(W - 40, num(spec.startX, 70))), y: num(spec.startY, 0) > 0 ? Math.max(40, Math.min(H - 40, num(spec.startY, 0))) : H - Math.max(50, num(spec.head, 80)), mass: Math.max(6, num(spec.startMass, 22)) },
+      walls, zones, objs, lines: Array.isArray(spec.lines) ? spec.lines.filter((l) => l && l.text).map((l) => ({ t: l.t != null ? +l.t : null, at: l.at || null, text: String(l.text) })) : [],   // what the Conductor says, and when
     };
   }
 

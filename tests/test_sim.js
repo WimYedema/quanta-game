@@ -688,5 +688,66 @@ console.log('editor: compile');
   ok(r && r.plan[0][1] === 'P', 'a starter level made with the editor is solvable by the solver' + (r ? ' (' + r.t + ' s)' : ''));
 }
 
+// ------------------------------------------------------------------ charged plates, the sieve, plugs, wide chambers
+console.log('charged plates, the sieve, plugs, wide chambers');
+{
+  const B = require('../src/builder.js'), G = require('../src/ghost.js');
+  const I = (t, o) => Object.assign(B.defaults(t), o);
+  const up = (items, extra) => B.compile(Object.assign({ name: 'plates', length: 1400, startX: 320, startY: 1350, startMass: 20, needMass: 5, states: ['P', 'M', 'D', 'I'], startState: 'P',
+    items: [I('stream', { x1: 320, y1: 1390, x2: 320, y2: 20, width: 300, speed: 120 })].concat(items) }, extra || {}));
+  const cxAfter = (L, state, secs) => { const sim = S.createSim(L, 1, { state }); run(sim, secs || 7); return sim.cx; };
+  const pm = up([I('vwall', { x: 150, y: 100, w: 16, h: 1200, charge: 'plus' }), I('vwall', { x: 490, y: 100, w: 16, h: 1200, charge: 'minus' })]);
+  const plus = cxAfter(pm, 'P'), minus = cxAfter(pm, 'M'), dense = cxAfter(pm, 'D');
+  ok(plus > dense + 60 && minus < dense - 60, '+ | − plates: Plus is pushed to the − side, Minus to the + side, Dense goes straight (' + [plus, dense, minus].map((v) => v.toFixed(0)).join(' / ') + ')');
+  ok(pm.walls.some((w) => w.plate === 1) && pm.walls.some((w) => w.plate === -1), 'plate walls compile with their sign');
+  const fl = up([I('vwall', { x: 150, y: 100, w: 16, h: 1200, charge: 'plus', flips: 1.2 })]), fw = fl.walls.find((w) => w.plate);
+  const sm = S.createSim(fl, 1); const s0 = S.plateSign(sm, fw); sm.t = 1.3; const s1 = S.plateSign(sm, fw); sm.t = 2.5; const s2 = S.plateSign(sm, fw);
+  ok(fw.beat === 1.2 && s0 === 1 && s1 === -1 && s2 === 1, 'a plate with a beat swaps its charge on every beat');
+  // the sieve: small particles pass, Dense and Ion do not
+  const sv = up([I('row', { y: 700, x0: 0, x1: 640, filter: 'sieve' })]);
+  const yAfter = (state) => { const sim = S.createSim(sv, 2, { state }); run(sim, 10); return sim.cy; };
+  ok(yAfter('P') < 650 && yAfter('D') > 700 && yAfter('I') > 700, 'a sieve lets Plus through and holds Dense and Ion back');
+  // a stone carried into a drain plugs it; a buoy floats over
+  const pl = (floats) => up([I('cargo', { x: 320, y: 1250, q: 0, m: 3, r: 16, floats: floats ? 'floats' : 'sinks' }), I('drain', { x: 220, y: 900, w: 200, h: 60, cap: 0, eats: 'all' })]);
+  const sp = S.createSim(pl(false), 1, { state: 'D' }); run(sp, 6); const sf = S.createSim(pl(true), 1, { state: 'D' }); run(sf, 6);
+  ok(sp.zones.some((z) => z.plugged) && !sf.zones.some((z) => z.plugged) && sf.objs.length === 1, 'cargo plugs a drain for good; floating cargo does not');
+  const wide = B.compile({ name: 'w', width: 1500, length: 900, startX: 1400, startY: 700, startMass: 20, needMass: 5, items: [] });
+  ok(wide.size.w === 1500 && wide.size.h === 900 && wide.start.x === 1400 && wide.start.y === 700, 'chambers can be wide and start anywhere (width, startY)');
+}
+
+// ------------------------------------------------------------------ the run
+console.log('the run: chambers in a row');
+{
+  const RUN = require('../src/run.js'), G = require('../src/ghost.js'), chambers = require('../src/chambers.js');
+  ok(RUN.zones.length >= 2 && RUN.zones[1].chambers.length === chambers.length, 'the run has Calibration and the Circuit');
+  for (const z of RUN.zones) for (const L of z.chambers) {
+    const w = [1, 2, 3].filter((sd) => G.check(L, L.hintPlan || [], sd, 90).status === 'won').length;
+    ok(w === 3 && L.lines && L.lines.length, z.name + ' · ' + L.name + ': its plan wins on 3 seeds, and the Conductor has lines (' + w + '/3)');
+  }
+  // you arrive in whatever state you left the last chamber in: every chamber's plan must still win from each of them
+  for (const L of chambers) {
+    const bad = [];
+    for (const st of L.states) { const s = S.createSim(L, 1, { state: st }), done = new Set();
+      run(s, 60, (sim) => L.hintPlan.forEach((e, i) => { if (!done.has(i) && sim.t >= e[0]) { done.add(i); const j = S.availableEdges(sim).indexOf(e[1]); if (j >= 0) S.transition(sim, j, false); } }));
+      if (s.status !== 'won') bad.push(st); }
+    ok(!bad.length, L.name + ': its plan wins whichever state you arrive in' + (bad.length ? ' (not from ' + bad.join(', ') + ')' : ''));
+  }
+  const bus = chambers.find((c) => c.name === 'Bus');
+  const sim = S.createSim(bus, 1, { mass: 12, state: 'M', hold: true });
+  ok(Math.abs(sim.M - 12) < 1e-6 && sim.state === 'M' && sim.hold, 'a chamber starts with the mass and state you came in with');
+  const ch = chambers.find((c) => c.name === 'Chute'), lk = chambers.find((c) => c.name === 'Leak');
+  ok(lk.hidden && ch.zones.some((z) => z.kind === 'goal' && z.to === 'Leak'), 'Leak is hidden: only the crack in the Chute leads there');
+  // through Leak with the read-out held open: it is ready, stragglers still count, and closing the port reports the exit and the mass carried on
+  const g = G.make(lk, lk.hintPlan, 1); g.sim.hold = true; let readyAt = null;
+  for (let i = 0; i < 60 * 40 && g.sim.status === 'play'; i++) { g.step(1 / 60); if (g.sim.ready && readyAt == null) readyAt = g.sim.saved; }
+  const r = S.closePort(g.sim);
+  ok(readyAt != null && g.sim.saved >= readyAt && r.mass === g.sim.saved && r.exit === 'back to the line' && g.sim.status === 'won', 'a held read-out waits for stragglers, then closes and carries the mass on (' + r.mass.toFixed(0) + ')');
+  // the side exit: going against the beat at the crack sends most of the swarm down it
+  const beat = (s) => { const w = s.walls.find((w) => w.plate && w.y > 450); return S.plateSign(s, w) > 0 ? 'P' : 'M'; };
+  const cs = S.createSim(ch, 4, { hold: true });
+  run(cs, 25, (s) => { const want = s.cx > 1150 ? (beat(s) === 'P' ? 'M' : 'P') : beat(s); if (s.state !== want) { const e = S.availableEdges(s).indexOf(want); if (e >= 0) S.transition(s, e, false); } });
+  ok(S.closePort(cs).to === 'Leak', 'off the beat at the crack, most of the swarm falls through to Leak');
+}
+
 console.log(failed ? '\n' + failed + ' test(s) FAILED' : '\nall tests passed');
 process.exit(failed ? 1 : 0);

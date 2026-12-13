@@ -302,3 +302,68 @@ Next: states that combine traits (a heavy charged state, say, reachable only fro
 - **Level 8, Core**: the core floats in the river; drains line the edges of a channel that runs into a fork. Ion wins; Plus is eaten, Dense goes round, Dense-then-Plus meets the drain in the fork.
 
 Open: more combined states (a heavy Minus; a light neutral that could be the "spin" state), states only reachable while carrying something specific, and cargo levels that use `grants` (towing the thing that lets you pass).
+
+## The Lattice: one story, one connected run
+
+**The world.** You are a *packet*: a cloud of quanta loaded into **the Lattice**, a quantum processor. Everything you meet is a part of it, so the mechanics need no other excuse:
+
+| Mechanic | In the Lattice |
+|---|---|
+| streams | bus lines and channels carrying packets between stages |
+| charged plates (± walls, P\|M, P\|P, flipping on the beat) | capacitor plates, clocked registers |
+| drains | sinks / ground taps; a plugged drain is a blown sink |
+| sieve | a filter stage: only small quanta fit |
+| fields, magnets | deflection stages, coils |
+| resonators, the beat | the Lattice's clock |
+| radiation, rogues | decoherence noise |
+| cores, Ion | ancilla qubits: borrowed extra state |
+| sources | spilt charge, leaks you can feed on |
+| read-out (the exit) | where a packet is measured |
+
+**The narrator: the Conductor.** A calm, precise voice that runs the Lattice and talks you through it (`lines` on a chamber: shown at a time `t`, or `at: 'ready'` when the read-out is reached). The arc:
+
+1. *Calibration* (the eight training levels): helpful, a little proud of its machine. "Every quantum counts."
+2. *The Circuit*: still helpful, but tidy in a way that is slightly cold ("Fast and obedient. That is what the Lattice likes."). The first crack: you can leave its map (Leak), and it does not like that.
+3. *Later zones*: hints that the read-out is not an exit. *Measurement collapses you*: a packet that is read is used up. The Conductor's guidance (the flow ribbons) starts to lie in places: the ribbons go where it wants you, not where you survive.
+4. *Escape*: drains you once avoided become **alternate exits**, side ports off its plan. The final measurement is an ending you can **avoid** by getting out of the system altogether.
+
+**Seeing other channels.** The camera is wide enough (`VIEW` 860 world px, chambers up to 4000 wide) to glimpse channels beside yours. That is how an escape route can be shown before it can be taken: a lit side channel running parallel, a crack in a floor, a port the Conductor never mentions.
+
+## The run: chambers in a row (Smash Hit style)
+
+- With no `?level=` the game starts **the run**: zones of chambers (`src/run.js`). Zone 1 is *Calibration* (the training levels plus Conductor lines); zone 2 is *the Circuit* (`src/chambers.js`). `?run=2.3` starts at zone 2, chamber 3.
+- **You keep what you finish with.** A chamber starts with the mass and the state you left the last one with (`createSim(level, seed, {mass, state, hold})`). Its need scales with what you bring: `max(4, round(mass × needMass / startMass))`.
+- **The read-out stays open.** Once enough is in, the chamber is *ready*: a panel counts who is in and who is still on the way. Tap (or Enter / Space) to go on, or wait for stragglers; it goes on by itself when everyone is in, when only strays remain (after 4 s), or after 12 s. `closePort` picks the exit that took the most mass.
+- **Branches.** An exit can name the chamber it leads to (`to`) and has a name of its own (`label`). A chamber marked `hidden` is skipped by the normal order: only an exit that names it leads there.
+- **Checkpoints.** Losing a chamber ("Reclaimed") sends you back to the last checkpoint (`checkpoint: true`; every calibration chamber, and Bus and Sieve in the Circuit), with the mass and state you had there.
+- **Two directions.** Chambers can be wide (`width`) and start anywhere (`startY`); streams bend any way; the camera always points north and leans the way the water takes you. Exits sit on the side or at the bottom as often as at the top.
+- **Arriving in any state.** Since you bring your state with you, each chamber's plan must win from every state you could arrive in (a test checks this). Plans start by setting their state.
+- **Attrition.** Mass only goes down between chambers unless a chamber feeds you. Leak is the first such reward. Later zones need more sources (or rewards for clean play) so a long run does not starve.
+
+## Plates, sieve, plugs, fast switching
+
+- **Charged plates.** A wall with `charge` (`plate: ±1`) pushes like charges away and pulls opposite ones in, falling off over 190 px (`PLATE_K`, `PLATE_R`). The walls cause the fields: P\|M sorts a cloud across a channel (Plus to the − side), P\|P holds a like charge in the middle and spreads it out, and a single plate sorts against a plain wall. `flips` makes a plate swap its sign on a beat; it pulses just before a swap. Plates are slippery (`mu` 0.05).
+- **Sieve.** A membrane that only lets small things through (`fits`, value 9): Plus and Minus pass, Dense and Ion do not; cargo is judged by its radius.
+- **Stones that plug.** A cargo that drifts into a drain is swallowed and plugs it for good (`plugged`). Cargo with `floats` passes over drains (Tug's buoy).
+- **Fast is fun.** The cool-down between swipes is gone (`COAST_TCD` 0.1 s) and converting is quicker (`RAMP` 0.35 s, 1.5× for heavy targets). Core gained a drain in its fork, because a nimble Dense-then-Plus could otherwise win.
+
+## Zone 1: the Circuit
+
+1. **Bus**: up the left, along the top, down the right, out at the side. Every leg has plates the other way round: Minus going up (sinks on the + side), Plus along the top and down the middle.
+2. **Throw**: a + stone waits in a pocket. Minus pulls it out and tows it; one swipe to Plus throws it ahead, and the P\|P plates aim it into a sink that spans the channel. Throw too early and the stone drifts off; too late and the cloud meets the sink first.
+3. **Sieve**: downhill and quick. A sink bank (Dense), a sieve (not Dense), P\|P plates with sinks on both edges (Plus), then P\|M plates with the way out on the Minus side: Dense, Plus, Minus in about six seconds.
+4. **Chute**: sideways, only Plus and Minus, under plates that swap on the beat over a sink floor. Be what the floor pushes away. Just before the turn up to the read-out, **a crack** in the floor: go against the beat there and the cloud falls through.
+5. **Leak** (hidden): below the Circuit. Quiet water and spilt charge that feeds you. The Conductor loses track of you, and is not pleased when you turn up again.
+
+Not yet built from the Rapids sketches: the magnet bowl with a risky route (core → Ion) and a safe one, and a resonator gate at the end of the chute.
+
+## Smoothness
+
+The game was jumpy because of the path preview: it simulated 4 s ahead for every option in one go, 80–250 ms of work, twice a second (more often while deciding). It is now worked out a little each frame (at most 4 ms) and drawn from where the cloud is now. Stream look-ups keep each bent stream's pieces and a bounding box. The swarm is drawn between the last two physics steps, so 90/120/144 Hz screens do not judder. Measured in headless Chrome: before, frames of up to 233 ms; after, a steady 16.7 ms on every chamber, with or without the preview.
+
+The GPU is not the bottleneck: drawing with Canvas 2D is already GPU-accelerated in every current browser, and the frame cost was the CPU-side preview. If particle counts grow a lot (hundreds of particles, heavy glow effects), WebGL drawing is the next step. It is supported on essentially every browser and phone today (WebGL 1 everywhere, WebGL 2 on all current ones), with Canvas 2D kept as a fallback. Moving the physics itself to the GPU would not pay off at this size, and it would make the Node tests, the solver and the replays harder.
+
+## Open
+
+- Endless "overclock" mode after the story: chambers shuffled and sped up, mass carried until it runs out. Undecided.
+- Later zones: the Conductor's ribbons lying; drains turning into alternate exits; parallel channels you can see before you can reach them; the measurement you can avoid.

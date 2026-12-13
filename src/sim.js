@@ -16,7 +16,7 @@
     COH_LOCAL: 5, COH_GLOBAL: 0.5, COH_R: 70,   // swarm cohesion
     K: 300000, D0: 24, RANGE: 300,              // Coulomb-like force
     MAX_ACC: 1100, MAX_OBJ_ACC: 400,
-    RAMP: 0.6,             // seconds over which a transition spreads through the swarm
+    RAMP: 0.35,            // seconds over which a transition spreads through the swarm (heavy states take 1.5x); you may swipe again mid-ripple
     COH_BASE: 0.35, COH_MAX: 6,   // default cohesion is loose; Pull tightens, Spread loosens
     SPREAD_GAP: 9, SPREAD_K: 600,   // air kept between neighbours by default
     DRIVE_K: 6,            // how firmly the scroll carries the swarm forward (and pushes it into walls), 1/s
@@ -28,7 +28,7 @@
     LEAK: 0.12,            // temperature leak to surroundings, 1/s
     HOT_ENTRY: 40,         // minimum temperature to excite into Hot by choice
     ICE_K: 0.03,           // heat transfer into ice walls per particle per K per s
-    COAST_TCD: 0.6,        // coast levels: minimum time between two state changes
+    COAST_TCD: 0.1,        // coast levels: minimum time between two state changes (only a debounce: fast is fun)
     STREAM_K: 2.2,         // how hard a stream pulls a unit-mass particle towards its own velocity (per second); heavier particles are pulled less, mass^-0.3
     CURRENT_A: 240,        // acceleration a current of strength 1 gives a unit-mass particle of any charge (heavier particles resist it)
     FIELD_A: 240,          // acceleration of a unit charge-to-mass particle in a field of strength 1, px/s^2 (coast levels)
@@ -42,6 +42,8 @@
     DRAIN_QMAX: 0.45,      // kept below what a stream can push through, so a charged drain deflects you but never holds you in front of it
     CARGO_CHARGE: 1.5,
     CHARGE_GAP: 9,
+    PLATE_K: 170,          // a charged wall is a plate: it pushes charged things (by charge per mass) this hard right next to it...
+    PLATE_R: 190,          // ...fading to nothing this far out. Capped near the wall, so nothing is pinned to it (and plates are slippery)
     MAG_W: 1.1,            // magnetism: a unit charge-to-mass particle in a field of strength 1 turns at this rate (rad/s); the sideways push grows with speed, so fast things curve hard
     SOURCE_RATE: 4,        // default mass per second a source gives while the right state passes it
     SOURCE_AMOUNT: 8,      // default mass a source holds (it is a reservoir, not magic: nothing appears from nothing)        // like-charged neighbours keep this much more air between them, so a Plus or Minus cloud is wide and a Dense one tight
@@ -76,7 +78,10 @@
 
   // ---------------------------------------------------------------- creation
 
-  function createSim(level, seed) {
+  // opts (a chamber in a run): { mass, state } carried in from the chamber before; { hold: true } keeps the read-out open once enough is saved
+  // (sim.ready), so stragglers can still arrive, until the game closes it with closePort.
+  function createSim(level, seed, opts) {
+    opts = opts || {};
     const rng = mulberry32(seed || 1);
     const sim = {
       level, rng, t: 0, status: 'play', state: 'N', T: level.startT || 0,
@@ -97,12 +102,16 @@
       z.kind === 'drain' ? { fill: 0, q: 0 } : {}));
     for (const w of level.wells || []) sim.wells.push(Object.assign({}, w));
     for (const o of level.objs || []) addObj(sim, o);
-    const n = Math.round(level.start.mass / STATES.N.unit);
+    const mass0 = opts.mass != null ? opts.mass : level.start.mass;
+    sim.hold = !!opts.hold; sim.entryMass = mass0; sim.savedBy = {};
+    sim.need = opts.need != null ? opts.need : Math.max(1, level.needMass || 0);   // a run scales a chamber's target to what you bring in
+    const n = Math.max(1, Math.round(mass0 / STATES.N.unit));
     for (let i = 0; i < n; i++) {
       const a = rng() * TAU, d = Math.sqrt(rng()) * Math.sqrt(n) * CFG.R0 * 1.3;
       sim.parts.push({ id: sim.nextId++, x: level.start.x + Math.cos(a) * d, y: level.start.y + Math.sin(a) * d, vx: 0, vy: 0, m: 1, q: 0, ax: 0, ay: 0 });
     }
-    if (level.startState && level.startState !== 'N') applyState(sim, level.startState, false);
+    const st0 = opts.state || level.startState;
+    if (st0 && st0 !== 'N') applyState(sim, sim.unlocked.has(st0) ? st0 : (STATES[st0] && STATES[st0].fallback && sim.unlocked.has(STATES[st0].fallback) ? STATES[st0].fallback : level.startState || 'P'), false);
     updateStats(sim);
     return sim;
   }
@@ -172,18 +181,20 @@
   }
 
   // Membranes are walls that only some particles feel. A particle either passes or bounces.
-  function matches(f, q, m) {
+  function matches(f, q, m, r) {
     switch (f.kind) {
       case 'plus': return q >= 0.4 * m;
       case 'minus': return q <= -0.4 * m;
       case 'charged': return Math.abs(q) >= 0.4 * m;
       case 'heavy': return m >= (f.value || 3);
       case 'tiny': return m <= (f.value || 0.6);
-      case 'fits': return rad(m) <= f.value;            // the hole is only as wide as this radius
+      case 'fits': return (r != null ? r : rad(m)) <= f.value;   // the hole is only as wide as this radius (a body is judged by its real size)
       default: return false;
     }
   }
   // which particles a drain swallows: 'small' (default: anything but Dense), 'plus', 'minus', 'charged' or 'all'
+  // a plate's charge now: its own sign, flipped on every other beat if it has one (the same clock as the resonators: tick k at k * beat)
+  function plateSign(sim, w) { return (w.plate > 0 ? 1 : -1) * Math.min(2, Math.abs(w.plate)) * (w.beat ? (Math.floor(sim.t / w.beat + 1e-9) % 2 ? -1 : 1) : 1); }
   function drainEats(z, p) {
     const e = z.eats || 'small';
     if (e === 'all') return true;
@@ -193,7 +204,7 @@
     if (e === 'charged') return Math.abs(p.q) >= 0.4 * p.m;
     return true;
   }
-  function passes(w, q, m) { const f = w.filter; return f.mode === 'block' ? !matches(f, q, m) : matches(f, q, m); }
+  function passes(w, q, m, r) { const f = w.filter; return f.mode === 'block' ? !matches(f, q, m, r) : matches(f, q, m, r); }
   const FILTER_NAMES = { plus: 'Plus', minus: 'Minus', charged: 'charged', heavy: 'heavy', tiny: 'tiny', fits: 'small enough' };
   function describeFilter(f) { return f.mode === 'block' ? FILTER_NAMES[f.kind] + ' particles cannot enter here' : 'Only ' + FILTER_NAMES[f.kind] + ' particles pass here'; }
   // an ejected particle changes the state of what it hits: its charge decides
@@ -577,6 +588,21 @@
       for (const p of P) act(p);
       for (const o of O) if (o.kind === 'cargo') act(o);
     }
+    // charged walls (plates): a push away from a + plate on Plus (towards it on Minus), by charge per mass, fading out over PLATE_R. Two facing plates make the
+    // familiar patterns: + facing − pushes across, + facing + squeezes Plus to the middle and draws Minus to both walls. A plate with a `beat` flips on every beat.
+    for (const w of sim.walls) {
+      if (!w.plate || (w.gate && w.open)) continue;
+      const sg = plateSign(sim, w), R = CFG.PLATE_R;
+      const push = (b) => {
+        if (b.q === 0) return;
+        const qx = clamp(b.x, w.x, w.x + w.w), qy = clamp(b.y, w.y, w.y + w.h), dx = b.x - qx, dy = b.y - qy, d = Math.hypot(dx, dy);
+        if (d >= R || d < 1e-6) return;
+        const a = CFG.PLATE_K * sg * (1 - d / R) * (b.q / b.m);
+        b.ax += a * dx / d; b.ay += a * dy / d;
+      };
+      for (const p of P) push(p);
+      for (const o of O) if (o.kind === 'cargo') push(o);
+    }
     // uniform fields (coast levels): a charged particle is accelerated along the field by its charge-to-mass ratio
     // a zone with `gate` only works while that gate is shut (when:'closed', the default) or open (when:'open')
     const gateOpen = {}; for (const w of sim.walls) if (w.gate) gateOpen[w.gate] = !!w.open;
@@ -660,7 +686,7 @@
       if (w.dead || w.open) continue;
       if (o.fixed) continue;
       if (o.kind === 'shot' && (w.shootable || w.chargeable) && wallHit(o.x, o.y, o.r, w)) { reactWall(sim, w, o); continue; }
-      if (w.filter && o.kind !== 'bolt' && passes(w, o.q, o.m)) continue;
+      if (w.filter && o.kind !== 'bolt' && passes(w, o.q, o.m, o.kind === 'cargo' ? o.r : null)) continue;
       const hit = wallHit(o.x, o.y, o.r, w); if (!hit) continue;
       if (o.kind === 'bolt') { o.dead = true; spark(sim, o.x, o.y, o.q > 0 ? '#ff6a55' : '#4aa3ff', 2); continue; }
       bounce(o, hit, w, o.m, o.kind === 'shot' ? 0.6 : null);
@@ -1048,11 +1074,18 @@
       }
       if (!z.toldOnce) { z.toldOnce = true; toast(sim, z.msg || 'A source: it feeds you while you pass it as ' + STATES[z.feeds].name); }
     }
-    const need = Math.max(1, sim.level.needMass || 0);
+    const need = sim.need || Math.max(1, sim.level.needMass || 0);
     for (const z of sim.zones) {
       if (z.kind === 'drain') {
         // a drain swallows what reaches it, but it fills up: a full drain eats nothing until it has emptied a little. It also keeps the charge it swallowed
         // (both drain away over time), so a drain fed with Minus pushes the next Minus particles away, and one big Dense particle plugs it at once.
+        // a cargo that drifts into a drain is swallowed and plugs it for good: it eats nothing any more (drop a stone in, and the way is safe)
+        if (!z.plugged) for (let i = sim.objs.length - 1; i >= 0; i--) {
+          const o = sim.objs[i]; if (o.kind !== 'cargo' || o.floats || o.x < z.x || o.x > z.x + z.w || o.y < z.y || o.y > z.y + z.h) continue;
+          sim.objs.splice(i, 1); z.plugged = { q: o.q, r: o.r, tag: o.tag }; z.flash = 1;
+          toast(sim, z.plugMsg || 'Plugged: that drain is shut'); ev(sim, { k: 'plug' }); break;
+        }
+        if (z.plugged) continue;
         const cap = z.cap == null ? CFG.DRAIN_CAP : z.cap, leak = Math.exp(-(z.leak == null ? CFG.DRAIN_LEAK : z.leak) * dt);
         z.fill = (z.fill || 0) * leak; z.q = (z.q || 0) * leak;
         for (let i = sim.parts.length - 1; i >= 0; i--) {
@@ -1070,17 +1103,26 @@
       for (let i = sim.parts.length - 1; i >= 0; i--) {
         const p = sim.parts[i];
         if (p.x < z.x || p.x > z.x + z.w || p.y < z.y || p.y > z.y + z.h) continue;
-        sim.saved += p.m; sim.parts.splice(i, 1);
+        sim.saved += p.m; sim.parts.splice(i, 1); const zi = sim.zones.indexOf(z); sim.savedBy[zi] = (sim.savedBy[zi] || 0) + p.m;
         for (let k = 0; k < 3; k++) sim.fx.push({ x: p.x, y: p.y, vx: (sim.rng() - 0.5) * 80, vy: -40 - sim.rng() * 60, life: 0.6, max: 0.6, color: '#6dffb0' });
       }
     }
     if (sim.status === 'play') {
       updateStats(sim);
-      if (sim.saved >= need) { sim.status = 'won'; toast(sim, 'Level complete'); ev(sim, { k: 'won' }); }
+      if (sim.saved >= need && sim.hold) { if (!sim.ready) { sim.ready = true; sim.readyT = sim.t; ev(sim, { k: 'ready' }); } }   // a run: the read-out stays open for stragglers
+      else if (sim.saved >= need) { sim.status = 'won'; toast(sim, 'Level complete'); ev(sim, { k: 'won' }); }
       else if (sim.M + sim.saved + sourcesLeft(sim, need) < need) { sim.status = 'dead'; ev(sim, { k: 'lost' }); toast(sim, 'Too few made it: ' + sim.saved.toFixed(0) + ' saved, ' + need + ' needed'); }
     }
   }
 
+  // a run: close the read-out port. You go on through the exit most of you reached (its `to` names the next chamber), with what you saved, in your state.
+  function closePort(sim) {
+    let best = -1, bm = -1;
+    for (const k of Object.keys(sim.savedBy)) if (sim.savedBy[k] > bm) { bm = sim.savedBy[k]; best = +k; }
+    const z = sim.zones[best];
+    sim.status = 'won'; ev(sim, { k: 'won' });
+    return { to: z && z.to != null ? z.to : null, mass: sim.saved, state: sim.state, exit: z ? z.label || null : null };
+  }
   // mass the sources can still give you: it counts towards what can still be saved (a source that refills can always give more, while there is a swarm to feed)
   function sourcesLeft(sim, need) {
     let m = 0;
@@ -1100,16 +1142,30 @@
       const t = ((x - z.x1) * dx + (y - z.y1) * dy) / L2; if (t < 0 || t > 1) return null;
       const L = Math.sqrt(L2); return { d: Math.hypot(x - (z.x1 + dx * t), y - (z.y1 + dy * t)), cx: z.x1 + dx * t, cy: z.y1 + dy * t, tx: dx / L, ty: dy / L };
     }
-    let best = null;
-    for (let i = 1; i < P.length; i++) {
-      const ax = P[i - 1][0], ay = P[i - 1][1], dx = P[i][0] - ax, dy = P[i][1] - ay, L2 = dx * dx + dy * dy; if (!L2) continue;
-      let t = ((x - ax) * dx + (y - ay) * dy) / L2;
-      if ((t < 0 && i === 1) || (t > 1 && i === P.length - 1)) continue;     // ...but a bent one is open only at its two ends
-      t = t < 0 ? 0 : t > 1 ? 1 : t;
-      const qx = ax + dx * t, qy = ay + dy * t, d = Math.hypot(x - qx, y - qy);
-      if (!best || d < best.d) { const L = Math.sqrt(L2); best = { d, cx: qx, cy: qy, tx: dx / L, ty: dy / L }; }
+    // a bent stream: its pieces (and a box around it, widened by its half width) are worked out once and kept on the stream, which never moves
+    let G = z._geo;
+    if (!G || G.P !== P) {
+      const n = P.length, seg = new Float64Array(n * 5), hw = (z.width || 0) / 2 + 1;
+      let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+      for (let i = 0; i < n; i++) { x0 = Math.min(x0, P[i][0]); y0 = Math.min(y0, P[i][1]); x1 = Math.max(x1, P[i][0]); y1 = Math.max(y1, P[i][1]); }
+      for (let i = 1; i < n; i++) { const dx = P[i][0] - P[i - 1][0], dy = P[i][1] - P[i - 1][1], L2 = dx * dx + dy * dy; seg.set([P[i - 1][0], P[i - 1][1], dx, dy, L2], i * 5); }
+      G = z._geo = { P, seg, x0: x0 - hw, y0: y0 - hw, x1: x1 + hw, y1: y1 + hw };
     }
-    return best;
+    if (x < G.x0 || x > G.x1 || y < G.y0 || y > G.y1) return null;          // nowhere near it (callers only care within half the width)
+    const sg = G.seg, last = P.length - 1;
+    let bd = Infinity, bi = -1, bqx = 0, bqy = 0;
+    for (let i = 1; i <= last; i++) {
+      const o = i * 5, L2 = sg[o + 4]; if (!L2) continue;
+      const ax = sg[o], ay = sg[o + 1], dx = sg[o + 2], dy = sg[o + 3];
+      let t = ((x - ax) * dx + (y - ay) * dy) / L2;
+      if ((t < 0 && i === 1) || (t > 1 && i === last)) continue;             // ...but a bent one is open only at its two ends
+      t = t < 0 ? 0 : t > 1 ? 1 : t;
+      const qx = ax + dx * t, qy = ay + dy * t, ex = x - qx, ey = y - qy, d2 = ex * ex + ey * ey;
+      if (d2 < bd) { bd = d2; bi = i; bqx = qx; bqy = qy; }
+    }
+    if (bi < 0) return null;
+    const o = bi * 5, L = Math.sqrt(sg[o + 4]);
+    return { d: Math.sqrt(bd), cx: bqx, cy: bqy, tx: sg[o + 2] / L, ty: sg[o + 3] / L };
   }
   function streamVelocity(streams, x, y, m) {
     let bw = 0, vx = 0, vy = 0, nx = 0, ny = 0, off = 0, center = null;
@@ -1153,6 +1209,6 @@
     return pts;
   }
 
-  const api = { grantedStates, grantable, drainEats, streamVelocity, nearestOnStream, activeStreams, cloneSim, predict, CFG, STATES, createSim, step, transition, eject, availableEdges, edgeKeys, LAYOUT, rad, addObj, applyState, regroup, passes, describeFilter };
+  const api = { closePort, plateSign, grantedStates, grantable, drainEats, streamVelocity, nearestOnStream, activeStreams, cloneSim, predict, CFG, STATES, createSim, step, transition, eject, availableEdges, edgeKeys, LAYOUT, rad, addObj, applyState, regroup, passes, describeFilter };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.Quanta = Object.assign(root.Quanta || {}, { sim: api });
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -62,7 +62,7 @@
       it('gate', { x: 0, y: 950, w: 300, h: 30, id: 'a', open: 'closed' }),
       it('switch', { x: 570, y: 1000, w: 70, h: 720, needs: 'cargo', hold: 'hold', id: 'a', act: 'open' }),   // the socket: the still water by the right wall, where the loop bends away from it
       it('vwall', { x: 420, y: 1700, w: 24, h: 930 }),                                     // between the river and the way back
-      it('cargo', { x: 90, y: 2500, q: 2, m: 2, r: 16 }),
+      it('cargo', { x: 90, y: 2500, q: 2, m: 2, r: 16, floats: 'floats' }),   // a buoy: it floats over the drains on the loop
       it('row', { y: 2380, x0: 200, x1: 640, sx0: 0, sx1: 200 }),                          // the bay's roof: the cargo stays put until something pulls it
       it('drain', { x: 500, y: 1850, w: 40, h: 40, cap: 2 }), it('drain', { x: 470, y: 2250, w: 40, h: 40, cap: 2 }),   // each lap round the loop costs a few particles (drains fill up, so never the lot)
       it('exit', { x: 0, y: 360, w: 300, h: 200 }),
@@ -168,7 +168,7 @@
     it('stream', { x1: 320, y1: 2890, x2: 320, y2: 1440, via: '320,2150', round: 140, width: 190, speed: 160 }),
     it('core', { x: 320, y: 2450, grants: 'I' }),
     it('vwall', { x: 220, y: 1560, w: 14, h: 560 }), it('vwall', { x: 420, y: 1560, w: 14, h: 560 }),
-    it('drain', { x: 232, y: 1950, w: 50, h: 40, cap: 5 }), it('drain', { x: 358, y: 1800, w: 50, h: 40, cap: 5 }), it('drain', { x: 232, y: 1650, w: 50, h: 40, cap: 5 }), it('drain', { x: 358, y: 1500, w: 50, h: 40, cap: 5 }), it('drain', { x: 232, y: 1400, w: 50, h: 40, cap: 5 }),   // along the edges: a wide light cloud brushes them, the core in the middle of an Ion cloud is safe
+    it('drain', { x: 232, y: 1950, w: 50, h: 40, cap: 5 }), it('drain', { x: 358, y: 1800, w: 50, h: 40, cap: 5 }), it('drain', { x: 232, y: 1650, w: 50, h: 40, cap: 5 }), it('drain', { x: 358, y: 1500, w: 50, h: 40, cap: 5 }), it('drain', { x: 232, y: 1400, w: 50, h: 40, cap: 5 }), it('drain', { x: 205, y: 1300, w: 50, h: 40, cap: 5 }),   // one more inside the fork: even a nimble Dense-then-Plus meets it   // along the edges: a wide light cloud brushes them, the core in the middle of an Ion cloud is safe
     it('stream', { x1: 320, y1: 1440, x2: 150, y2: 430, via: '150,1230', round: 140, width: 190, speed: 160, for: 'light', other: 0.85 }),
     it('stream', { x1: 320, y1: 1440, x2: 340, y2: 2800, via: '500,1230 520,2700', round: 140, width: 170, speed: 160, for: 'heavy', other: 0.85 }),
     it('field', { x: 150, y: 1330, w: 320, h: 230, dir: 'left', strength: 0.6 }),
