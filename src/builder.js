@@ -32,7 +32,7 @@
   const goalTop = { kind: 'goal', x: 0, y: 0, w: W, h: 120 };
 
   // ---------------------------------------------------------------- editable items
-  const STATES_ALL = ['N', 'P', 'M', 'D', 'H'];
+  const STATES_ALL = ['N', 'P', 'M', 'D', 'I', 'H'];
   const FILTERS = {
     none: null, plus: { kind: 'plus' }, plusblock: { kind: 'plus', mode: 'block' }, minus: { kind: 'minus' },
     heavy: { kind: 'heavy', value: 2.5 }, charged: { kind: 'charged' },
@@ -111,7 +111,11 @@
     { k: 'x', l: 'x', t: 'num', d: 320 }, { k: 'y', l: 'y', t: 'num', d: 1000 },
     { k: 'q', l: 'charge (+ is pushed by Plus, pulled by Minus)', t: 'num', d: 2 }, { k: 'm', l: 'mass', t: 'num', d: 3 }, { k: 'r', l: 'radius', t: 'num', d: 16 },
     { k: 'chargeable', l: 'takes charge from what touches it', t: 'sel', d: 'no', o: [['no', 'no (keeps its charge)'], ['yes', 'yes']] },
-    { k: 'tag', l: 'tag (for sockets)', t: 'text', d: '' }] };
+    { k: 'tag', l: 'tag (for sockets)', t: 'text', d: '' },
+    { k: 'grants', l: 'while it is near your cloud, it opens', t: 'sel', d: '', o: [['', '(nothing)'], ['I', 'Ion (heavy and Plus)'], ['D', 'Dense'], ['P', 'Plus'], ['M', 'Minus']] }] };
+  ITEMS.core = { label: 'Core (absorb it: it opens a state while you carry it)', fields: [
+    { k: 'x', l: 'x', t: 'num', d: 320 }, { k: 'y', l: 'y', t: 'num', d: 1000 },
+    { k: 'grants', l: 'opens', t: 'sel', d: 'I', o: [['I', 'Ion (heavy and Plus)'], ['D', 'Dense'], ['P', 'Plus'], ['M', 'Minus']] }] };
   const SETTINGS = [
     { k: 'name', l: 'name', t: 'text', d: 'My level' }, { k: 'hint', l: 'hint (shown at the start)', t: 'area', d: '' },
     { k: 'length', l: 'length (px)', t: 'num', d: 2000 }, { k: 'head', l: 'start height above the bottom', t: 'num', d: 80 }, { k: 'startX', l: 'start x', t: 'num', d: 70 },
@@ -199,7 +203,10 @@
         const o = { kind: 'cargo', x: Math.max(20, Math.min(W - 20, num(v.x, 320))), y, m: Math.max(0.5, num(v.m, 3)), q: Math.max(-6, Math.min(6, num(v.q, 2))), r: Math.max(6, Math.min(60, num(v.r, 16))) };
         if (v.chargeable === 'yes') o.chargeable = true;
         if (v.tag) o.tag = String(v.tag);
+        if (v.grants) o.grants = [String(v.grants)];
         objs.push(o);
+      } else if (it.type === 'core') {
+        objs.push({ kind: 'core', x: Math.max(12, Math.min(W - 12, num(v.x, 320))), y, grants: [String(v.grants || 'I')] });
       } else if (it.type === 'resonator' || it.type === 'radiation') {
         const zx = Math.max(0, Math.min(W - 20, num(v.x, 0))), z = { kind: it.type, x: zx, y, w: Math.max(20, Math.min(W - zx, num(v.w, 640))), h: Math.max(20, num(v.h, 300)) };
         if (it.type === 'resonator') Object.assign(z, { beat: Math.max(0.8, num(v.beat, 1.5)), need: Math.max(1, Math.round(num(v.need, 4))), tol: Math.max(0.05, num(v.tol, 0.3)), maxGap: Math.max(1, Math.round(num(v.maxGap, 2))), acts: [{ gate: String(v.id || 'a'), to: v.act || 'open' }] });

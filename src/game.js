@@ -101,7 +101,7 @@
       const b = document.createElement('button');
       const kk = Object.entries(S.edgeKeys(sim)).find(([, ix]) => ix === i);
       b.textContent = (kk ? kk[0].toUpperCase() : i + 1) + ' · ' + STATES[s].name;
-      b.style.borderColor = STATES[s].color; b.style.color = STATES[s].color;
+      b.style.borderColor = STATES[s].color; b.style.color = STATES[s].color; b.dataset.state = s;
       b.addEventListener('pointerdown', (e) => { e.preventDefault(); e.stopPropagation(); if (AU) AU.start(); S.transition(sim, i); preview = null; });
       ui.appendChild(b);
     });
@@ -217,6 +217,20 @@
     ctx.strokeStyle = 'rgba(190,150,255,0.3)'; ctx.setLineDash([6, 6]); ctx.strokeRect(z.x, z.y, z.w, z.h); ctx.setLineDash([]);
     ctx.fillStyle = 'rgba(210,185,255,0.8)'; ctx.font = '600 11px system-ui'; ctx.fillText('MAGNET', z.x + 8, z.y + 16);
   }
+  // a core: a small bright body in the colour of the state it opens, with that state's letter; carried, it rides in your cloud
+  function drawCore(x, y, grants, t, carried, stray) {
+    const c = STATES[grants[0]] ? STATES[grants[0]].color : '#fff', pu = 0.5 + 0.5 * Math.sin(t * 4);
+    ctx.save(); ctx.globalAlpha = stray ? 0.5 : 1; ctx.shadowColor = c; ctx.shadowBlur = 12 + 10 * pu;
+    ctx.fillStyle = c; ctx.beginPath(); ctx.arc(x, y, carried ? 6 : 9, 0, 6.2832); ctx.fill(); ctx.restore();
+    ctx.strokeStyle = rgba(c, 0.8); ctx.lineWidth = 1.5; ctx.beginPath(); ctx.arc(x, y, (carried ? 10 : 15) + 3 * pu, 0, 6.2832); ctx.stroke(); ctx.lineWidth = 1;
+    if (!carried) { ctx.fillStyle = c; ctx.font = '700 10px system-ui'; ctx.textAlign = 'center'; ctx.fillText('CORE · ' + grants.map((g) => STATES[g].name).join(', '), x, y - 22); ctx.textAlign = 'left'; }
+  }
+  // a cargo that opens a state while it is near you: its reach, solid while you are inside it
+  function drawReach(o, t) {
+    const c = STATES[o.grants[0]] ? STATES[o.grants[0]].color : '#fff', R = o.reach || 140, inside = Math.hypot(o.x - sim.cx, o.y - sim.cy) <= R;
+    ctx.strokeStyle = rgba(c, inside ? 0.5 : 0.2); ctx.setLineDash(inside ? [] : [4, 8]); ctx.beginPath(); ctx.arc(o.x, o.y, R, 0, 6.2832); ctx.stroke(); ctx.setLineDash([]);
+    ctx.fillStyle = rgba(c, 0.9); ctx.font = '600 10px system-ui'; ctx.textAlign = 'center'; ctx.fillText('opens ' + o.grants.map((g) => STATES[g].name).join(', '), o.x, o.y + o.r + 24); ctx.textAlign = 'left';
+  }
   // a resonator: rings drawn from its middle, a pulse on every beat, and a pip for every swipe on the beat it still needs
   function drawResonator(z, t) {
     const gid = z.acts && z.acts[0] ? z.acts[0].gate : 'a', c = GC[gid] || '#ffd36b', pu = z.pulse || 0, fl = z.flash || 0, need = z.need || 4, have = z.done ? need : (z.streak || 0);
@@ -236,11 +250,16 @@
   // while your cloud is in a resonator: a ring round it that closes exactly on the beat, in the colour you should swipe to
   function drawBeatRing(t) {
     const z = sim.zones.find((q) => q.kind === 'resonator' && !q.done && sim.cx >= q.x && sim.cx <= q.x + q.w && sim.cy >= q.y && sim.cy <= q.y + q.h);
-    if (!z || sim.status !== 'play') return;
+    if (!z || sim.status !== 'play' || (sim.state !== 'P' && sim.state !== 'M')) { for (const b of ui.children) b.style.boxShadow = ''; return; }
     const beat = z.beat || 1.5, ph = (sim.t / beat) % 1, next = sim.state === 'P' ? 'M' : 'P', c = STATES[next].color;
     const r = 30 + 90 * (1 - ph);
     ctx.strokeStyle = rgba(c, 0.25 + 0.6 * ph); ctx.lineWidth = 3; ctx.beginPath(); ctx.arc(sim.cx, sim.cy, r, 0, 6.2832); ctx.stroke();
     ctx.strokeStyle = rgba(c, 0.35); ctx.lineWidth = 1.5; ctx.setLineDash([3, 5]); ctx.beginPath(); ctx.arc(sim.cx, sim.cy, 30, 0, 6.2832); ctx.stroke(); ctx.setLineDash([]); ctx.lineWidth = 1;
+    // say it in words and signs: which state to swipe to, and which key
+    const k = Object.entries(S.edgeKeys(sim)).find(([, ix]) => S.availableEdges(sim)[ix] === next);
+    ctx.fillStyle = rgba(c, 0.55 + 0.45 * ph); ctx.font = '700 22px system-ui'; ctx.textAlign = 'center'; ctx.fillText(next === 'P' ? '+' : '−', sim.cx, sim.cy - r - 8);
+    ctx.font = '600 12px system-ui'; ctx.fillText('on the beat: ' + STATES[next].name + (k ? ' (' + k[0].toUpperCase() + ')' : ''), sim.cx, sim.cy + Math.max(r, 60) + 18); ctx.textAlign = 'left';
+    for (const b of ui.children) b.style.boxShadow = b.dataset.state === next ? '0 0 ' + Math.round(4 + 18 * ph * ph) + 'px ' + c : '';
   }
   // radiation: a pale yellow haze with rays and flickering sparks; it flips the charge of a few particles
   function drawRadiation(z, t) {
@@ -379,7 +398,8 @@
       }
     }
     for (const o of sim.objs) {
-      if (o.kind === 'cargo') { drawCargo(o, t); continue; }
+      if (o.kind === 'cargo') { drawCargo(o, t); if (o.grants) drawReach(o, t); continue; }
+      if (o.kind === 'core') { drawCore(o.x, o.y, o.grants, t, false); continue; }
       ctx.fillStyle = o.q > 0 ? '#ff6a55' : o.q < 0 ? '#4aa3ff' : 'rgba(205,214,228,0.75)'; ctx.beginPath(); ctx.arc(o.x, o.y, o.r, 0, 6.2832); ctx.fill();
     }
 
@@ -409,6 +429,7 @@
     for (const p of sim.parts) { ctx.globalAlpha = p.stray ? 0.45 : 1; ctx.fillStyle = pcol(p); ctx.beginPath(); ctx.arc(p.x, p.y, S.rad(p.m), 0, 6.2832); ctx.fill(); }   // a stray is out of the cloud's reach: faint, no glow
     ctx.globalAlpha = 1;
     for (const p of sim.parts) if (p.rogue) { ctx.strokeStyle = 'rgba(255,230,128,0.8)'; ctx.lineWidth = 1.5; ctx.setLineDash([2, 3]); ctx.beginPath(); ctx.arc(p.x, p.y, S.rad(p.m) + 4, 0, 6.2832); ctx.stroke(); ctx.setLineDash([]); ctx.lineWidth = 1; }   // knocked loose by radiation: its own state until you take it on
+    for (const p of sim.parts) if (p.core) drawCore(p.x, p.y, p.core, t, true, p.stray);
     drawBeatRing(t);
     if (sim.state === 'P' || sim.state === 'M') {
       ctx.fillStyle = 'rgba(10,12,20,0.75)'; ctx.font = 'bold 9px system-ui';
@@ -453,11 +474,11 @@
   function drawGraph(x0, y0, hl) {
     ctx.save(); ctx.translate(x0, y0);
     ctx.fillStyle = 'rgba(10,14,24,0.65)'; roundRect(-12, -12, 174, 144, 10); ctx.fill();
-    const cur = sim.state;
+    const cur = sim.state, gr = S.grantable(sim), held = (q) => sim.unlocked.has(q) || (sim.granted && sim.granted.has(q));
     for (const a of Object.keys(STATES)) {
-      if (!sim.unlocked.has(a)) continue;
+      if (!held(a)) continue;
       for (const b of STATES[a].edges) {
-        if (!sim.unlocked.has(b)) continue;
+        if (!held(b)) continue;
         const [ax, ay] = NODE[a], [bx, by] = NODE[b], dx = bx - ax, dy = by - ay, d = Math.hypot(dx, dy), ux = dx / d, uy = dy / d, ox = -uy * 3, oy = ux * 3;
         const sx = ax + ux * 13 + ox, sy = ay + uy * 13 + oy, ex = bx - ux * 14 + ox, ey = by - uy * 14 + oy;
         ctx.strokeStyle = a === cur ? STATES[b].color : 'rgba(150,165,195,0.35)'; ctx.fillStyle = ctx.strokeStyle; ctx.lineWidth = a === cur ? (hl === b ? 4 : 2) : 1;
@@ -467,7 +488,8 @@
     }
     ctx.lineWidth = 1; ctx.font = 'bold 12px system-ui'; ctx.textAlign = 'center';
     for (const s of Object.keys(STATES)) {
-      const [x, y] = NODE[s], on = sim.unlocked.has(s);
+      if (!held(s) && !gr.has(s)) continue;                                    // only states this level can give you; one a core or cargo would give shows as '?'
+      const [x, y] = NODE[s], on = held(s);
       ctx.beginPath(); ctx.arc(x, y, 12, 0, 6.2832);
       ctx.fillStyle = s === cur ? STATES[s].color : '#10141f'; ctx.fill();
       ctx.strokeStyle = on ? STATES[s].color : 'rgba(150,165,195,0.25)'; ctx.lineWidth = hl === s ? 4 : 2; ctx.stroke(); ctx.lineWidth = 1;
