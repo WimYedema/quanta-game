@@ -320,12 +320,31 @@ Open: more combined states (a heavy Minus; a light neutral that could be the "sp
 | sources | spilt charge, leaks you can feed on |
 | read-out (the exit) | where a packet is measured |
 
-**The narrator: the Conductor.** A calm, precise voice that runs the Lattice and talks you through it (`lines` on a chamber: shown at a time `t`, or `at: 'ready'` when the read-out is reached). The arc:
+**The narrators: two Conductors.** *(Revised: this replaces the single, secretly unreliable Conductor.)* The Lattice is run by two of them, one for each charge, and both want your packet:
 
-1. *Calibration* (the eight training levels): helpful, a little proud of its machine. "Every quantum counts."
-2. *The Circuit*: still helpful, but tidy in a way that is slightly cold ("Fast and obedient. That is what the Lattice likes."). The first crack: you can leave its map (Leak), and it does not like that.
-3. *Later zones*: hints that the read-out is not an exit. *Measurement collapses you*: a packet that is read is used up. The Conductor's guidance (the flow ribbons) starts to lie in places: the ribbons go where it wants you, not where you survive.
-4. *Escape*: drains you once avoided become **alternate exits**, side ports off its plan. The final measurement is an ending you can **avoid** by getting out of the system altogether.
+- **ANODE** (Plus, red): warm, bright, impatient; talks about speed, pressure, pushing through. "Up and out, packet. Nothing is in your way that you can't push."
+- **CATHODE** (Minus, blue): cool, patient, a collector; talks about holding, pulling, keeping. "Hold on to what you carry. Everything heavy is worth keeping."
+
+Neither is the villain. Both are likeable, both are self-serving, and both get aggressive as the stakes rise. Measurement collapses a packet into one state, so each wants you to be *theirs* when you are read out.
+
+**The arc.**
+
+1. *Calibration*: they agree. Both want packets delivered, so they share the teaching, finish each other's sentences and joke about each other a little. Lines alternate.
+2. *The Circuit*: they start to compete. Each praises the moments you spend in its state and comments on the other's ("Minus again? CATHODE will be pleased. I am not."). Areas of a chamber begin to *belong* to one of them (below).
+3. *Later zones*: the closer you get to measurement, the more fanatical they get. They interrupt each other, take over the bottom band, and their guide ribbons fork: each shows the route where its state wins, not where you survive. Their advice becomes unreliable in opposite directions, and you learn to read between them.
+4. *Measurement*: the ending is the state you are in when you are read out: collapse as Plus (ANODE's), as Minus (CATHODE's). The third ending, **escape** (refusing measurement altogether), is never offered: it is found by players who paid attention. The cracks and side ports that neither Conductor mentions lead there; Leak is the first.
+
+**Territory.** Parts of a chamber belong to one Conductor: their plates, their colour on the walls, their sector labels (ANODE SECTOR 02-A), their band at the bottom. In its own territory a Conductor speaks; crossing into the other's, the other one takes over. That spreads the text out (one voice at a time, alternating by place as well as by time) and makes the level layout tell the story. Data: a `territory` zone (`who: 'P' | 'M'`) and `who` on each line.
+
+**Loyalty.** The Lattice counts the time you spend in each state (and Dense: neither). The Conductors react to it ("You were Minus for most of the Circuit. I noticed."), and the ending remembers it. It colours the experience; it does not cost particles. If loyalty earns anything, it is small: an extra source, a side exit that opens.
+
+**Neutral states.** Dense has no charge: neither Conductor can claim it. It is the state of not taking sides, and the hidden escape route leans on it. Ion (heavy and Plus) is the compromise: ANODE approves, CATHODE distrusts it.
+
+**Off the map.** In Leak and places like it, neither Conductor can see you: both go quiet, then both come looking ("Packet? You are not on my map." / "Nor mine."). The bottom band turns to terminal text.
+
+**Bottom band by stage.** Calibration: one shared slogan band (the Lattice's). Circuit: the band is contested, red and blue slogans splitting the width by your loyalty. Later: the band is a fight, interrupted and glitching. Off the map: terminal text, no slogans.
+
+**Floors.** Later on, some exits go up or down a floor of the Lattice (a chip has layers): a side port in one chamber can lead to a whole different level of the machine, which is how the escape route can run underneath the Conductors' map.
 
 **Seeing other channels.** The camera is wide enough (`VIEW` 860 world px, chambers up to 4000 wide) to glimpse channels beside yours. That is how an escape route can be shown before it can be taken: a lit side channel running parallel, a crack in a floor, a port the Conductor never mentions.
 
