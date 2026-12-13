@@ -432,7 +432,8 @@ console.log('charge shapes the cloud, mass is inertia');
   const p = calm('P', 22), d = calm('D', 22), n = calm('N', 22), big = calm('P', 70), bigD = calm('D', 70);
   ok(rms(p) > 1.25 * rms(n), 'like charges keep their distance: a Plus cloud is wider than a neutral one (' + rms(p).toFixed(0) + ' vs ' + rms(n).toFixed(0) + ')');
   ok(rms(d) < 0.7 * rms(p), 'Dense is tight (' + rms(d).toFixed(0) + ')');
-  ok(big.parts.filter((q) => q.stray).length > 3 && bigD.parts.filter((q) => q.stray).length === 0, 'a charged swarm grown too big sheds strays at its edge; Dense holds it together (' + big.parts.filter((q) => q.stray).length + ' strays)');
+  const shed = (s) => s.parts.filter((q) => q.stray).length + (s.decayed || 0);   // strays that sat still have faded away by now
+  ok(shed(big) > 3 && shed(bigD) === 0, 'a charged swarm grown too big sheds strays at its edge; Dense holds it together (' + shed(big).toFixed(0) + ' strays)');
   const B = require('../src/builder.js');
   const bend = (st) => { const L = B.compile({ length: 1800, startX: 320, head: 60, startState: st, states: ['P', 'M', 'D'], needMass: 1, items: [{ type: 'stream', x1: 320, y1: 1790, x2: 600, y2: 300, via: '320,1000 560,900', round: 120, width: 220, speed: 160 }, { type: 'exit', x: 440, y: 0, w: 200, h: 200 }] });
     const sim = S.createSim(L, 1); let off = 0; run(sim, 20, (s) => { const f = S.streamVelocity(S.activeStreams(s), s.cx, s.cy, 1); if (f) off = Math.max(off, f.off); }); return off; };
@@ -747,6 +748,20 @@ console.log('the run: chambers in a row');
   const cs = S.createSim(ch, 4, { hold: true });
   run(cs, 25, (s) => { const want = s.cx > 1150 ? (beat(s) === 'P' ? 'M' : 'P') : beat(s); if (s.state !== want) { const e = S.availableEdges(s).indexOf(want); if (e >= 0) S.transition(s, e, false); } });
   ok(S.closePort(cs).to === 'Leak', 'off the beat at the crack, most of the swarm falls through to Leak');
+}
+
+// ------------------------------------------------------------------ strays fade; a cargo with a sail runs ahead
+console.log('strays fade, a stone with a sail rides ahead');
+{
+  const sim = S.createSim(blank(), 5); toState(sim, 'D'); run(sim, 1);
+  const p = sim.parts[0]; p.x += 600; p.vx = 0; p.vy = 0; const before = sim.parts.length;
+  run(sim, 5, () => { p.vx = 0; p.vy = 0; });
+  ok(!sim.parts.includes(p) && sim.parts.length === before - 1 && sim.decayed > 0, 'a stray that sits still fades away within a few seconds');
+  const B = require('../src/builder.js'), I = (t, o) => Object.assign(B.defaults(t), o);
+  const lv = (sail) => B.compile({ name: 's', length: 1600, startX: 320, startY: 1500, startMass: 20, needMass: 5, states: ['P', 'M'], startState: 'M',
+    items: [I('stream', { x1: 320, y1: 1590, x2: 320, y2: 20, width: 260, speed: 160 }), I('cargo', { x: 320, y: 1420, q: 2, m: 3, r: 16, sail })] });
+  const lead = (sail) => { const s = S.createSim(lv(sail), 2); run(s, 5); const o = s.objs[0]; return s.cy - o.y; };   // > 0: the stone is ahead (upstream is up)
+  ok(lead(1.5) > 10 && lead(1.5) > lead(1) + 15, 'towed as Minus, a stone with a sail rides at the front of the cloud (' + lead(1).toFixed(0) + ' → ' + lead(1.5).toFixed(0) + ' px ahead)');
 }
 
 // ------------------------------------------------------------------ the version

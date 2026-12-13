@@ -57,6 +57,7 @@
       case 'hit': noise(0.025, 0.25, 3000); break;
       case 'recapture': tone(1320, 0.07, 'sine', 0.08); break;
       case 'drain': tone(220, 0.14, 'sine', 0.12, { to: 70 }); break;
+      case 'decay': tone(330, 0.25, 'sine', 0.05, { to: 160 }); break;   // a lost particle fades
       case 'source': tone(500, 0.08, 'sine', 0.08, { to: 950 }); break;
       case 'plug': tone(150, 0.25, 'sine', 0.25, { to: 60 }); tone(C5, 0.3, 'triangle', 0.1, { at: 0.08 }); break;
       case 'core': [A4, E5, A5].forEach((f, i) => tone(f, 0.5, 'sine', 0.14, { at: i * 0.06 })); break;
