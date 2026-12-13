@@ -4,7 +4,7 @@ A physics puzzle prototype: you are a swarm of charged circles. You cannot steer
 
 ## Play
 
-Open `index.html` in a browser (no build step, no server needed), or serve the folder with GitHub Pages. It starts **the run**: chamber after chamber, keeping the particles and the state you finish each one with (see below). `index.html?level=3` opens a single level; `?run=2.1` starts the run at zone 2, chamber 1.
+Open `index.html` in a browser (no build step, no server needed), or serve the folder with GitHub Pages. It opens a **menu**: start the run at a zone (Calibration, the Circuit), or play single levels (your editor levels included). The run goes chamber after chamber, keeping the particles and the state you finish each one with (see below). `index.html?level=3` opens a single level; `?run=2.1` starts the run at zone 2, chamber 1. The version shows on the menu and in the bottom-right corner; it is in `src/version.js`, and the HTML loads every script with `?v=<version>`, so bump it with each change that ships.
 
 | Input | Action |
 |---|---|
@@ -12,6 +12,7 @@ Open `index.html` in a browser (no build step, no server needed), or serve the f
 | M | sound on / off (every state is a note; resonators keep time) |
 | hold the pointer / Shift | slow time while you decide. Dotted lines preview where each option takes you |
 | W A S D | the same state changes from the keyboard (the key sits on each arrow of the graph) |
+| Esc, or tap the title (top left) | the menu |
 | H | show the level hint again |
 | buttons (bottom right) | the same, for a mouse or a touch screen |
 | R | restart (in the run: back to the last checkpoint) |

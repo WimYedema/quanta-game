@@ -53,7 +53,7 @@
   function startChamber(zi, ci, mass, state) {
     const lvl = RUN.zones[zi].chambers[ci];
     const need = Math.max(MIN_RUN, Math.round(mass * (lvl.needMass || 10) / (lvl.start.mass || 22)));
-    run.zi = zi; run.ci = ci; run.entry = { mass, state };
+    run.zi = zi; run.ci = ci; run.entry = { mass, state }; noteZone(zi);
     if (ci === 0 || lvl.checkpoint) run.checkpoint = { zi, ci, mass, state };
     sim = S.createSim(lvl, (Math.random() * 1e9) | 0, { mass, state, hold: true, need });
     const hasStreams = sim.zones.some((z) => z.kind === 'stream');
@@ -62,6 +62,38 @@
     try { history.replaceState(null, '', '?run=' + (zi + 1) + '.' + (ci + 1)); } catch (e) { /* file:// */ }
   }
   function startRun(zi, ci) { run = { zi: 0, ci: 0, done: null, chambers: 0, t0: performance.now() }; startChamber(zi || 0, ci || 0, 22, null); }   // the first chamber starts in its own state
+
+  // ---- the menu: where to start. It opens when the game opens, on Esc, or by tapping the title (top left)
+  const ZONE_BLURB = { 'Calibration': 'the eight training levels, with the Conductor', 'The Circuit': 'charged plates, a throw, a sieve, a chute' };
+  let menu = null;
+  const VERSION = (Q.version || '?') + (Q.versionDate ? ' · ' + Q.versionDate : '');
+  function reached() { try { return parseInt(localStorage.getItem('quanta.zone') || '0', 10) || 0; } catch (e) { return 0; } }
+  function noteZone(zi) { try { if (zi > reached()) localStorage.setItem('quanta.zone', String(zi)); } catch (e) { /* storage unavailable */ } }
+  function openMenu() {
+    const items = (RUN ? RUN.zones : []).map((z, zi) => ({ title: (zi + 1) + ' · ' + z.name, sub: (ZONE_BLURB[z.name] || '') + ' · ' + z.chambers.filter((c) => !c.hidden).length + ' chambers', tag: zi > reached() ? 'new' : '', go: () => startRun(zi, 0) }));
+    const nc = levels.length - builtinCount;
+    items.push({ title: 'Single levels', sub: builtinCount + ' levels' + (nc ? ' + ' + nc + ' of your own from the editor' : '') + ', one at a time', tag: '', go: () => { run = null; startLevel(0); } });
+    menu = { items, rects: [] }; swipe.on = false; swipe.id = null;
+  }
+  function pickMenu(i) { const it = menu && menu.items[i]; if (!it) return; menu = null; it.go(); }
+  function drawMenu() {
+    ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+    ctx.fillStyle = 'rgba(5,8,14,0.82)'; ctx.fillRect(0, 0, W, H);
+    const bw = Math.min(W - 40, 440), x = (W - bw) / 2, bh = 64, gap = 12, top = Math.max(110, (H - menu.items.length * (bh + gap)) / 2 + 20);
+    ctx.textAlign = 'center'; ctx.fillStyle = '#dbe4f5'; ctx.font = '700 30px system-ui'; ctx.fillText('Quanta', W / 2, top - 52);
+    ctx.font = '14px system-ui'; ctx.fillStyle = '#9aa7ba'; ctx.fillText('You are a packet in the Lattice. Where do you start?', W / 2, top - 24); ctx.textAlign = 'left';
+    menu.rects = menu.items.map((it, i) => {
+      const y = top + i * (bh + gap);
+      ctx.fillStyle = i === menu.items.length - 1 ? 'rgba(30,38,54,0.9)' : 'rgba(22,40,52,0.95)'; ctx.strokeStyle = it.tag ? 'rgba(109,255,176,0.8)' : 'rgba(120,140,170,0.5)'; ctx.lineWidth = 1.5;
+      ctx.beginPath(); ctx.roundRect ? ctx.roundRect(x, y, bw, bh, 12) : ctx.rect(x, y, bw, bh); ctx.fill(); ctx.stroke();
+      ctx.fillStyle = '#e6edf8'; ctx.font = '600 17px system-ui'; ctx.fillText(it.title, x + 16, y + 27);
+      if (it.tag) { const tw = ctx.measureText(it.title).width; ctx.fillStyle = '#6dffb0'; ctx.font = '700 11px system-ui'; ctx.fillText(it.tag.toUpperCase(), x + 24 + tw, y + 26); }
+      ctx.fillStyle = '#9aa7ba'; ctx.font = '13px system-ui'; ctx.fillText(it.sub.length > 64 ? it.sub.slice(0, 62) + '…' : it.sub, x + 16, y + 48);
+      return { x, y, w: bw, h: bh };
+    });
+    ctx.textAlign = 'center'; ctx.fillStyle = 'rgba(154,167,186,0.8)'; ctx.font = '12px system-ui';
+    ctx.fillText('tap, or press 1–' + menu.items.length + ' · Esc or a tap on the title brings this back', W / 2, top + menu.items.length * (bh + gap) + 14); ctx.fillText('version ' + VERSION, W / 2, top + menu.items.length * (bh + gap) + 34); ctx.textAlign = 'left';
+  }
   // close the read-out and go on: through the exit most of you reached, to the chamber it names (or the next one, or the next zone)
   function goOn() {
     if (!run || !sim.ready || sim.status !== 'play') return;
@@ -77,8 +109,9 @@
   }
   function retryCheckpoint() { const c = run.checkpoint; startChamber(c.zi, c.ci, c.mass, c.state); }
   const q = new URLSearchParams(location.search);
-  if (RUN && RUN.zones.length && !q.get('level')) { const rv = (q.get('run') || '1.1').split('.'); startRun(Math.max(0, Math.min(RUN.zones.length - 1, (parseInt(rv[0], 10) || 1) - 1)), 0); if (rv[1]) startChamber(run.zi, Math.max(0, Math.min(RUN.zones[run.zi].chambers.length - 1, (parseInt(rv[1], 10) || 1) - 1)), 22, null); }
+  if (RUN && RUN.zones.length && !q.get('level')) { const asked = q.get('run'); const rv = (asked || '1.1').split('.'); startRun(Math.max(0, Math.min(RUN.zones.length - 1, (parseInt(rv[0], 10) || 1) - 1)), 0); if (rv[1]) startChamber(run.zi, Math.max(0, Math.min(RUN.zones[run.zi].chambers.length - 1, (parseInt(rv[1], 10) || 1) - 1)), 22, null); }
   else startLevel(Math.max(0, (parseInt(q.get('level') || '1', 10) || 1) - 1));
+  if (RUN && RUN.zones.length && !q.get('level') && !q.get('run')) openMenu();   // nothing asked for: let them choose
   resize();
 
   // ------------------------------------------------------------------ input
@@ -102,6 +135,7 @@
     const k = e.key.toLowerCase();
     keys.add(k);
     if (AU) AU.start();                                                    // sound may only start after a key or a touch
+    if (menu) { const n = parseInt(k, 10); if (n >= 1) pickMenu(n - 1); else if (k === 'escape') menu = null; else if (k === 'enter' || k === ' ') pickMenu(0); e.preventDefault(); return; }
     if (k === 'w' || k === 'a' || k === 's' || k === 'd') doKey(k);
     else if (k === 'r') { if (run) retryCheckpoint(); else startLevel(levelIndex); }
     else if (k === 'g') ghostsOn = !ghostsOn;
@@ -110,7 +144,8 @@
     else if (k === 'n' || k === 'enter' || k === ' ') advance();
     else if (k === ']') { if (run) { const z = RUN.zones[run.zi]; if (run.ci + 1 < z.chambers.length) startChamber(run.zi, run.ci + 1, sim.M + sim.saved, sim.state); else if (run.zi + 1 < RUN.zones.length) startChamber(run.zi + 1, 0, sim.M + sim.saved, sim.state); } else startLevel(levelIndex + 1); }
     else if (k === '[') { if (run) { if (run.ci > 0) startChamber(run.zi, run.ci - 1, 22, sim.state); } else startLevel(levelIndex - 1); }
-    else if (k === 'escape' || k === 'l') { if (levelIndex >= builtinCount) { e.preventDefault(); location.href = 'editor.html?edit=' + (levelIndex - builtinCount); } }
+    else if (k === 'l' || (k === 'escape' && !run && levelIndex >= builtinCount)) { if (!run && levelIndex >= builtinCount) { e.preventDefault(); location.href = 'editor.html?edit=' + (levelIndex - builtinCount); } }   // your own level: back to the editor
+    else if (k === 'escape') openMenu();
     if (k.startsWith('arrow') || k === ' ') e.preventDefault();
   });
   window.addEventListener('keyup', (e) => keys.delete(e.key.toLowerCase()));
@@ -118,6 +153,8 @@
 
   canvas.addEventListener('pointerdown', (e) => {
     if (AU) AU.start();
+    if (menu) { const i = menu.rects.findIndex((r) => e.clientX >= r.x && e.clientX <= r.x + r.w && e.clientY >= r.y && e.clientY <= r.y + r.h); if (i >= 0) pickMenu(i); return; }
+    if (e.clientY < 34 && e.clientX < 230) { openMenu(); return; }   // the title: the menu
     if (sim.status !== 'play' || (run && run.done)) { advance(); return; }
     swipe.id = e.pointerId; swipe.on = true; swipe.x0 = swipe.x = e.clientX; swipe.y0 = swipe.y = e.clientY;
     try { canvas.setPointerCapture(e.pointerId); } catch (err) { /* ignore */ }
@@ -595,7 +632,7 @@
 
   function drawHUD(t) {
     const st = STATES[sim.state], L = sim.level;
-    ctx.font = '600 15px system-ui'; ctx.fillStyle = '#dbe4f5'; const title = run ? RUN.zones[run.zi].name + ' · ' + L.name : L.name; ctx.fillText(title, 16, 26);
+    ctx.font = '600 15px system-ui'; ctx.fillStyle = '#dbe4f5'; const title = '≡ ' + (run ? RUN.zones[run.zi].name + ' · ' + L.name : L.name); ctx.fillText(title, 16, 26);
     const tx0 = 16 + ctx.measureText(title).width + 10;   // the clock goes after the title, however long it is
     ctx.font = '13px system-ui'; ctx.fillStyle = '#9aa7ba'; ctx.fillText(sim.t.toFixed(0) + ' s' + (sim.best ? ' · best ' + sim.best.toFixed(0) + ' s' : ''), tx0, 26);
     ctx.fillStyle = st.color; ctx.fillText(st.name + ' · ' + sim.parts.length + ' particles', 16, 46);
@@ -694,7 +731,7 @@
     const dt = Math.min(0.1, (now - prev) / 1000); prev = now;
     const deciding = (swipe.on || keys.has('shift')) && sim.status === 'play';
     slow += ((deciding ? 1 : 0) - slow) * Math.min(1, dt * 10);
-    acc += dt * (1 - 0.85 * slow);                                        // slow motion while you decide
+    acc += menu ? 0 : dt * (1 - 0.85 * slow);                                        // slow motion while you decide
     while (acc >= 1 / 60) { for (const p of sim.parts) { p.px = p.x; p.py = p.y; } for (const o of sim.objs) { o.px = o.x; o.py = o.y; } S.step(sim, 1 / 60); if (AU) AU.drain(sim); else sim.events.length = 0; if (ghost) { if (ghost.tracer) ghost.step(1 / 60, sim); else { const gt = {}; for (const w of sim.walls) if (w.gate) gt[w.gate] = !!w.open; ghost.step(1 / 60, gt); } } acc -= 1 / 60; }
     if (sim.status === 'play' && (!preview || sim.t - previewAt > (deciding ? 0.12 : 0.5))) refreshPreview();
     advancePreview();
@@ -722,6 +759,9 @@
     ctx.restore();
     drawHUD(sim.t);
     if (ghost && ghostsOn && ghost.won + ghost.cycled > 0) { ctx.font = '12px system-ui'; ctx.fillStyle = 'rgba(160,175,205,0.7)'; ctx.fillText('the flow: ' + ghost.won + ' got through, ' + ghost.cycled + ' went round again', 16, H - 48); }
+    ctx.setTransform(DPR, 0, 0, DPR, 0, 0); ctx.font = '10px system-ui'; ctx.fillStyle = 'rgba(154,167,186,0.45)'; ctx.textAlign = 'right'; ctx.fillText('v' + (Q.version || '?'), W - 8, H - 6); ctx.textAlign = 'left';
+    if (menu) drawMenu();
+    ui.style.visibility = menu ? 'hidden' : '';
     requestAnimationFrame(frame);
   }
   requestAnimationFrame(frame);

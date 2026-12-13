@@ -367,3 +367,7 @@ The GPU is not the bottleneck: drawing with Canvas 2D is already GPU-accelerated
 
 - Endless "overclock" mode after the story: chambers shuffled and sped up, mass carried until it runs out. Undecided.
 - Later zones: the Conductor's ribbons lying; drains turning into alternate exits; parallel channels you can see before you can reach them; the measurement you can avoid.
+
+## A menu, and a version on screen
+
+The run used to start at Calibration, the eight familiar levels, so the new zone was eight chambers away. The game now opens on a menu: a zone to start the run at (zones you have not reached yet are marked *new*; the furthest reached is remembered), or single levels (your editor levels included). Esc or a tap on the title brings it back; the game is paused under it. The version (`src/version.js`) shows on the menu and in a corner, and every script tag carries `?v=<version>`, so you can see whether a change has arrived and a cached page cannot mix old and new files.
