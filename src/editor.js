@@ -53,7 +53,7 @@
     side.append(el('div', { className: 'row' }, [el('button', { textContent: job ? 'Stop checking' : 'Can it be beaten?', onclick: () => { if (job) { job = null; solveMsg = 'stopped'; renderSide(); } else check(); } })]), out);
     side.append(el('h3', { textContent: 'Settings' }));
     for (const f of B.SETTINGS) side.append(field(f, sp, () => {}));
-    const stRow = el('div', { className: 'row' }, ['P', 'M', 'D'].map((s) => {
+    const stRow = el('div', { className: 'row' }, ['P', 'M', 'D', 'I'].map((s) => {
       const c = el('input', { type: 'checkbox', checked: sp.states.includes(s) });
       c.addEventListener('change', () => { sp.states = c.checked ? sp.states.concat(s) : sp.states.filter((x) => x !== s); save(); });
       return el('label', { className: 'check' }, [c, { P: 'Plus', M: 'Minus', D: 'Dense' }[s]]);
@@ -165,6 +165,11 @@
       else { ctx.fillStyle = wl.track ? '#33405f' : '#27324d'; ctx.fillRect(X(wl.x), Y(wl.y), wl.w * sc, Math.max(1.5, wl.h * sc)); }
     }
     for (const o of L.objs) {
+      if (o.kind === 'core') {
+        ctx.fillStyle = '#ff8fd0'; ctx.beginPath(); ctx.arc(X(o.x), Y(o.y), 7, 0, 6.3); ctx.fill(); ctx.strokeStyle = '#ff8fd0'; ctx.beginPath(); ctx.arc(X(o.x), Y(o.y), 12, 0, 6.3); ctx.stroke();
+        ctx.fillText('core \u2192 ' + o.grants.join(','), X(o.x) + 14, Y(o.y) + 4);
+        continue;
+      }
       if (o.kind === 'cargo') {
         const c = o.q > 0 ? '#ff6a55' : o.q < 0 ? '#4aa3ff' : '#cdd6e4';
         ctx.strokeStyle = c; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(X(o.x), Y(o.y), o.r * sc, 0, 6.3); ctx.stroke(); ctx.lineWidth = 1;
@@ -194,7 +199,7 @@
     const items = spec().items, tol = 6 / sc;
     for (let i = items.length - 1; i >= 0; i--) {
       const it = items[i];
-      if ((it.type === 'turret' || it.type === 'drifter' || it.type === 'cargo') && Math.hypot(x - it.x, y - it.y) < (it.r || 16) + tol) return { i, mode: 'xy', cursor: 'move' };
+      if ((it.type === 'turret' || it.type === 'drifter' || it.type === 'cargo' || it.type === 'core') && Math.hypot(x - it.x, y - it.y) < (it.r || 16) + tol) return { i, mode: 'xy', cursor: 'move' };
     }
     for (let i = items.length - 1; i >= 0; i--) {
       const it = items[i], t = it.type;

@@ -1,6 +1,6 @@
 /* Quanta — levels. You are part of a river: it carries you, and the state you are in decides what the world does to you:
  * charge picks a branch, a magnet bends you, a drain swallows you unless you are Dense, a source feeds one state, mass makes you slow to turn,
- * a resonator answers swipes on its beat, and radiation knocks a few particles loose into a state of their own.
+ * a resonator answers swipes on its beat, radiation knocks a few particles loose into a state of their own, and a core you carry opens a state (Ion).
  * Every wrong branch loops back to the start, so a mistake costs a lap (and a few particles), not the level.
  * (The square levels Sluice, Fork, Sort and Delta, and the shooter and Coast levels before them, are in git history.) */
 (function (root) {
@@ -140,14 +140,14 @@
   chorus.custom = false; levels.push(chorus);
 
   // Level 7: the halo. Radiation flips the charge of a few particles, which then go their own way until you take on their state. Only Plus leaves at the fork, and you need 18 of 22:
-  // cross as Minus (the hit particles turn Plus, and are yours again when you switch), shield yourself as Dense, or recapture them with a quick swipe.
+  // cross as Minus (the hit particles turn Plus, and are yours again when you switch at the fork) or shield yourself as Dense. The radiation reaches the fork, so crossing as Plus and fixing it afterwards does not work.
   const halo = B.compile({
-  name: 'Halo', length: 2800, head: 60, startX: 320, startMass: 22, needMass: 18, states: ['P', 'M', 'D'], startState: 'P',
-  hint: 'Radiation flips the charge of a few particles: they go their own way until you take on their state. Only Plus reaches the exit at the fork, and you must bring 18. Dense is immune, but what if you cross it as Minus?',
+  name: 'Halo', length: 2800, head: 60, startX: 320, startMass: 22, needMass: 17, states: ['P', 'M', 'D'], startState: 'P',
+  hint: 'Radiation flips the charge of a few particles: they go their own way until you take on their state. Only Plus reaches the exit at the fork, and you must bring 17. Dense is immune, but what if you cross it as Minus?',
   items: [
     it('stream', { x1: 320, y1: 2790, x2: 320, y2: 1410, width: 200, speed: 160 }),
     it('vwall', { x: 210, y: 1600, w: 14, h: 1080 }), it('vwall', { x: 430, y: 1600, w: 14, h: 1080 }),
-    it('radiation', { x: 217, y: 1750, w: 206, h: 600, rate: 2.5 }),
+    it('radiation', { x: 217, y: 1470, w: 206, h: 880, rate: 2.5 }),   // right up to the fork: there is no 'afterwards' to fix your cloud in
     it('stream', { x1: 320, y1: 1410, x2: 150, y2: 430, via: '150,1200', round: 140, width: 190, speed: 160 }),
     it('stream', { x1: 320, y1: 1410, x2: 340, y2: 2740, via: '510,1200 525,2670', round: 140, width: 170, speed: 160 }),
     it('field', { x: 150, y: 1300, w: 320, h: 200, dir: 'left', strength: 0.6 }),
@@ -158,6 +158,27 @@
 });
   halo.hintPlan = [[0.5, 'M'], [8.5, 'P']];
   halo.custom = false; levels.push(halo);
+
+  // Level 8: the core. A body that carries a trait: touch the core and Ion opens (heavy and Plus at once) while you carry it. The drains run into the fork:
+  // Plus is eaten, Dense is not steered, Ion is neither. The drains line the edges, so the core is safe in the middle of an Ion cloud; lose it and you drop to Dense (it goes home).
+  const core = B.compile({
+  name: 'Core', length: 2900, head: 60, startX: 320, startMass: 22, needMass: 16, states: ['P', 'M', 'D'], startState: 'P',
+  hint: 'Touch the core: while you carry it, Ion is open, heavy and Plus at once. The drains run right into the fork: Plus is eaten, Dense is not steered. Ion is neither. Lose the core and you drop to Dense; it goes back home.',
+  items: [
+    it('stream', { x1: 320, y1: 2890, x2: 320, y2: 1440, via: '320,2150', round: 140, width: 190, speed: 160 }),
+    it('core', { x: 320, y: 2450, grants: 'I' }),
+    it('vwall', { x: 220, y: 1560, w: 14, h: 560 }), it('vwall', { x: 420, y: 1560, w: 14, h: 560 }),
+    it('drain', { x: 232, y: 1950, w: 50, h: 40, cap: 5 }), it('drain', { x: 358, y: 1800, w: 50, h: 40, cap: 5 }), it('drain', { x: 232, y: 1650, w: 50, h: 40, cap: 5 }), it('drain', { x: 358, y: 1500, w: 50, h: 40, cap: 5 }), it('drain', { x: 232, y: 1400, w: 50, h: 40, cap: 5 }),   // along the edges: a wide light cloud brushes them, the core in the middle of an Ion cloud is safe
+    it('stream', { x1: 320, y1: 1440, x2: 150, y2: 430, via: '150,1230', round: 140, width: 190, speed: 160, for: 'light', other: 0.85 }),
+    it('stream', { x1: 320, y1: 1440, x2: 340, y2: 2800, via: '500,1230 520,2700', round: 140, width: 170, speed: 160, for: 'heavy', other: 0.85 }),
+    it('field', { x: 150, y: 1330, w: 320, h: 230, dir: 'left', strength: 0.6 }),
+    it('vwall', { x: 330, y: 0, w: 60, h: 1300 }),
+    it('row', { y: 1060, x0: 0, x1: 0, sx0: 360, sx1: 640 }),                                 // roof over the loop: heavy particles that fly wide bounce back into it
+    it('exit', { x: 0, y: 360, w: 300, h: 200 }),
+  ],
+});
+  core.hintPlan = [[3.5, 'I']];
+  core.custom = false; levels.push(core);
 
   if (typeof module !== 'undefined' && module.exports) module.exports = levels; else root.Quanta = Object.assign(root.Quanta || {}, { levels });
 })(typeof window !== 'undefined' ? window : globalThis);

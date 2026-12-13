@@ -34,7 +34,7 @@
 
   // A minor pentatonic: the notes of the game
   const A3 = 220, C4 = 261.63, E4 = 329.63, A4 = 440, C5 = 523.25, E5 = 659.25, G5 = 783.99, A5 = 880, C6 = 1046.5;
-  const STATE_NOTE = { P: E5, M: A3, N: E4, H: G5 };
+  const STATE_NOTE = { P: E5, M: A3, N: E4, H: G5, I: C5 };
   const CHORD = [A4, C5, E5, A5, C6, E5 * 2];
 
   function play(e) {
@@ -44,6 +44,7 @@
     switch (e.k) {
       case 'switch':
         if (e.to === 'D') { tone(110, 0.35, 'sine', 0.35, { to: 70 }); tone(55, 0.3, 'triangle', 0.2); }
+        else if (e.to === 'I') { tone(110, 0.3, 'sine', 0.25, { to: 80 }); tone(C5, 0.35, 'triangle', 0.18); }   // heavy and charged: the thud and a note together
         else tone(STATE_NOTE[e.to] || A4, 0.32, 'triangle', 0.22);
         break;
       case 'beat': if (!e.done) tone(e.inside ? 1760 : 1320, 0.05, 'sine', e.inside ? 0.12 : 0.04); break;
@@ -57,6 +58,9 @@
       case 'recapture': tone(1320, 0.07, 'sine', 0.08); break;
       case 'drain': tone(220, 0.14, 'sine', 0.12, { to: 70 }); break;
       case 'source': tone(500, 0.08, 'sine', 0.08, { to: 950 }); break;
+      case 'core': [A4, E5, A5].forEach((f, i) => tone(f, 0.5, 'sine', 0.14, { at: i * 0.06 })); break;
+      case 'lostcore': [A5, E5, A4].forEach((f, i) => tone(f, 0.4, 'triangle', 0.12, { at: i * 0.08 })); break;
+      case 'corehome': tone(C6, 0.3, 'sine', 0.06); break;
       case 'won': [A4, C5, E5, A5, C6].forEach((f, i) => tone(f, 1.2, 'triangle', 0.16, { at: i * 0.11 })); break;
       case 'lost': [E4, C4, A3].forEach((f, i) => tone(f, 0.6, 'triangle', 0.14, { at: i * 0.18 })); break;
     }

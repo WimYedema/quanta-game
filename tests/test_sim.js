@@ -133,7 +133,7 @@ console.log('collision rules');
   ok(S.transition(sim, idx) && sim.state === 'H', 'Plus -> Hot allowed when warm');
   run(sim, 6);
   ok(sim.state === 'P', 'Hot decays back to Plus as it cools (state=' + sim.state + ')');
-  ok(Object.values(S.STATES).every((s) => s.edges.length <= 3), 'no state has more than 3 transitions');
+  ok(Object.values(S.STATES).every((s) => s.edges.length <= 4), 'no state has more than 4 transitions (one per key: W A S D)');
 }
 
 // ------------------------------------------------------------------ fuzz
@@ -365,7 +365,7 @@ const LV = (name) => levels.find((l) => l.name === name);
 
 console.log('the level set: five curvy levels, one idea each');
 {
-  ok(levels.map((l) => l.name).join(',') === 'River,Gauntlet,Tug,Spring,Magnet,Chorus,Halo', 'River, Gauntlet, Tug, Spring, Magnet, Chorus, Halo (' + levels.map((l) => l.name).join(', ') + ')');
+  ok(levels.map((l) => l.name).join(',') === 'River,Gauntlet,Tug,Spring,Magnet,Chorus,Halo,Core', 'River, Gauntlet, Tug, Spring, Magnet, Chorus, Halo, Core (' + levels.map((l) => l.name).join(', ') + ')');
   const Gh = require('../src/ghost.js');
   for (const L of levels) {
     let w = 0; for (let i = 1; i <= 4; i++) if (Gh.check(L, L.hintPlan, i, 150).status === 'won') w++;
@@ -546,7 +546,8 @@ console.log('radiation: a few particles flip and go their own way until you take
   const d = S.createSim(mk('D'), 1); run(d, 7); ok(!d.hits, 'Dense has no charge to flip: it is immune');
   const go = (sim, to) => { const e = S.availableEdges(sim).indexOf(to); S.transition(sim, e, true); };
   go(p, 'D'); ok(p.parts.filter((q) => q.rogue).every((q) => q.q < 0), 'rogues ignore your swipes');
-  go(p, 'M'); S.step(p, DT); ok(p.parts.every((q) => !q.rogue) && p.recaptured >= 3, 'take on their state and they are yours again (' + p.recaptured + ' recaptured)');
+  const r0 = p.parts.filter((q) => q.rogue).length; go(p, 'M'); run(p, 1);
+  ok(p.recaptured >= Math.ceil(r0 / 2) && p.recaptured >= 3, 'take on their state and the ones touching the cloud are yours again (' + p.recaptured + ' of ' + r0 + ' recaptured)');
   const f = S.createSim(mk('P', [{ type: 'field', x: 0, y: 600, w: 640, h: 500, dir: 'left', strength: 0.4 }]), 1); run(f, 14);
   const rx = f.parts.filter((q) => q.rogue), cx = f.parts.filter((q) => !q.rogue);
   ok(rx.length && rx.reduce((a, q) => a + q.x, 0) / rx.length > cx.reduce((a, q) => a + q.x, 0) / cx.length + 40, 'the cloud does not hold them: a field sends them the other way');
@@ -565,11 +566,52 @@ console.log('level "Chorus": swipe on the beat in the pool');
 
 console.log('level "Halo": cross the radiation as Minus (or shielded as Dense), leave as Plus');
 {
-  const Hl = LV('Halo'), fork = (s) => s.cy < 1650;
+  const Hl = LV('Halo'), fork = (s) => s.cy < 1550;
   ok(wins(Hl, (s) => (fork(s) ? 'P' : 'M')) >= 6, 'Minus across the radiation, Plus at the fork: the hit particles were already Plus');
-  ok(wins(Hl, (s) => (fork(s) ? 'P' : 'D')) >= 5, 'Dense across (immune), Plus at the fork');
+  ok(wins(Hl, (s) => (fork(s) ? 'P' : 'D')) >= 3, 'Dense across (immune), Plus at the fork: it works, but the last stretch costs you');
   ok(wins(Hl, () => 'P', 4) === 0, 'Plus all the way: the hit particles go round the loop and too few reach the exit');
-  ok(wins(Hl, (s) => (s.cy < 1700 && s.cy > 1600 ? 'M' : s.cy <= 1600 ? 'P' : null), 6) >= 5, 'or recapture them: a quick Minus after the radiation, then Plus');
+  ok(wins(Hl, (s) => (s.cy < 1500 && s.cy > 1440 ? 'M' : s.cy <= 1440 ? 'P' : null), 6) <= 1, 'crossing as Plus and fixing it afterwards does not work: the radiation reaches the fork');
+}
+
+console.log('Ion: heavy and Plus at once, next to Plus and Dense only');
+{
+  const B = require('../src/builder.js');
+  const mk = (st, items) => B.compile({ length: 2400, startX: 320, head: 60, startState: st, states: ['P', 'M', 'D', 'I'], needMass: 1, items: [{ type: 'stream', x1: 320, y1: 2390, x2: 320, y2: 100, width: 300, speed: 150 }, { type: 'exit', x: 0, y: 0, w: 10, h: 10 }].concat(items) });
+  const fld = (st) => { const f = S.createSim(mk(st, [{ type: 'field', x: 0, y: 1000, w: 640, h: 900, dir: 'left', strength: 0.5 }]), 1); run(f, 8); return f.cx; };
+  const drn = (st) => { const d = S.createSim(mk(st, [{ type: 'drain', x: 170, y: 1700, w: 300, h: 40, cap: 0 }]), 1); run(d, 8); return d.drained || 0; };
+  const p = fld('P'), d = fld('D'), i = fld('I');
+  ok(i < d - 80 && i > p + 20, 'a field steers Ion, less than Plus (' + p.toFixed(0) + ' < ' + i.toFixed(0) + ' < ' + d.toFixed(0) + ')');
+  ok(drn('I') === 0 && drn('P') > 15, 'drains pass Ion by, like Dense');
+  ok(S.STATES.I.edges.join() === 'P,D' && !S.STATES.M.edges.includes('I'), 'from Minus there is no way straight to Ion');
+  const sw = S.createSim(mk('I', [{ type: 'switch', x: 0, y: 0, w: 640, h: 2400, needs: 'P', need: 1, acts: [{ gate: 'a', to: 'open' }] }, { type: 'gate', x: 600, y: 100, w: 20, h: 20, id: 'a' }]), 1); run(sw, 0.5);
+  ok(sw.walls.find((w) => w.gate).open, 'Ion counts as Plus on a pad (and, being heavy, as Dense)');
+  const rd = S.createSim(mk('I', [{ type: 'radiation', x: 0, y: 1500, w: 640, h: 500, rate: 5 }]), 1); run(rd, 7); ok(!rd.hits, 'radiation only flips light particles: Ion shrugs it off');
+}
+
+console.log('cores and other bodies that grant states');
+{
+  const B = require('../src/builder.js');
+  const L = B.compile({ length: 2400, startX: 320, head: 60, startState: 'P', states: ['P', 'M', 'D'], needMass: 1, items: [{ type: 'stream', x1: 320, y1: 2390, x2: 320, y2: 100, width: 240, speed: 150 }, { type: 'core', x: 320, y: 2000 }, { type: 'drain', x: 230, y: 1300, w: 180, h: 40, cap: 0 }, { type: 'exit', x: 600, y: 2300, w: 40, h: 40 }] });
+  const sim = S.createSim(L, 1);
+  ok(!S.availableEdges(sim).includes('I') && S.grantable(sim).has('I'), 'before: no Ion, but the level could give it (shown as ?)');
+  run(sim, 4); ok(sim.parts.some((p) => p.core) && S.availableEdges(sim).includes('I'), 'touch the core and it joins the cloud: Ion is open');
+  const go = (to) => { const e = S.availableEdges(sim).indexOf(to); S.transition(sim, e, true); };
+  go('I'); run(sim, 1); ok(sim.state === 'I' && sim.parts.find((p) => p.core).q === 0, 'you can become Ion; the core keeps its own nature');
+  run(sim, 10, (s) => s.state === 'I');
+  ok(!sim.parts.some((p) => p.core) && sim.state === 'D', 'a drain swallowed the core: Ion is gone and you drop to Dense (' + sim.state + ')');
+  run(sim, 4); ok(sim.objs.some((o) => o.kind === 'core'), 'the lost core goes back home');
+  const C = B.compile({ length: 2000, startX: 320, head: 1000, startState: 'P', states: ['P', 'M', 'D'], needMass: 1, items: [{ type: 'cargo', x: 320, y: 900, q: 0, grants: 'I' }, { type: 'exit', x: 0, y: 0, w: 10, h: 10 }] });
+  const cs = S.createSim(C, 1); S.step(cs, DT); ok(S.availableEdges(cs).includes('I'), 'a cargo can grant a state too, while it is near your cloud');
+  cs.objs[0].y = 200; S.step(cs, DT); ok(!S.availableEdges(cs).includes('I'), '...and not when it is far away');
+}
+
+console.log('level "Core": carry the core, cross the drains and the fork as Ion');
+{
+  const Co = LV('Core'), hasCore = (s) => s.parts.some((p) => p.core);
+  ok(wins(Co, (s) => (hasCore(s) ? 'I' : null)) >= 6, 'pick up the core, become Ion: wins');
+  ok(wins(Co, () => 'P', 3) === 0, 'Plus is eaten by the drains');
+  ok(wins(Co, () => 'D', 3, 60) === 0, 'Dense is not steered at the fork: round the loop');
+  ok(wins(Co, (s) => (s.cy < 1500 ? 'P' : 'D'), 3) === 0, 'Dense through the drains and Plus at the fork: the last drain is in the fork');
 }
 
 console.log('level "Tug": tow the cargo, shove it into the socket, go round, leave as Dense');
@@ -635,6 +677,9 @@ console.log('editor: compile');
   const rs = B.newSpec(); rs.items.push(Object.assign(B.defaults('resonator'), { beat: 2, need: 3, id: 'c' }), Object.assign(B.defaults('radiation'), { rate: 5, gate: 'c', when: 'open' }));
   const RS = B.compile(rs), rz = RS.zones.find((z) => z.kind === 'resonator'), az = RS.zones.find((z) => z.kind === 'radiation');
   ok(rz.beat === 2 && rz.need === 3 && rz.acts[0].gate === 'c' && az.rate === 5 && az.gate === 'c', 'resonators and radiation compile');
+  const cs2 = B.newSpec(); cs2.states = ['P', 'D', 'I']; cs2.items.push(Object.assign(B.defaults('core'), { grants: 'I' }), Object.assign(B.defaults('cargo'), { grants: 'D' }));
+  const CS = B.compile(cs2);
+  ok(CS.states.includes('I') && CS.objs[0].kind === 'core' && CS.objs[0].grants[0] === 'I' && CS.objs[1].grants[0] === 'D', 'Ion can be a level state; cores and granting cargo compile');
   // a first level made in the editor (the one the editor starts with) can be beaten
   const st = B.newSpec(); st.length = 1400; st.states = ['N', 'P', 'M']; st.head = 80; st.startX = 70;
   st.items.push(Object.assign(B.defaults('field'), { x: 0, y: 1100, w: 440, h: 300, dir: 'right', strength: 0.5 }), Object.assign(B.defaults('row'), { y: 1000, x0: 440, x1: 640 }),

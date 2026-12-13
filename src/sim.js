@@ -53,9 +53,12 @@
   // Max 3 outgoing edges per state.
   const STATES = {
     N: { name: 'Neutral', unit: 1,   q: 0,   accel: 1.0,  band: [0, 70],   over: null, under: null, edges: ['P', 'M', 'D'], color: '#cdd6e4', melt: 0.12, leak: CFG.LEAK, cdrag: 0.25 },
-    P: { name: 'Plus',    unit: 1,   q: 1,   accel: 1.0,  band: [0, 55],   over: 'H',  under: null, edges: ['M', 'D', 'H'], color: '#ff6a55', melt: 0.12, leak: CFG.LEAK, cdrag: 0.25 },
+    P: { name: 'Plus',    unit: 1,   q: 1,   accel: 1.0,  band: [0, 55],   over: 'H',  under: null, edges: ['M', 'D', 'I', 'H'], color: '#ff6a55', melt: 0.12, leak: CFG.LEAK, cdrag: 0.25 },
     M: { name: 'Minus',   unit: 1,   q: -1,  accel: 1.0,  band: [0, 55],   over: 'N',  under: null, edges: ['P', 'D', 'N'],      color: '#4aa3ff', melt: 0.12, leak: CFG.LEAK, cdrag: 0.25 },
-    D: { name: 'Dense',   unit: 5,   q: 0,   accel: 0.6,  band: [0, 80],   over: 'H',  under: null, edges: ['P', 'M', 'N'], color: '#b48cff', melt: 0.3, leak: 0.07, cdrag: 0.12 },   // heavy: still water hardly slows it (it was the brake in the old coast levels; now it is the one that keeps going)
+    D: { name: 'Dense',   unit: 5,   q: 0,   accel: 0.6,  band: [0, 80],   over: 'H',  under: null, edges: ['P', 'M', 'I', 'N'], color: '#b48cff', melt: 0.3, leak: 0.07, cdrag: 0.12 },   // heavy: still water hardly slows it (it was the brake in the old coast levels; now it is the one that keeps going)
+    // Ion: two traits at once, heavy (like Dense: drains pass it by, slow to turn) and charged + (fields and magnets act on it, half as hard per mass as on Plus).
+    // It is next to Plus (lose the weight) and Dense (lose the charge) only: from Minus you go through one of them. Unlocked by a level, or granted by a core you carry.
+    I: { name: 'Ion',     unit: 5,   q: 0.5, accel: 0.6,  band: [0, 80],   over: null, under: null, edges: ['P', 'D'],      color: '#ff8fd0', melt: 0.3, leak: 0.07, cdrag: 0.12, fallback: 'D' },
     H: { name: 'Hot',     unit: 0.5, q: 0.5, accel: 1.15, band: [35, 100], over: null, under: 'P',  edges: ['P', 'N'],      color: '#ffb347', melt: 1.5, leak: 0.25, cdrag: 0.12 },
   };
 
@@ -113,17 +116,19 @@
       shot:    { m: 1, q: 0 },
       bolt:    { m: 0.5, q: 1, r: 4 },
       turret:  { m: 200, q: 3, r: 16, rate: 1.6, speed: 300, fixed: true },
-      cargo:   { m: 3, q: 0, r: 16, drag: 1.2 },      // a body you move: carried by the water, pushed by fields and by your charge, bumped by heavy particles; it never merges
+      cargo:   { m: 3, q: 0, r: 16, drag: 1.2 },
+      core:    { m: 1, q: 0, r: 10, fixed: true, grants: ['I'] },   // absorb it by touching it: it grants its states while it is in your cloud      // a body you move: carried by the water, pushed by fields and by your charge, bumped by heavy particles; it never merges
     }[kind] || {};
     const o = Object.assign({ id: sim.nextId++, vx: 0, vy: 0, ax: 0, ay: 0, heat: 0, age: 0, owner: null }, defaults, spec);
     if (!o.r) o.r = rad(o.m);
     if (o.track) { o.x0 = o.x; o.y0 = o.y; o.t0 = sim.t; }
+    if (kind === 'core') { sim.coreHomes = sim.coreHomes || []; if (!sim.coreHomes.find((q) => q.x === o.x && q.y === o.y)) sim.coreHomes.push({ x: o.x, y: o.y, r: o.r, m: o.m, grants: o.grants.slice(), tag: o.tag, back: null }); }
     sim.objs.push(o);
     return o;
   }
 
   // The state graph is drawn as a cross, so that every transition has a natural direction: W / A / S / D.
-  const LAYOUT = { N: [0, 0], P: [0, -1], M: [0, 1], D: [-1, 0], H: [1, 0] };
+  const LAYOUT = { N: [0, 0], P: [0, -1], M: [0, 1], D: [-1, 0], I: [1, 0], H: [1, 1] };
   const KEY_ANGLE = { w: -90, a: 180, s: 90, d: 0 };
   // assign each available transition the key whose direction is closest (all edges of a state get different keys)
   function edgeKeys(sim) {
@@ -239,6 +244,8 @@
 
   // things that happened, for the sound (and anything else that listens): the game drains sim.events every frame
   function ev(sim, e) { if (!sim.events) return; e.t = sim.t; sim.events.push(e); if (sim.events.length > 64) sim.events.shift(); }
+  // a core swallowed by a drain (or saved) goes back home after a while
+  function coreLost(sim, p) { const h = (sim.coreHomes || []).find((q) => p.home && q.x === p.home.x && q.y === p.home.y); if (h) h.back = sim.t + 3; }
   function toast(sim, text) { sim.toasts.push({ text, t: sim.t }); if (sim.toasts.length > 6) sim.toasts.shift(); }
 
   function spark(sim, x, y, color, n) {
@@ -296,7 +303,22 @@
   // ---------------------------------------------------------------- state graph
 
   function availableEdges(sim) {
-    return STATES[sim.state].edges.filter((s) => sim.unlocked.has(s));
+    return STATES[sim.state].edges.filter((s) => sim.unlocked.has(s) || (sim.granted && sim.granted.has(s)));
+  }
+  // States granted by bodies that are with you: a core in the cloud (not a stray), or a cargo with `grants` within its reach of the cloud's centre.
+  function grantedStates(sim) {
+    const g = new Set();
+    for (const p of sim.parts) if (p.core && !p.stray) for (const s of p.core) g.add(s);
+    for (const o of sim.objs) if (o.kind === 'cargo' && o.grants && Math.hypot(o.x - sim.cx, o.y - sim.cy) <= (o.reach || 140)) for (const s of o.grants) g.add(s);
+    return g;
+  }
+  // what this level could grant at all (for the state graph: shown as '?' until you hold it)
+  function grantable(sim) {
+    const g = new Set();
+    for (const o of sim.objs) if (o.grants) for (const s of o.grants) g.add(s);
+    for (const p of sim.parts) if (p.core) for (const s of p.core) g.add(s);
+    for (const h of sim.coreHomes || []) for (const s of h.grants) g.add(s);
+    return g;
   }
 
   function transition(sim, idx, force) {
@@ -343,7 +365,7 @@
 
   // ramp: particles change one by one, in random order, over a time that depends on heat (hot swarms change quickly)
   // and on the target (Dense is slow). A particle that has not changed yet simply retargets if you switch again.
-  function rampTime(sim, target) { return CFG.RAMP * Math.exp(-sim.T / 70) * (target === 'D' ? 1.5 : 1) * Math.max(1, Math.sqrt(sim.M / CFG.BIG_M)); }   // a big swarm takes longer to change
+  function rampTime(sim, target) { return CFG.RAMP * Math.exp(-sim.T / 70) * (STATES[target].unit >= 2.5 ? 1.5 : 1) * Math.max(1, Math.sqrt(sim.M / CFG.BIG_M)); }   // a big swarm takes longer to change
   function applyState(sim, target, ramp) {
     const old = STATES[sim.state];
     sim.state = target;
@@ -352,12 +374,12 @@
       let first = true;
       const rt = rampTime(sim, target);
       for (const p of sim.parts) {
-        if (p.rogue) continue;                            // a particle knocked into a state of its own does not listen to the swarm
+        if (p.rogue || p.core) continue;                  // a particle knocked into a state of its own (or a core) does not listen to the swarm
         p.qd = STATES[target].q;
         if (p.tq != null) continue;                       // still waiting: keeps its colour and time, new target
         p.oc = old.color; p.tq = first ? sim.t : sim.t + sim.rng() * rt; first = false;
       }
-    } else for (const p of sim.parts) { if (p.rogue) continue; p.q = STATES[target].q * p.m; p.tq = null; p.oc = null; }
+    } else for (const p of sim.parts) { if (p.rogue || p.core) continue; p.q = STATES[target].q * p.m; p.tq = null; p.oc = null; }
     updateStats(sim);
     for (const p of sim.parts) spark(sim, p.x, p.y, STATES[target].color, 0);
     spark(sim, sim.cx, sim.cy, STATES[target].color, 14);
@@ -366,7 +388,7 @@
   // Change particle size while conserving mass and momentum:
   // small particles agglomerate into big ones; big ones split into rings of small ones.
   function regroup(sim, unit) {
-    const P = sim.parts.filter((p) => !p.dead && !p.rogue), rogues = sim.parts.filter((p) => !p.dead && p.rogue);
+    const P = sim.parts.filter((p) => !p.dead && !p.rogue && !p.core), rogues = sim.parts.filter((p) => !p.dead && (p.rogue || p.core));
     for (;;) {
       let bi = -1, bj = -1, bd = Infinity;
       for (let i = 0; i < P.length; i++) for (let j = i + 1; j < P.length; j++) {
@@ -784,6 +806,7 @@
     const d = Math.sqrt(d2) || 1e-3, nx = dx / d, ny = dy / d;
     const closing = -((p.vx - o.vx) * nx + (p.vy - o.vy) * ny);
     const own = o.owner === 'player' && o.age > 0.5 && !(o.noRecap > sim.t);
+    if (o.kind === 'core') return;                                             // a core is not bumped: touching it picks it up (frameUpdate)
     if (o.kind === 'cargo') {                                                  // cargo is never eaten and never eats: it is bumped, and a chargeable one takes on the charge of what touches it
       addHeat(sim, elastic(p, o, nx, ny, 0.3, rr - d));
       if (o.chargeable) {
@@ -903,7 +926,7 @@
 
     // charge relaxes toward the state's native charge, shedding heat
     for (const p of P) {
-      const target = (p.rogue ? STATES[p.rogue].q : st.q) * p.m, dq = target - p.q;
+      const target = p.core ? 0 : (p.rogue ? STATES[p.rogue].q : st.q) * p.m, dq = target - p.q;
       if (Math.abs(dq) > 1e-6) { const ch = dq * (1 - Math.exp(-0.3 * dt)); p.q += ch; sim.T = Math.min(150, sim.T + 0.8 * Math.abs(ch) / Math.max(1, sim.M / 10)); }
     }
 
@@ -960,7 +983,7 @@
       z.acc = (z.acc || 0) + (z.rate == null ? 3 : z.rate) * dt;
       while (z.acc >= 1) {
         z.acc -= 1;
-        const cand = sim.parts.filter((p) => p.q !== 0 && p.x >= z.x && p.x <= z.x + z.w && p.y >= z.y && p.y <= z.y + z.h);
+        const cand = sim.parts.filter((p) => p.q !== 0 && p.m < 2.5 && !p.core && p.x >= z.x && p.x <= z.x + z.w && p.y >= z.y && p.y <= z.y + z.h);   // only light charged particles: heavy ones (Dense, Ion) shrug it off
         if (!cand.length) break;
         z.n = (z.n || 0) + 1;                                                   // its own random numbers (a hash of a hit counter), so copies of the sim (preview, solver, replays) agree with the real one
         const hsh = Math.abs(Math.sin((z.n + 1) * 12.9898 + (z.x + z.y) * 0.0131) * 43758.5453) % 1;
@@ -972,7 +995,29 @@
       }
     }
     // rogues come back when the swarm takes on their state while they are near the cloud
-    for (const p of sim.parts) if (p.rogue && p.rogue === sim.state && !p.stray) { p.rogue = null; p.qd = STATES[sim.state].q; sim.recaptured = (sim.recaptured || 0) + 1; ev(sim, { k: 'recapture' }); }
+    for (const p of sim.parts) {
+      if (!p.rogue || p.rogue !== sim.state || p.stray) continue;
+      let touch = false;                                                       // ...and it must touch the cloud: a rogue that has drifted off is not won back by a swipe
+      for (const b of sim.parts) if (b !== p && !b.rogue && (b.x - p.x) ** 2 + (b.y - p.y) ** 2 < (rad(b.m) + rad(p.m) + 14) ** 2) { touch = true; break; }
+      if (touch) { p.rogue = null; p.qd = STATES[sim.state].q; sim.recaptured = (sim.recaptured || 0) + 1; ev(sim, { k: 'recapture' }); }
+    }
+    // cores: a fixed body you absorb by touching it; it joins the cloud as a particle of its own that grants states while it is with you.
+    // Lose it (a drain, or it drifts off as a stray) and the states go: you drop back to the state's fallback. A swallowed core goes home after a while.
+    for (let i = sim.objs.length - 1; i >= 0; i--) {
+      const o = sim.objs[i]; if (o.kind !== 'core') continue;
+      let hit = null; for (const p of sim.parts) if (!p.rogue && !p.core && (p.x - o.x) ** 2 + (p.y - o.y) ** 2 < (rad(p.m) + o.r + 4) ** 2) { hit = p; break; }
+      if (!hit) continue;
+      sim.objs.splice(i, 1);
+      sim.parts.push({ id: sim.nextId++, x: o.x, y: o.y, vx: hit.vx, vy: hit.vy, m: o.m || 1, q: 0, ax: 0, ay: 0, core: o.grants.slice(), home: { x: o.x, y: o.y } });
+      toast(sim, o.msg || 'A core: ' + o.grants.map((g) => STATES[g].name).join(', ') + ' is open while you carry it'); ev(sim, { k: 'core' });
+    }
+    for (const h of sim.coreHomes || []) if (h.back != null && sim.t >= h.back) { h.back = null; addObj(sim, { kind: 'core', x: h.x, y: h.y, r: h.r, m: h.m, grants: h.grants.slice(), tag: h.tag }); ev(sim, { k: 'corehome' }); }
+    sim.granted = grantedStates(sim);
+    if (!sim.unlocked.has(sim.state) && !sim.granted.has(sim.state) && sim.status === 'play') {   // the body that gave you this state is gone
+      const st0 = STATES[sim.state], fb = st0.fallback && (sim.unlocked.has(st0.fallback) || sim.granted.has(st0.fallback)) ? st0.fallback : [...sim.unlocked][0];
+      toast(sim, 'Lost the core: back to ' + STATES[fb].name); ev(sim, { k: 'lostcore' });
+      applyState(sim, fb, false); ev(sim, { k: 'switch', from: '?', to: fb, forced: true });
+    }
     // resonators keep time: a tick every beat (for the sound and the pulse); a streak that has gone too long without an on-beat swipe dies away
     for (const z of sim.zones) {
       if (z.kind !== 'resonator') continue;
@@ -1015,6 +1060,7 @@
           if (!drainEats(z, p)) continue;                                                 // a drain only swallows some states: by default small particles, so Dense passes over it
           if (cap > 0 && z.fill + p.m > cap + 0.5) { z.fullT = sim.t; continue; }           // full (or this particle no longer fits): it passes over
           z.fill += p.m; z.q += p.q; z.flash = 1; ev(sim, { k: 'drain' });
+          if (p.core) coreLost(sim, p);
           sim.drained = (sim.drained || 0) + p.m; sim.parts.splice(i, 1);
           for (let k = 0; k < 3; k++) sim.fx.push({ x: p.x, y: p.y, vx: (sim.rng() - 0.5) * 60, vy: 20 + sim.rng() * 40, life: 0.6, max: 0.6, color: '#ff6a55' });
         }
@@ -1090,6 +1136,7 @@
     c.rng = mulberry32(12345);
     c.parts = sim.parts.map((p) => Object.assign({}, p));
     c.objs = sim.objs.map((o) => Object.assign({}, o));
+    c.coreHomes = (sim.coreHomes || []).map((h) => Object.assign({}, h)); c.granted = new Set(sim.granted || []);
     c.walls = sim.walls.map((w) => Object.assign({}, w, w.filter ? { filter: Object.assign({}, w.filter) } : {}));
     c.zones = sim.zones.map((z) => (z.kind === 'switch' || z.kind === 'drain' || z.kind === 'source' || z.kind === 'resonator' || z.kind === 'radiation' ? Object.assign({}, z) : z)); c.wells = sim.wells.slice();   // pads and drains change while you play
     c.fx = []; c.toasts = []; c.events = []; c.input = Object.assign({}, sim.input);
@@ -1106,6 +1153,6 @@
     return pts;
   }
 
-  const api = { drainEats, streamVelocity, nearestOnStream, activeStreams, cloneSim, predict, CFG, STATES, createSim, step, transition, eject, availableEdges, edgeKeys, LAYOUT, rad, addObj, applyState, regroup, passes, describeFilter };
+  const api = { grantedStates, grantable, drainEats, streamVelocity, nearestOnStream, activeStreams, cloneSim, predict, CFG, STATES, createSim, step, transition, eject, availableEdges, edgeKeys, LAYOUT, rad, addObj, applyState, regroup, passes, describeFilter };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.Quanta = Object.assign(root.Quanta || {}, { sim: api });
 })(typeof window !== 'undefined' ? window : globalThis);
