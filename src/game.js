@@ -18,7 +18,9 @@
     canvas.style.width = W + 'px'; canvas.style.height = H + 'px';
     updateScale();
   }
-  function updateScale() { const lw = sim ? sim.level.size.w : 640; scale = Math.max(0.45, Math.min(1.4, Math.min(W / (lw + 60), H / 820))); }
+  // the view shows about VIEW px of the world across (a wide chamber scrolls sideways; wide enough to glimpse the channels beside yours)
+  const VIEW = 860;
+  function updateScale() { const lw = sim ? Math.min(sim.level.size.w, VIEW) : 640; scale = Math.max(0.42, Math.min(1.4, Math.min(W / (lw + 60), H / 820))); }
   window.addEventListener('resize', resize); resize();
 
   // ------------------------------------------------------------------ game state
@@ -41,8 +43,42 @@
     updateScale(); cam.x = sim.level.size.w / 2; cam.y = sim.cy - 120; uiKey = ''; preview = null; slow = 0; sim.best = readBest(levelIndex);
     try { history.replaceState(null, '', '?level=' + (levelIndex + 1)); } catch (e) { /* file:// */ }
   }
+  // ------------------------------------------------------------------ the run: chambers joined end to end (?run, or no ?level)
+  // You carry your particles and state from chamber to chamber. Once the read-out has enough of you, stragglers may still come in: tap (or Enter/Space)
+  // to go on, or it goes on by itself once nobody else is coming. A chamber's target scales with what you bring in. Lose, and you go back to the checkpoint.
+  const RUN = Q.run;
+  let run = null;
+  const MIN_RUN = 4;
+  function chamberAt(zi, name) { const z = RUN.zones[zi]; const i = name == null ? 0 : z.chambers.findIndex((c) => c.name === name); return i >= 0 ? { zi, ci: i, lvl: z.chambers[i] } : null; }
+  function startChamber(zi, ci, mass, state) {
+    const lvl = RUN.zones[zi].chambers[ci];
+    const need = Math.max(MIN_RUN, Math.round(mass * (lvl.needMass || 10) / (lvl.start.mass || 22)));
+    run.zi = zi; run.ci = ci; run.entry = { mass, state };
+    if (ci === 0 || lvl.checkpoint) run.checkpoint = { zi, ci, mass, state };
+    sim = S.createSim(lvl, (Math.random() * 1e9) | 0, { mass, state, hold: true, need });
+    const hasStreams = sim.zones.some((z) => z.kind === 'stream');
+    ghost = Q.flow && Q.flowRoutes && Q.flowRoutes[lvl.name] ? (hasStreams ? Q.flow.tracers : Q.flow.create)(lvl, Q.flowRoutes[lvl.name], { seed: (Math.random() * 1e9) | 0 }) : null;
+    updateScale(); cam.x = sim.cx; cam.y = sim.cy - 120; uiKey = ''; preview = null; slow = 0; run.said = {};
+    try { history.replaceState(null, '', '?run=' + (zi + 1) + '.' + (ci + 1)); } catch (e) { /* file:// */ }
+  }
+  function startRun(zi, ci) { run = { zi: 0, ci: 0, done: null, chambers: 0, t0: performance.now() }; startChamber(zi || 0, ci || 0, 22, null); }   // the first chamber starts in its own state
+  // close the read-out and go on: through the exit most of you reached, to the chamber it names (or the next one, or the next zone)
+  function goOn() {
+    if (!run || !sim.ready || sim.status !== 'play') return;
+    const r = S.closePort(sim); run.chambers++;
+    let nx = null;
+    if (r.to) { for (let zi = 0; zi < RUN.zones.length && !nx; zi++) nx = chamberAt(zi, r.to); }
+    if (!nx) {   // the next chamber in line; hidden ones are only reached through an exit that names them
+      const cs = RUN.zones[run.zi].chambers; let ci = run.ci + 1; while (ci < cs.length && cs[ci].hidden) ci++;
+      nx = ci < cs.length ? { zi: run.zi, ci } : run.zi + 1 < RUN.zones.length ? { zi: run.zi + 1, ci: 0 } : null;
+    }
+    if (!nx) { run.done = { mass: r.mass, t: (performance.now() - run.t0) / 1000 }; return; }
+    startChamber(nx.zi, nx.ci, r.mass, r.state);
+  }
+  function retryCheckpoint() { const c = run.checkpoint; startChamber(c.zi, c.ci, c.mass, c.state); }
   const q = new URLSearchParams(location.search);
-  startLevel(Math.max(0, (parseInt(q.get('level') || '1', 10) || 1) - 1));
+  if (RUN && RUN.zones.length && !q.get('level')) { const rv = (q.get('run') || '1.1').split('.'); startRun(Math.max(0, Math.min(RUN.zones.length - 1, (parseInt(rv[0], 10) || 1) - 1)), 0); if (rv[1]) startChamber(run.zi, Math.max(0, Math.min(RUN.zones[run.zi].chambers.length - 1, (parseInt(rv[1], 10) || 1) - 1)), 22, null); }
+  else startLevel(Math.max(0, (parseInt(q.get('level') || '1', 10) || 1) - 1));
   resize();
 
   // ------------------------------------------------------------------ input
@@ -56,7 +92,10 @@
     for (const k of Object.keys(S.edgeKeys(sim))) { let d = Math.abs(ang - KEY_DEG[k]); d = Math.min(d, 360 - d); if (d < bd) { bd = d; best = k; } }
     return best;
   }
-  function advance() { if (sim.status === 'won') startLevel(levelIndex + 1); else if (sim.status === 'dead') startLevel(levelIndex); }
+  function advance() {
+    if (run) { if (run.done) startRun(0, 0); else if (sim.ready && sim.status === 'play') goOn(); else if (sim.status === 'dead') retryCheckpoint(); return; }
+    if (sim.status === 'won') startLevel(levelIndex + 1); else if (sim.status === 'dead') startLevel(levelIndex);
+  }
 
   window.addEventListener('keydown', (e) => {
     if (e.repeat) return;
@@ -64,13 +103,13 @@
     keys.add(k);
     if (AU) AU.start();                                                    // sound may only start after a key or a touch
     if (k === 'w' || k === 'a' || k === 's' || k === 'd') doKey(k);
-    else if (k === 'r') startLevel(levelIndex);
+    else if (k === 'r') { if (run) retryCheckpoint(); else startLevel(levelIndex); }
     else if (k === 'g') ghostsOn = !ghostsOn;
     else if (k === 'h') showHint = !showHint;
     else if (k === 'm' && AU) AU.setMuted(!AU.muted);
-    else if (k === 'n' || k === 'enter') advance();
-    else if (k === ']') startLevel(levelIndex + 1);
-    else if (k === '[') startLevel(levelIndex - 1);
+    else if (k === 'n' || k === 'enter' || k === ' ') advance();
+    else if (k === ']') { if (run) { const z = RUN.zones[run.zi]; if (run.ci + 1 < z.chambers.length) startChamber(run.zi, run.ci + 1, sim.M + sim.saved, sim.state); else if (run.zi + 1 < RUN.zones.length) startChamber(run.zi + 1, 0, sim.M + sim.saved, sim.state); } else startLevel(levelIndex + 1); }
+    else if (k === '[') { if (run) { if (run.ci > 0) startChamber(run.zi, run.ci - 1, 22, sim.state); } else startLevel(levelIndex - 1); }
     else if (k === 'escape' || k === 'l') { if (levelIndex >= builtinCount) { e.preventDefault(); location.href = 'editor.html?edit=' + (levelIndex - builtinCount); } }
     if (k.startsWith('arrow') || k === ' ') e.preventDefault();
   });
@@ -79,7 +118,7 @@
 
   canvas.addEventListener('pointerdown', (e) => {
     if (AU) AU.start();
-    if (sim.status !== 'play') { advance(); return; }
+    if (sim.status !== 'play' || (run && run.done)) { advance(); return; }
     swipe.id = e.pointerId; swipe.on = true; swipe.x0 = swipe.x = e.clientX; swipe.y0 = swipe.y = e.clientY;
     try { canvas.setPointerCapture(e.pointerId); } catch (err) { /* ignore */ }
   });
@@ -87,8 +126,8 @@
   function endSwipe(e, commit) {
     if (swipe.id !== e.pointerId) return;
     swipe.x = e.clientX; swipe.y = e.clientY;
-    const k = commit ? swipeKey() : null; swipe.id = null; swipe.on = false;
-    if (k) doKey(k);
+    const k = commit ? swipeKey() : null, tap = commit && Math.hypot(swipe.x - swipe.x0, swipe.y - swipe.y0) < 12; swipe.id = null; swipe.on = false;
+    if (k) doKey(k); else if (tap && run && sim.ready) goOn();     // a tap (not a swipe) while the read-out is open: go on
   }
   canvas.addEventListener('pointerup', (e) => endSwipe(e, true)); canvas.addEventListener('pointercancel', (e) => endSwipe(e, false));
   canvas.addEventListener('contextmenu', (e) => e.preventDefault());
@@ -182,6 +221,12 @@
   }
   // a drain: dark while it is hungry, paler as it fills; tinted by the charge it swallowed (which nudges like charges aside)
   function drawDrain(z, t) {
+    if (z.plugged) {                                     // a stone sits in it: shut for good
+      ctx.fillStyle = 'rgba(120,120,135,0.35)'; ctx.fillRect(z.x, z.y, z.w, z.h); ctx.strokeStyle = 'rgba(200,200,215,0.6)'; ctx.strokeRect(z.x, z.y, z.w, z.h);
+      ctx.fillStyle = '#c9a56a'; ctx.beginPath(); ctx.arc(z.x + z.w / 2, z.y + z.h / 2, Math.min(z.plugged.r || 14, Math.min(z.w, z.h) / 2), 0, 6.2832); ctx.fill();
+      ctx.fillStyle = 'rgba(220,210,190,0.9)'; ctx.font = '11px system-ui'; ctx.textAlign = 'center'; ctx.fillText('PLUGGED', z.x + z.w / 2, z.y - 6); ctx.textAlign = 'left';
+      return;
+    }
     const cap = z.cap == null ? S.CFG.DRAIN_CAP : z.cap, f = cap > 0 ? Math.min(1, (z.fill || 0) / cap) : 0, fl = z.flash || 0, full = cap > 0 && f > 0.85;
     const qc = Math.abs(z.q || 0) > 0.3 ? (z.q > 0 ? '255,106,85' : '74,163,255') : null;
     ctx.save(); ctx.shadowColor = '#ff4a3c'; ctx.shadowBlur = (1 - f) * 16 + 18 * fl;
@@ -216,6 +261,23 @@
     ctx.restore(); ctx.lineWidth = 1;
     ctx.strokeStyle = 'rgba(190,150,255,0.3)'; ctx.setLineDash([6, 6]); ctx.strokeRect(z.x, z.y, z.w, z.h); ctx.setLineDash([]);
     ctx.fillStyle = 'rgba(210,185,255,0.8)'; ctx.font = '600 11px system-ui'; ctx.fillText('MAGNET', z.x + 8, z.y + 16);
+  }
+  // a charged wall (a plate): red for +, blue for −, its sign repeated along it, and a haze over the water it reaches. A plate that flips on a beat
+  // pulses as the beat comes round, and its marks show the sign it is about to take.
+  function drawPlate(w, t) {
+    const sg = S.plateSign(sim, w), c = sg > 0 ? '255,106,85' : '74,163,255', R = S.CFG.PLATE_R * 0.6, horiz = w.w > w.h;
+    let pu = 0;
+    if (w.beat) { const ph = (sim.t / w.beat) % 1; pu = ph > 0.8 ? (ph - 0.8) / 0.2 : 0; }
+    ctx.fillStyle = 'rgba(' + c + ',' + (0.35 + 0.4 * pu) + ')'; ctx.fillRect(w.x, w.y, w.w, w.h);
+    const g = horiz ? ctx.createLinearGradient(0, w.y - R, 0, w.y + w.h + R) : ctx.createLinearGradient(w.x - R, 0, w.x + w.w + R, 0);
+    const e = R / ((horiz ? w.h : w.w) + 2 * R);
+    g.addColorStop(0, 'rgba(' + c + ',0)'); g.addColorStop(e, 'rgba(' + c + ',0.10)'); g.addColorStop(1 - e, 'rgba(' + c + ',0.10)'); g.addColorStop(1, 'rgba(' + c + ',0)');
+    ctx.fillStyle = g; if (horiz) ctx.fillRect(w.x, w.y - R, w.w, w.h + 2 * R); else ctx.fillRect(w.x - R, w.y, w.w + 2 * R, w.h);
+    ctx.fillStyle = 'rgba(255,255,255,0.9)'; ctx.font = '700 13px system-ui'; ctx.textAlign = 'center';
+    const mark = sg > 0 ? '+' : '−';
+    if (horiz) for (let xx = w.x + 20; xx < w.x + w.w - 8; xx += 48) ctx.fillText(mark, xx, w.y + w.h / 2 + 5);
+    else for (let yy = w.y + 22; yy < w.y + w.h - 8; yy += 48) ctx.fillText(mark, w.x + w.w / 2, yy);
+    ctx.textAlign = 'left';
   }
   // a core: a small bright body in the colour of the state it opens, with that state's letter; carried, it rides in your cloud
   function drawCore(x, y, grants, t, carried, stray) {
@@ -362,7 +424,7 @@
         const pulse = 0.5 + 0.5 * Math.sin(t * 2.5);
         ctx.fillStyle = 'rgba(80,255,160,' + (0.10 + 0.08 * pulse) + ')'; ctx.fillRect(z.x, z.y, z.w, z.h);
         ctx.strokeStyle = 'rgba(80,255,160,0.8)'; ctx.lineWidth = 2; ctx.strokeRect(z.x, z.y, z.w, z.h); ctx.lineWidth = 1;
-        ctx.fillStyle = 'rgba(120,255,190,0.9)'; ctx.font = '13px system-ui'; ctx.fillText('EXIT' + (L.needMass ? ' · save ' + L.needMass : ''), z.x + 10, z.y + z.h - 10);
+        ctx.fillStyle = 'rgba(120,255,190,0.9)'; ctx.font = '13px system-ui'; ctx.fillText((run ? 'READ-OUT' : 'EXIT') + (z.label ? ' · ' + z.label : '') + (sim.need ? ' · ' + sim.need : ''), z.x + 10, z.y + z.h - 10);
       }
     }
     for (const w of sim.walls) {
@@ -371,14 +433,17 @@
       if (w.kind === 'membrane') {
         const f = w.filter, blk = f.mode === 'block';
         const col = { plus: '#ff6a55', minus: '#4aa3ff', charged: '#e8eefc', heavy: '#b48cff', tiny: '#ffb347', fits: '#9ec5ff' }[f.kind] || '#fff';
-        const word = { plus: '+', minus: '−', charged: 'CHARGED', heavy: 'HEAVY', tiny: 'TINY', fits: '' }[f.kind];
+        const word = { plus: '+', minus: '−', charged: 'CHARGED', heavy: 'HEAVY', tiny: 'TINY', fits: 'SMALL' }[f.kind];
         const shimmer = 0.5 + 0.5 * Math.sin(t * 3 + w.y * 0.02), fl = w.flash || 0;
         ctx.fillStyle = rgba(col, (blk ? 0.10 : 0.16) + 0.10 * shimmer + 0.35 * fl); ctx.fillRect(w.x, w.y, w.w, w.h);
         ctx.save(); ctx.beginPath(); ctx.rect(w.x, w.y, w.w, w.h); ctx.clip(); ctx.strokeStyle = rgba(col, 0.5 + 0.4 * fl); ctx.beginPath();
         for (let k = -w.h; k < w.h + w.w; k += blk ? 10 : 18) { ctx.moveTo(w.x + k, w.y); ctx.lineTo(w.x + k + (blk ? w.h : 0), w.y + w.h); if (!blk) { ctx.moveTo(w.x + k + w.w, w.y); ctx.lineTo(w.x + k + w.w, w.y + w.h); } }
         ctx.stroke(); ctx.restore();
         ctx.strokeStyle = rgba(col, 0.9); ctx.lineWidth = 2; ctx.setLineDash(blk ? [] : [6, 5]); ctx.strokeRect(w.x, w.y, w.w, w.h); ctx.setLineDash([]); ctx.lineWidth = 1;
-        if (word) { ctx.fillStyle = rgba(col, 0.95); ctx.font = '700 12px system-ui'; ctx.textAlign = 'center'; ctx.fillText(blk ? 'NO ' + word : word + ' ONLY', w.x + w.w / 2, w.y - 10); ctx.textAlign = 'left'; }
+        if (f.kind === 'fits') {                             // a sieve: a grid of posts; only small particles slip between them
+          ctx.fillStyle = rgba(col, 0.9); for (let xx = w.x + 4; xx < w.x + w.w - 2; xx += 14) for (let yy = w.y + 4; yy < w.y + w.h - 2; yy += 14) ctx.fillRect(xx, yy, 4, 4);
+        }
+        if (word) { ctx.fillStyle = rgba(col, 0.95); ctx.font = '700 12px system-ui'; ctx.textAlign = 'center'; ctx.fillText(f.kind === 'fits' ? 'SIEVE · small only' : blk ? 'NO ' + word : word + ' ONLY', w.x + w.w / 2, w.y - 10); ctx.textAlign = 'left'; }
       } else if (w.kind === 'ice') {
         const k = 1 - Math.min(1, w.heat / w.cap);
         ctx.fillStyle = 'rgba(150,230,255,' + (0.18 + 0.3 * k) + ')'; ctx.fillRect(w.x, w.y, w.w, w.h);
@@ -394,6 +459,7 @@
           for (let yy = w.y + 24; yy < w.y + w.h - 8; yy += 56) ctx.fillText(w.q > 0 ? '+' : '−', w.x + w.w / 2, yy);
           ctx.textAlign = 'left';
         }
+        if (w.plate) drawPlate(w, t);
         ctx.strokeStyle = w.q ? 'rgba(' + (w.q > 0 ? '255,106,85' : '74,163,255') + ',0.55)' : '#2f3b58'; ctx.strokeRect(w.x, w.y, w.w, w.h);
       }
     }
@@ -451,7 +517,10 @@
   // where you will go: the current state as a soft dotted line; while you hold (slow time) every option is shown
   function drawPreview() {
     if (!preview || sim.status !== 'play') return;
-    const line = (pts, color, alpha, dash, label) => {
+    const age = sim.t - previewAt;   // the paths were worked out a little while ago: start them from the cloud, at the point it has reached by now
+    const line = (all, color, alpha, dash, label) => {
+      const k = all.findIndex((p) => p.t >= age); if (k < 0) return;
+      const pts = [{ x: sim.cx, y: sim.cy }].concat(all.slice(k));
       if (pts.length < 2) return;
       ctx.save(); ctx.strokeStyle = rgba(color, alpha); ctx.lineWidth = 3; ctx.lineCap = 'round'; ctx.setLineDash(dash);
       ctx.beginPath(); ctx.moveTo(pts[0].x, pts[0].y); for (const p of pts) ctx.lineTo(p.x, p.y); ctx.stroke(); ctx.setLineDash([]);
@@ -462,12 +531,30 @@
     line(preview.stay, STATES[sim.state].color, 0.3 + 0.3 * slow, [2, 9], slow > 0.3 ? 'stay' : '');
     if (slow > 0.05) preview.opts.forEach((o) => line(o.pts, STATES[o.state].color, 0.65 * slow, [], o.key.toUpperCase() + ' ' + STATES[o.state].name));
   }
-  function refreshPreview() {
+  // The predicted paths are worked out a little at a time: a few steps of each path per frame, within a small time budget, and shown when all are done.
+  // (Simulating 4 s ahead for every option in one go took 100–250 ms on the bigger levels: a visible hitch a few times a second.)
+  let pjob = null;
+  const PRED_SECS = 4, PRED_DT = 1 / 30, PRED_EVERY = 0.15, PRED_BUDGET = 4;   // ms of each frame the preview may use
+  function startPreview() {
     const edges = S.availableEdges(sim), ek = S.edgeKeys(sim);
-    preview = { stay: S.predict(sim, 4, undefined, 0.15), opts: [] };
-    for (const k of Object.keys(ek)) preview.opts.push({ key: k, state: edges[ek[k]], pts: S.predict(sim, 4, ek[k], 0.15) });
-    previewAt = sim.t;
+    const mk = (key, edge) => { const c = S.cloneSim(sim); if (edge != null) S.transition(c, edge, false); const pts = [{ x: c.cx, y: c.cy, t: 0 }]; return { key, state: edge != null ? edges[edge] : sim.state, c, pts, t: 0, nx: PRED_EVERY }; };
+    pjob = { sim, state: sim.state, at: sim.t, lines: [mk(null, null)].concat(Object.keys(ek).map((k) => mk(k, ek[k]))) };
   }
+  function advancePreview() {
+    if (!pjob) return;
+    if (pjob.sim !== sim || pjob.state !== sim.state) { pjob = null; return; }   // you changed state (or chamber) meanwhile: start again
+    const t0 = performance.now();
+    for (const L of pjob.lines) {
+      while (L.t < PRED_SECS && L.c.status === 'play') {
+        S.step(L.c, PRED_DT); L.t += PRED_DT; if (L.t >= L.nx) { L.pts.push({ x: L.c.cx, y: L.c.cy, t: L.t }); L.nx += PRED_EVERY; }
+        if (performance.now() - t0 > PRED_BUDGET) return;
+      }
+    }
+    const [st, ...opts] = pjob.lines;
+    preview = { stay: st.pts, opts: opts.map((o) => ({ key: o.key, state: o.state, pts: o.pts })) };
+    previewAt = pjob.at; pjob = null;
+  }
+  function refreshPreview() { if (!pjob) startPreview(); }
 
   // ---- HUD
   const NODE = {}; for (const k of Object.keys(S.LAYOUT)) NODE[k] = [75 + 46 * S.LAYOUT[k][0], 60 + 46 * S.LAYOUT[k][1]];
@@ -508,10 +595,11 @@
 
   function drawHUD(t) {
     const st = STATES[sim.state], L = sim.level;
-    ctx.font = '600 15px system-ui'; ctx.fillStyle = '#dbe4f5'; ctx.fillText(L.name, 16, 26);
-    ctx.font = '13px system-ui'; ctx.fillStyle = '#9aa7ba'; ctx.fillText(sim.t.toFixed(0) + ' s' + (sim.best ? ' · best ' + sim.best.toFixed(0) + ' s' : ''), 120, 26);
+    ctx.font = '600 15px system-ui'; ctx.fillStyle = '#dbe4f5'; const title = run ? RUN.zones[run.zi].name + ' · ' + L.name : L.name; ctx.fillText(title, 16, 26);
+    const tx0 = 16 + ctx.measureText(title).width + 10;   // the clock goes after the title, however long it is
+    ctx.font = '13px system-ui'; ctx.fillStyle = '#9aa7ba'; ctx.fillText(sim.t.toFixed(0) + ' s' + (sim.best ? ' · best ' + sim.best.toFixed(0) + ' s' : ''), tx0, 26);
     ctx.fillStyle = st.color; ctx.fillText(st.name + ' · ' + sim.parts.length + ' particles', 16, 46);
-    const need = L.needMass || 0, mx = Math.max(30, need * 1.3, L.start.mass * 1.2);
+    const need = sim.need || L.needMass || 0, mx = Math.max(30, need * 1.3, (sim.entryMass || L.start.mass) * 1.2);
     ctx.fillStyle = 'rgba(255,255,255,0.08)'; ctx.fillRect(16, 56, 180, 10);
     ctx.fillStyle = st.color; ctx.fillRect(16, 56, 180 * Math.min(1, sim.M / mx), 10);
     if (sim.saved > 0) { ctx.fillStyle = '#6dffb0'; const x0 = 16 + 180 * Math.min(1, sim.M / mx); ctx.fillRect(x0, 56, Math.min(196 - x0, 180 * sim.saved / mx), 10); }
@@ -546,12 +634,45 @@
       ctx.fillStyle = 'rgba(8,11,18,0.82)'; roundRect(14, by, mw + 20, bh, 8); ctx.fill();
       ctx.fillStyle = '#c3cfe5'; lines.forEach((l, i) => ctx.fillText(l, 24, by + 20 + i * 17)); ctx.globalAlpha = 1;
     }
-    if (sim.status !== 'play') {
+    if (run) drawRun();
+    if (sim.status !== 'play' && !run) {
       ctx.fillStyle = 'rgba(5,8,14,0.6)'; ctx.fillRect(0, 0, W, H); ctx.textAlign = 'center';
       ctx.font = '600 30px system-ui'; ctx.fillStyle = sim.status === 'won' ? '#6dffb0' : '#ff8a7a';
       ctx.fillText(sim.status === 'won' ? 'Level complete' : 'The swarm dissipated', W / 2, H / 2 - 10);
       ctx.font = '15px system-ui'; ctx.fillStyle = '#c8d3e8';
       ctx.fillText(sim.status === 'won' ? 'Mass ' + sim.M.toFixed(1) + ' · ' + sim.t.toFixed(1) + ' s' + (sim.newBest ? ' · new best!' : sim.best ? ' · best ' + sim.best.toFixed(1) + ' s' : '') + ' — tap or press N to play again' : 'Tap or press R to try again', W / 2, H / 2 + 22);
+      ctx.textAlign = 'left';
+    }
+  }
+  // the run: what the Conductor says (a box at the top, one line at a time), the read-out panel while stragglers come in, and the end screens
+  function drawRun() {
+    const L = sim.level, lines = L.lines || [];
+    for (let i = 0; i < lines.length; i++) {
+      const l = lines[i]; if (run.said[i] != null) continue;
+      if ((l.t != null && sim.t >= l.t) || (l.at === 'ready' && sim.ready)) run.said[i] = sim.t;
+    }
+    let cur = null, ct = -1; for (const k of Object.keys(run.said)) if (run.said[k] > ct) { ct = run.said[k]; cur = lines[k]; }
+    if (cur && sim.t - ct < 6.5 && sim.status === 'play') {
+      ctx.globalAlpha = Math.min(1, (6.5 - (sim.t - ct)) / 1.2, (sim.t - ct) * 4); ctx.font = '14px system-ui';
+      const mw = Math.min(W - 40, 560), ls = wrapLines(cur.text, mw), bh = ls.length * 19 + 34, bx = (W - mw - 24) / 2, by = W < 600 ? 150 : 76;
+      ctx.fillStyle = 'rgba(14,8,22,0.88)'; roundRect(bx, by, mw + 24, bh, 10); ctx.fill(); ctx.strokeStyle = 'rgba(214,140,255,0.55)'; ctx.stroke();
+      ctx.fillStyle = '#d68cff'; ctx.font = '700 11px system-ui'; ctx.fillText('THE CONDUCTOR', bx + 12, by + 17);
+      ctx.fillStyle = '#efe6ff'; ctx.font = '14px system-ui'; ls.forEach((t, i) => ctx.fillText(t, bx + 12, by + 36 + i * 19)); ctx.globalAlpha = 1;
+    }
+    if (sim.ready && sim.status === 'play') {                     // the read-out is open: how many are in, how many are on their way
+      const left = sim.parts.length, age = sim.t - sim.readyT, str = left ? left + ' still on their way' : 'everyone is in';
+      const txt = 'Read-out: ' + sim.saved.toFixed(0) + ' in · ' + str + ' · tap to go on' + (left ? ' (' + Math.max(0, Math.ceil(12 - age)) + ')' : '');
+      ctx.font = '600 14px system-ui'; const tw = ctx.measureText(txt).width + 28, bx = (W - tw) / 2, by = H - 150;
+      ctx.fillStyle = 'rgba(8,20,16,0.88)'; roundRect(bx, by, tw, 34, 17); ctx.fill(); ctx.strokeStyle = 'rgba(109,255,176,0.6)'; ctx.stroke();
+      ctx.fillStyle = '#bfffe0'; ctx.textAlign = 'center'; ctx.fillText(txt, W / 2, by + 22); ctx.textAlign = 'left';
+    }
+    if (sim.status === 'dead' || run.done) {
+      ctx.fillStyle = 'rgba(5,8,14,0.7)'; ctx.fillRect(0, 0, W, H); ctx.textAlign = 'center';
+      ctx.font = '600 28px system-ui'; ctx.fillStyle = run.done ? '#6dffb0' : '#ff8a7a';
+      ctx.fillText(run.done ? 'End of the Circuit, for now' : 'Reclaimed', W / 2, H / 2 - 14);
+      ctx.font = '15px system-ui'; ctx.fillStyle = '#c8d3e8';
+      const msg = run.done ? run.chambers + ' chambers · ' + run.done.mass.toFixed(0) + ' quanta left · ' + run.done.t.toFixed(0) + ' s — tap to run again' : 'Too few of you reached the read-out. Tap to go back to the checkpoint (' + RUN.zones[run.checkpoint.zi].chambers[run.checkpoint.ci].name + ').';
+      wrapLines(msg, Math.min(W - 40, 520)).forEach((ln, i) => ctx.fillText(ln, W / 2, H / 2 + 18 + i * 21));
       ctx.textAlign = 'left';
     }
   }
@@ -574,22 +695,30 @@
     const deciding = (swipe.on || keys.has('shift')) && sim.status === 'play';
     slow += ((deciding ? 1 : 0) - slow) * Math.min(1, dt * 10);
     acc += dt * (1 - 0.85 * slow);                                        // slow motion while you decide
-    while (acc >= 1 / 60) { S.step(sim, 1 / 60); if (AU) AU.drain(sim); else sim.events.length = 0; if (ghost) { if (ghost.tracer) ghost.step(1 / 60, sim); else { const gt = {}; for (const w of sim.walls) if (w.gate) gt[w.gate] = !!w.open; ghost.step(1 / 60, gt); } } acc -= 1 / 60; }
+    while (acc >= 1 / 60) { for (const p of sim.parts) { p.px = p.x; p.py = p.y; } for (const o of sim.objs) { o.px = o.x; o.py = o.y; } S.step(sim, 1 / 60); if (AU) AU.drain(sim); else sim.events.length = 0; if (ghost) { if (ghost.tracer) ghost.step(1 / 60, sim); else { const gt = {}; for (const w of sim.walls) if (w.gate) gt[w.gate] = !!w.open; ghost.step(1 / 60, gt); } } acc -= 1 / 60; }
     if (sim.status === 'play' && (!preview || sim.t - previewAt > (deciding ? 0.12 : 0.5))) refreshPreview();
+    advancePreview();
+    if (run && sim.ready && sim.status === 'play') {               // the read-out goes on by itself once nobody else is coming (or after a while)
+      const age = sim.t - sim.readyT, left = sim.parts.length, strays = sim.parts.filter((p) => p.stray).length;
+      if (left === 0 || age > 12 || (left === strays && age > 4)) goOn();
+    }
     buildButtons();
-    if (sim.status === 'won' && !sim.recorded) {
+    if (sim.status === 'won' && !sim.recorded && !run) {
       sim.recorded = true;
       if (!sim.best || sim.t < sim.best) { sim.newBest = true; sim.best = sim.t; writeBest(levelIndex, sim.t); } else sim.newBest = false;
     }
     const L = sim.level, vw = W / scale, vh = H / scale;
-    const tx = vw >= L.size.w ? L.size.w / 2 : Math.max(vw / 2, Math.min(L.size.w - vw / 2, sim.cx));
+    const tx = vw >= L.size.w ? L.size.w / 2 : Math.max(vw / 2, Math.min(L.size.w - vw / 2, sim.cx + sim.vx * 0.35));   // lean ahead, whichever way the water takes you
     const ty = vh >= L.size.h ? L.size.h / 2 : Math.max(vh / 2, Math.min(L.size.h - vh / 2, sim.cy + sim.vy * 0.35));
     cam.x += (tx - cam.x) * Math.min(1, dt * 5); cam.y += (ty - cam.y) * Math.min(1, dt * 5);
 
     ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
     ctx.fillStyle = '#05070c'; ctx.fillRect(0, 0, W, H);
     ctx.save(); ctx.translate(W / 2, H / 2); ctx.scale(scale, scale); ctx.translate(-cam.x, -cam.y);
-    drawWorld(sim.t);
+    // draw between the last two physics steps (physics runs at 60 Hz; screens at 90, 120 or 144 Hz would otherwise see the swarm stutter)
+    const al = Math.max(0, Math.min(1, acc * 60)), moved = [];
+    for (const b of sim.parts.concat(sim.objs)) if (b.px != null) { moved.push(b, b.x, b.y); b.x = b.px + (b.x - b.px) * al; b.y = b.py + (b.y - b.py) * al; }
+    try { drawWorld(sim.t); } finally { for (let i = 0; i < moved.length; i += 3) { moved[i].x = moved[i + 1]; moved[i].y = moved[i + 2]; } }
     ctx.restore();
     drawHUD(sim.t);
     if (ghost && ghostsOn && ghost.won + ghost.cycled > 0) { ctx.font = '12px system-ui'; ctx.fillStyle = 'rgba(160,175,205,0.7)'; ctx.fillText('the flow: ' + ghost.won + ' got through, ' + ghost.cycled + ' went round again', 16, H - 48); }
