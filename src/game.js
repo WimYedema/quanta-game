@@ -71,7 +71,15 @@
   const VERSION = (Q.version || '?') + (Q.versionDate ? ' · ' + Q.versionDate : '');
   function reached() { try { return parseInt(localStorage.getItem('quanta.zone') || '0', 10) || 0; } catch (e) { return 0; } }
   function noteZone(zi) { try { if (zi > reached()) localStorage.setItem('quanta.zone', String(zi)); } catch (e) { /* storage unavailable */ } }
+  // a newer version on the server? (GitHub Pages keeps the page cached for a few minutes.) The menu asks, and offers a reload that skips the cache.
+  let newer = null, checkedAt = -1e9;
+  function checkUpdate() {
+    if (location.protocol === 'file:' || performance.now() - checkedAt < (menu ? 3000 : 90000)) return; checkedAt = performance.now();
+    try { fetch('src/version.js?t=' + Date.now(), { cache: 'no-store' }).then((r) => (r.ok ? r.text() : '')).then((t) => { const m = /version:\s*'([^']+)'/.exec(t); newer = m && m[1] !== Q.version ? m[1] : null; }).catch(() => {}); } catch (e) { /* offline */ }
+  }
+  function reloadFresh() { const q = new URLSearchParams(location.search); q.set('fresh', String(Date.now())); location.replace(location.pathname + '?' + q.toString()); }
   function openMenu() {
+    checkedAt = -1e9; checkUpdate();   // opening the menu always asks
     const items = (RUN ? RUN.zones : []).map((z, zi) => ({ title: (zi + 1) + ' · ' + z.name, sub: (ZONE_BLURB[z.name] || '') + ' · ' + z.chambers.filter((c) => !c.hidden).length + ' chambers', tag: zi > reached() ? 'new' : '', go: () => startRun(zi, 0) }));
     const nc = levels.length - builtinCount;
     items.push({ title: 'Single levels', sub: builtinCount + ' levels' + (nc ? ' + ' + nc + ' of your own from the editor' : '') + ', one at a time', tag: '', go: () => { run = null; startLevel(0); } });
@@ -94,7 +102,10 @@
       return { x, y, w: bw, h: bh };
     });
     ctx.textAlign = 'center'; ctx.fillStyle = 'rgba(154,167,186,0.8)'; ctx.font = '12px system-ui';
-    ctx.fillText('tap, or press 1–' + menu.items.length + ' · Esc or a tap on the title brings this back', W / 2, top + menu.items.length * (bh + gap) + 14); ctx.fillText('version ' + VERSION, W / 2, top + menu.items.length * (bh + gap) + 34); ctx.textAlign = 'left';
+    ctx.fillText('tap, or press 1–' + menu.items.length + ' · Esc or a tap on the title brings this back', W / 2, top + menu.items.length * (bh + gap) + 14); ctx.fillText('version ' + VERSION, W / 2, top + menu.items.length * (bh + gap) + 34);
+    menu.update = null;
+    if (newer) { const uy = top + menu.items.length * (bh + gap) + 60; ctx.fillStyle = '#6dffb0'; ctx.font = '600 14px system-ui'; ctx.fillText('version ' + newer + ' is out · tap here (or U) to load it', W / 2, uy); menu.update = { y0: uy - 20, y1: uy + 10 }; }
+    ctx.textAlign = 'left';
   }
   // ---- the next chamber, beyond the read-out. Chambers are not made to tile, so it goes beside this one, on whichever side a short channel
   // can join the read-out to its way in without crossing either chamber. While the read-out is open you can see it; going on, the swarm flows along that channel.
@@ -206,11 +217,11 @@
   }
 
   window.addEventListener('keydown', (e) => {
-    if (e.repeat) return;
+    if (e.repeat || e.ctrlKey || e.metaKey || e.altKey) return;   // browser shortcuts (Ctrl-Shift-R, Cmd-R, ...) are the browser's
     const k = e.key.toLowerCase();
     keys.add(k);
     if (AU) AU.start();                                                    // sound may only start after a key or a touch
-    if (menu) { const n = parseInt(k, 10); if (n >= 1) pickMenu(n - 1); else if (k === 'escape') menu = null; else if (k === 'enter' || k === ' ') pickMenu(0); e.preventDefault(); return; }
+    if (menu) { const n = parseInt(k, 10); let used = true; if (k === 'u' && newer) reloadFresh(); else if (n >= 1 && n <= menu.items.length) pickMenu(n - 1); else if (k === 'escape') menu = null; else if (k === 'enter' || k === ' ') pickMenu(0); else used = false; if (used) e.preventDefault(); return; }   // other keys (F5, ...) are left to the browser
     if (k === 'w' || k === 'a' || k === 's' || k === 'd') doKey(k);
     else if (k === 'r') { if (run) retryCheckpoint(); else startLevel(levelIndex); }
     else if (k === 'g') ghostsOn = !ghostsOn;
@@ -228,6 +239,7 @@
 
   canvas.addEventListener('pointerdown', (e) => {
     if (AU) AU.start();
+    if (menu && menu.update && e.clientY >= menu.update.y0 && e.clientY <= menu.update.y1) { reloadFresh(); return; }
     if (menu) { const i = menu.rects.findIndex((r) => e.clientX >= r.x && e.clientX <= r.x + r.w && e.clientY >= r.y && e.clientY <= r.y + r.h); if (i >= 0) pickMenu(i); return; }
     if (e.clientY < 34 && e.clientX < 230) { openMenu(); return; }   // the title: the menu
     if (sim.status !== 'play' || (run && run.done)) { advance(); return; }
@@ -847,12 +859,12 @@
     ctx.restore();
     drawHUD(sim.t);
     if (ghost && ghostsOn && ghost.won + ghost.cycled > 0) { ctx.font = '12px system-ui'; ctx.fillStyle = 'rgba(160,175,205,0.7)'; ctx.fillText('the flow: ' + ghost.won + ' got through, ' + ghost.cycled + ' went round again', 16, H - 48); }
-    ctx.setTransform(DPR, 0, 0, DPR, 0, 0); ctx.font = '10px system-ui'; ctx.fillStyle = 'rgba(154,167,186,0.45)'; ctx.textAlign = 'right'; ctx.fillText('v' + (Q.version || '?'), W - 8, H - 6); ctx.textAlign = 'left';
+    ctx.setTransform(DPR, 0, 0, DPR, 0, 0); ctx.font = '10px system-ui'; ctx.fillStyle = 'rgba(154,167,186,0.45)'; ctx.textAlign = 'right'; if (newer) ctx.fillStyle = 'rgba(109,255,176,0.9)'; ctx.fillText(newer ? 'v' + Q.version + ' · ' + newer + ' is out (Esc)' : 'v' + (Q.version || '?'), W - 8, H - 6); checkUpdate(); ctx.textAlign = 'left';
     if (menu) drawMenu();
     ui.style.visibility = menu ? 'hidden' : '';
     requestAnimationFrame(frame);
   }
   requestAnimationFrame(frame);
 
-  window.quantaDebug = { get sim() { return sim; }, startLevel, S };
+  window.quantaDebug = { get sim() { return sim; }, get newer() { return newer; }, checkUpdate: () => { checkedAt = -1e9; checkUpdate(); }, startLevel, S };
 })();
