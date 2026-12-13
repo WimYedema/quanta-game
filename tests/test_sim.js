@@ -749,5 +749,15 @@ console.log('the run: chambers in a row');
   ok(S.closePort(cs).to === 'Leak', 'off the beat at the crack, most of the swarm falls through to Leak');
 }
 
+// ------------------------------------------------------------------ the version
+console.log('the version');
+{
+  const fs = require('fs'), path = require('path'); require('../src/version.js'); const v = globalThis.Quanta.version;
+  for (const f of ['index.html', 'editor.html']) {
+    const tags = fs.readFileSync(path.join(__dirname, '..', f), 'utf8').match(/<script src="[^"]+"/g) || [];
+    ok(tags.length && tags.every((t) => t.endsWith('?v=' + v + '"')) && tags.some((t) => t.includes('version.js')), f + ' loads every script with ?v=' + v + ', version.js included');
+  }
+}
+
 console.log(failed ? '\n' + failed + ' test(s) FAILED' : '\nall tests passed');
 process.exit(failed ? 1 : 0);

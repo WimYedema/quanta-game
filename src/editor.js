@@ -279,3 +279,5 @@
   window.addEventListener('resize', resize);
   renderSide(); resize(); fit(); draw();
 })();
+// the version, in a corner, so you can tell whether a change has arrived
+(function () { if (typeof document === 'undefined' || !window.Quanta || !window.Quanta.version) return; const d = document.createElement('div'); d.textContent = 'v' + window.Quanta.version; d.style.cssText = 'position:fixed;right:8px;bottom:6px;font:10px system-ui;color:rgba(154,167,186,0.6);pointer-events:none'; document.body.appendChild(d); })();
