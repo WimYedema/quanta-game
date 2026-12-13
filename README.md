@@ -4,7 +4,7 @@ A physics puzzle prototype: you are a swarm of charged circles. You cannot steer
 
 ## Play
 
-Open `index.html` in a browser (no build step, no server needed), or serve the folder with GitHub Pages. It opens a **menu**: start the run at a zone (Calibration, the Circuit), or play single levels (your editor levels included). The run goes chamber after chamber, keeping the particles and the state you finish each one with (see below). `index.html?level=3` opens a single level; `?run=2.1` starts the run at zone 2, chamber 1. The version shows on the menu and in the bottom-right corner; it is in `src/version.js`, and the HTML loads every script with `?v=<version>`, so bump it with each change that ships.
+Open `index.html` in a browser (no build step, no server needed), or serve the folder with GitHub Pages. It opens a **menu**: start the run at a zone (Calibration, the Circuit), or play single levels (your editor levels included). The run goes chamber after chamber, keeping the particles and the state you finish each one with (see below). `index.html?level=3` opens a single level; `?run=2.1` starts the run at zone 2, chamber 1. The version shows on the menu and in the bottom-right corner; it is in `src/version.js`, and the HTML loads every script with `?v=<version>`, so bump it with each change that ships. When a newer version is on the server, the menu (and the corner) says so: tap it, or press U on the menu, to load it past the cache. Browser shortcuts (Ctrl-Shift-R, F5, Cmd-R) are never taken by the game.
 
 | Input | Action |
 |---|---|
