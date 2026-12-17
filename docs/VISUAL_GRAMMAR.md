@@ -1,0 +1,92 @@
+# Visual grammar
+
+The rules every screen of Quanta is drawn by. The specimen sheet ([specimen/specimen.html](specimen/specimen.html)) shows each rule as allowed and forbidden cells; [specimen/composed.html](specimen/composed.html) is one phone screen built only from these parts. The editor checks the rules marked **(checked)** as you build (`src/grammar/rules.js`, tests in `tests/test_grammar.js`).
+
+Style: print, not glow. Flat ink on paper, two charge colours, information overload kept to the paper layer. References: The Designers Republic, a little art deco, a 1984 mood.
+
+## Units and colour
+
+- **g** is the grid unit. Everything sits on the grid: wall points on the half grid **(checked)**, elements on the half grid.
+- Colours, each with one owner:
+
+| Colour | Hex | Belongs to |
+|---|---|---|
+| Ink | `#16130F` | walls, mass, the current's scanlines, the frame |
+| Paper | `#EEE5D3` | open ground, channel floors, every gap |
+| Blue | `#1F4FD8` | Plus: particles, flows, shells, propaganda |
+| Orange | `#E2571E` | Minus: the same |
+| Grey | `#5B544C` | mass without charge: Dense, nuclei, stones, cargo |
+| Yellow | `#C4A600` | the hidden third: radiation, rogues, a radioactive nucleus |
+| Violet | `#7B2D9B` | the system: observers' rays, being watched, being taken |
+
+## Walls
+
+- **The wall is the building element.** A wall is a polyline: its face on the line, its back a weight away on one side. Channels are the space between walls.
+- **Weights:** razor (hairline, ≤ 4g long **(checked)**), thin ⅓g (a conduit's skin only), standard 1g, heavy 2g.
+- **Directions:** 0°, 45° and 90° only **(checked)**. **Turns:** 45° or 90° **(checked)**.
+- **Corners: face and back differ.** At every corner the face and the back get different treatments **(checked)**: round (centred inside the turn), 45° slant, or cove (a quarter circle the wrong way, centred on the corner). Round face + slanted back is the default; the black mass gathers between them.
+- **Radii:** 2g, 4g, 8g **(checked)**. A round that would collapse becomes a slant: never a square corner **(checked)**. Square corners exist only in the frame.
+- **Thickness changes:** one side stays aligned; the other steps by a 45° slant or a quarter circle (out or in). Never a square step, never both sides moving.
+- **Black mass** fills where walls come close; it is never decoration-free space and carries the ledger texture.
+
+## Channels and chambers
+
+- A **channel** is 3g to 8g wide **(checked)**. Under 3g is not a channel; 8–12g only as a closed chamber **(checked)**.
+- A **chamber** is closed by walls, up to 12g across **(checked)**. Over 12g a room stops reading as a room.
+- **Halls** are 8g: room for both flows; the camera pulls back there.
+- **Checkpoints** are round chambers, Ø 12g, blind: no rays, no ribbons, plain paper (the grid stops), the third's writing on the wall.
+- **Pipes** stand in channels and chambers: black circles Ø 2g or 4g with a paper ring; never touching a wall **(checked)**.
+
+## Flows (charge)
+
+- A flow is a **solid band** of one colour (or alternating) along a wall's back, ½g, 1g or 2g wide **(checked)**.
+- **Conduit:** a gap (⅓g) and a thin wall (⅓g) on each side. Against a main wall the main wall is the inner side. Where a flow leaves the tunnel it gets walls on both sides. **Open only where it acts on you**: membranes, valve points, grates, linings.
+- **Bends follow the same rule as walls:** the two edges of a flow get different treatments **(checked)**.
+- **Width changes only at bends:** one step at every 90° bend **(checked: no change is forbidden, skipping a step is forbidden)**; optional at 45°. Default: the outside of a bend widens, the inside narrows; a U-turn widens into the turn and narrows out of it.
+- **Alternating flows:** long blocks of blue and orange; every change is a thin dark tick with a paper gap either side. Two or three ticks on screen at most.
+- **Dead flow:** a stopped flow keeps its shape as an outline in its colour. Nothing vanishes without trace.
+- Flows are never particle lattices (tried, rejected: weaker doors, lost cusps).
+
+## Where flows act
+
+- **Lining:** the flow crosses its wall at 45° and lines the face for a stretch. Like charge is pushed away.
+- **Both faces lined in one colour:** the stretch abhors that state.
+- **Membrane:** the flow crosses the channel and does not carry on along its own wall: it turns back or runs on along the other wall. Its own colour is pushed back; everything else passes. Crosses at 90° or 45°.
+- **Grate:** a stretch of wall turned into 45° teeth. The lean says the direction: teeth lean the way particles travel. Into the wall = drain; out of the wall = source (particles hang in the grate; hit it and they come loose). Straight stretches only, one lean per grate.
+- **Valve (the transistor):** the band dips toward the channel on two arcs that meet in a sharp point at the face, like the middle of a 3. The one sanctioned exception to the bend rules. Its reach is a dashed arc on the floor; a swarm of the band's colour inside it pinches the flow, the arc goes solid, and the stop travels downstream one grid step per beat.
+- **Flip:** a flow that forks; it runs one branch at a time and jumps branch when pinched. Preferably the fork happens inside the channel at a node (a pipe) with a pocket.
+- **Pocket (capture):** a cove in a wall face that holds particles for a few beats. Its arc is the timer: one segment goes out per beat.
+- **Latch:** a pocket at a valve's point: caught particles keep the valve pinched until the timer runs out. **Razor latch:** a sealed pocket behind a razor skin; particles that slam in can never leave: permanent (∞).
+- **Doors** are made of flows: source → band → membrane → drain. Plug the drain with a stone and the flow stops; the membrane goes dead.
+- **Reach arcs** are one language for anything that reacts to you: dashed = waiting, solid = triggered, segmented = held for a while, solid with ∞ = permanent.
+- At most **three elements on one anchor point** **(checked)**.
+
+## The current
+
+- The current (what carries the swarm) is drawn as **scanlines**: one thin straight ink line across the tunnel, stopping short of both walls, moving with the current. Two or three on screen at most. A scanline may carry a count (beats to the next tick, sweep, door) — only real counts.
+- Speed is how fast the lines travel, never how they look. Still water has no line.
+- Rejected: barcodes of curved lines, moiré, ribbons (too busy).
+
+## The swarm and things
+
+- **Size is mass, colour is charge.** Plus and Minus: filled ½g discs. Dense: a 1g grey nucleus. **Ion:** the nucleus, a gap, a charge shell; shells stack for higher charge (Ion ++). A heavy Minus has an orange shell.
+- **Changing state:** print misregistration — the old colour offset behind the new, sliding into register.
+- **Reach:** the swarm's own dashed circle; outside it a particle is a stray. **Fading:** a stray wears away like print (disc, ring, hairline, gone), never a soft fade.
+- **Energy** (if it returns) is vibration, not a mark.
+- **Rogue:** flipped by the third; the third's dashed yellow ring. **Seen:** a small violet registration cross.
+- **Molecules:** two heavy particles with opposite shells share one shell (stadium shape); a third nucleus can be either charge and tips the whole. Like never binds. Too big for sieves and pockets; radiation breaks bonds.
+- **Things are bigger and rimless:** stone plain grey; cargo grey with a coloured dot; core an ink ring with a dot. Shells and rims belong only to particles.
+- No glows, no gradients, no blur.
+
+## The third, the system, the paper
+
+- **Radiation (the third):** a few growing rings from an emitter set in mass, thick near the source, thinning out. Rings ignore walls. Never a filled or hatched field.
+- **Observers (the system):** an eye in a wall casting **one** thin violet ray that sweeps on the beat across a marked arc. Walls stop rays; razor walls do not.
+- **The frame:** being chosen. The only square corners in the grammar, with crop marks. The swarm snaps to the grid in one state. A mixed swarm makes a dashed, unresolved frame (the hidden ending).
+- **Vias** go to another floor: a pipe with a plated ring (ink, paper, ink) and no teeth; floor named beside it. Lower floors show faintly through the paper.
+- **Counting:** every membrane (and a charged sieve of pipes) is a read-out: a small tally in the Minus (record) face beside it.
+- **The paper layer:** the grid, plus sparse technical marks. Propaganda in the charge colours as static **halftone** on open ground (dots that vary in size; flows are always solid and walled, so the two never mix). The third's graffiti in its upright hand, now and then.
+
+## The voices (script)
+
+See [specimen/voices.html](specimen/voices.html): a syllabary evolved from cuneiform into print. Plus speaks in the Sweep face, Minus in the Mincho face (the record face). Consonant = shape on a right-hand leg; vowel = how the leg ends; voicing = a slant joined into the top of the leg. Middle dot between words, stacked dots at a sentence end. Voices appear in script, then translate to English. The hidden third writes upright, without dots, each word starting with a single syllable; it is never translated, only transliterable.

@@ -4,39 +4,81 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Quanta · level editor</title>
+<link rel="icon" href="data:,">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@100..125,400..800&display=swap" rel="stylesheet">
 <style>
-  html, body { margin: 0; height: 100%; background: #080b12; color: #cdd6e4; font: 13px system-ui, sans-serif; }
-  #app { display: flex; height: 100%; }
-  #side { width: 340px; overflow-y: auto; padding: 12px; box-sizing: border-box; background: #0d1220; border-right: 1px solid #1f2a44; }
-  #main { flex: 1; position: relative; min-width: 0; }
-  canvas { width: 100%; height: 100%; display: block; cursor: crosshair; }
-  h3 { margin: 14px 0 6px; font-size: 12px; text-transform: uppercase; letter-spacing: .08em; color: #8da2c9; }
-  label { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 3px 0; }
-  label.check { justify-content: flex-start; }
-  input[type=number], input[type=text], select, textarea { background: #151c30; color: #e6ecf8; border: 1px solid #2a3552; border-radius: 4px; padding: 3px 5px; width: 150px; box-sizing: border-box; font: inherit; }
-  textarea { width: 100%; height: 56px; }
-  button { background: #18223b; color: #dbe4f5; border: 1px solid #34456f; border-radius: 5px; padding: 5px 9px; cursor: pointer; font: inherit; }
-  button:hover { background: #22305a; }
-  button.primary { background: #1d5a3c; border-color: #3fae7a; }
-  button.danger { border-color: #8a3a3a; }
-  .row { display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 0; }
-  .item { display: block; width: 100%; text-align: left; margin: 2px 0; }
-  .item.sel { border-color: #ffd36b; background: #2a2a18; }
-  #status { position: absolute; left: 10px; bottom: 8px; background: rgba(8,11,18,.85); padding: 4px 8px; border-radius: 4px; color: #9fb4de; }
-  #hint { position: absolute; right: 10px; top: 8px; background: rgba(8,11,18,.85); padding: 4px 8px; border-radius: 4px; color: #9fb4de; max-width: 320px; }
-  #io { width: 100%; height: 90px; font: 11px monospace; }
+  :root { --ink: #16130F; --paper: #EEE5D3; --panel: #E4DAC4; --line: rgba(22,19,15,.18); --muted: #6F665A; --plus: #1F4FD8; --minus: #E2571E; --system: #7B2D9B; --err: #D6331E; --warn: #C08A00; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: var(--paper); color: var(--ink); font: 13px/1.35 Archivo, system-ui, sans-serif; }
+  #app { display: grid; grid-template-columns: 56px 1fr 320px; grid-template-rows: 48px 1fr; height: 100%; }
+  header { grid-column: 1 / 4; display: flex; align-items: center; gap: 12px; padding: 0 12px; border-bottom: 2px solid var(--ink); background: var(--paper); }
+  .mark { font-weight: 800; font-stretch: 125%; letter-spacing: .14em; text-transform: uppercase; font-size: 12px; }
+  .mark small { font-weight: 600; color: var(--muted); letter-spacing: .1em; margin-left: 8px; }
+  header input { width: 180px; }
+  #floors { display: flex; gap: 2px; margin-left: 8px; }
+  #floors button.on { background: var(--ink); color: var(--paper); }
+  .spacer { flex: 1; }
+  #tools { border-right: 2px solid var(--ink); display: flex; flex-direction: column; gap: 2px; padding: 6px 4px; overflow-y: auto; }
+  #tools button { width: 100%; height: 40px; padding: 0; font-size: 10px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; display: flex; flex-direction: column; align-items: center; justify-content: center; line-height: 1.1; }
+  #tools button kbd { font: 600 9px Archivo, sans-serif; color: var(--muted); }
+  #tools button.on { background: var(--ink); color: var(--paper); }
+  #tools button.on kbd { color: #BDB3A0; }
+  #tools hr { width: 100%; border: 0; border-top: 1px solid var(--line); margin: 4px 0; }
+  #stage { position: relative; overflow: hidden; background: #DDD2BC; }
+  #stage svg { width: 100%; height: 100%; display: block; touch-action: none; }
+  #status { position: absolute; left: 10px; bottom: 8px; font-size: 11px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); background: rgba(238,229,211,.9); padding: 3px 7px; }
+  #hint { position: absolute; left: 10px; top: 8px; max-width: 460px; font-size: 12px; color: var(--muted); background: rgba(238,229,211,.9); padding: 4px 8px; }
+  aside { border-left: 2px solid var(--ink); overflow-y: auto; padding: 12px; background: var(--paper); }
+  h3 { margin: 14px 0 6px; font-size: 11px; font-weight: 800; font-stretch: 125%; letter-spacing: .14em; text-transform: uppercase; }
+  h3:first-child { margin-top: 0; }
+  label { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 4px 0; }
+  input, select, textarea, button { font: inherit; color: var(--ink); }
+  input[type=number], input[type=text], select { background: var(--paper); border: 1px solid var(--ink); padding: 3px 5px; width: 140px; border-radius: 0; }
+  button { background: var(--paper); border: 1px solid var(--ink); padding: 4px 9px; cursor: pointer; border-radius: 0; }
+  button:hover { background: var(--panel); }
+  .row { display: flex; flex-wrap: wrap; gap: 4px; margin: 6px 0; }
+  .corner { border-top: 1px solid var(--line); padding-top: 4px; margin-top: 4px; }
+  .muted { color: var(--muted); font-size: 12px; }
+  #findings .f { display: block; width: 100%; text-align: left; margin: 2px 0; padding: 4px 6px; border-left-width: 4px; }
+  #findings .f.error { border-left-color: var(--err); }
+  #findings .f.warn { border-left-color: var(--warn); }
+  #findings .ok { color: var(--muted); }
+  g.sel { filter: drop-shadow(0 0 0.25px #7B2D9B) drop-shadow(0 0 0.25px #7B2D9B); }
+  #file { display: none; }
 </style>
 </head>
 <body>
 <div id="app">
-  <div id="side"></div>
-  <div id="main"><canvas id="cv"></canvas><div id="hint">Drag any wall, gap edge, turret or zone directly (the cursor shows what moves). The faint cloud at the pointer is your swarm, to scale. Wheel scrolls. Up is the exit, the swarm starts near the bottom.</div><div id="status"></div></div>
+  <header>
+    <span class="mark">Quanta<small>level editor · grammar</small></span>
+    <input id="name" type="text" aria-label="Level name">
+    <div id="floors"></div>
+    <span class="spacer"></span>
+    <button id="undo" title="Undo (Ctrl-Z)">Undo</button>
+    <button id="new">New</button>
+    <button id="sample">Sample</button>
+    <button id="import">Import</button>
+    <button id="export">Export</button>
+    <input id="file" type="file" accept=".json,application/json">
+  </header>
+  <nav id="tools" aria-label="Tools"></nav>
+  <main id="stage">
+    <svg id="cv" xmlns="http://www.w3.org/2000/svg"></svg>
+    <div id="hint"></div>
+    <div id="status"></div>
+  </main>
+  <aside>
+    <div id="props"></div>
+    <h3>Rules</h3>
+    <div id="findings"></div>
+  </aside>
 </div>
-<script src="src/version.js?v=0.7.1"></script>
-<script src="src/sim.js?v=0.7.1"></script>
-<script src="src/builder.js?v=0.7.1"></script>
-<script src="src/solver.js?v=0.7.1"></script>
-<script src="src/levels.js?v=0.7.1"></script>
-<script src="src/editor.js?v=0.7.1"></script>
+<script src="src/version.js?v=0.8.0"></script>
+<script src="src/grammar/geometry.js?v=0.8.0"></script>
+<script src="src/grammar/render.js?v=0.8.0"></script>
+<script src="src/grammar/rules.js?v=0.8.0"></script>
+<script src="src/grammar/sample.js?v=0.8.0"></script>
+<script src="src/grammar/editor.js?v=0.8.0"></script>
 </body>
 </html>

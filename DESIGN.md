@@ -1,3 +1,5 @@
+> This document describes the proof of concept. The next stage is in [docs/IDEAS.md](docs/IDEAS.md) and [docs/VISUAL_GRAMMAR.md](docs/VISUAL_GRAMMAR.md).
+
 # Quanta — design brief
 
 *Working title. Status: first playable prototype (5 levels). Decisions below are the current best guess, not law.*
@@ -181,7 +183,7 @@ Tests (`npm test`) check conservation laws, the interaction rules, membranes, fi
 ## Camera and the first editor
 
 - In scrolling levels the swarm now starts about 70% down the screen (`SWARM_AT`). The sweep edge is usually below the screen, so a purple glow rises at the bottom when it gets close.
-- `src/builder.js` holds the level building blocks (`row`, `sieve`, `movingRow`, ...) and `compile(spec)`, which turns an editable list of items into a level. Custom levels use final coordinates (no compression, `custom: true`). `editor.html` + `src/editor.js` edit specs, stored in `localStorage` key `quanta.custom`.
+- `src/builder.js` holds the level building blocks (`row`, `sieve`, `movingRow`, ...) and `compile(spec)`, which turns an editable list of items into a level. Custom levels use final coordinates (no compression, `custom: true`). The PoC's editor for these specs (`src/editor.js`, `localStorage` key `quanta.custom`) is on the `legacy-poc` branch; `editor.html` on `main` is the new grammar editor (see README and docs/).
 - Gaps the editor makes visible: no per-item "can this be beaten" check yet (the test autopilot could power a button), no trait/state editing beyond which states are allowed, no free-roam levels.
 - Editor round 2: items can be dragged directly; vertical walls (solid, or doors with a filter), rows that span only part of the width, and zones with their own x/width make tunnels with different fields side by side. `startX` sets where the swarm begins. Esc/L returns from a custom level to the editor.
 

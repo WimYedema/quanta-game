@@ -1,0 +1,96 @@
+/* Quanta — the visual grammar's rules, checked on a level. Each finding: { level: 'error' | 'warn', rule, msg, at: [x, y], ref }.
+ * The forbidden cells of the specimen (docs/specimen) are the test cases: tests/test_grammar.js. */
+(function (root) {
+  'use strict';
+  const G = root.QuantaGrammar || (typeof require !== 'undefined' ? require('./geometry.js') : null);
+  const C = G.C, v = G.v;
+  const deg = (r) => Math.round(r * 180 / Math.PI);
+  const near = (a, b, e = 1e-6) => Math.abs(a - b) <= e;
+  const onHalfGrid = (x) => near(x * 2, Math.round(x * 2), 1e-6);
+
+  function checkPolyline(o, kind, out) {
+    const V = o.pts, name = kind === 'wall' ? 'Wall' : 'Flow';
+    if (kind === 'wall') for (const p of V) if (!onHalfGrid(p[0]) || !onHalfGrid(p[1])) { out.push({ level: 'warn', rule: 'grid', msg: `${name} point off the grid`, at: p, ref: o.id }); break; }
+    for (let i = 1; i < V.length; i++) {
+      const d = v.sub(V[i], V[i - 1]), a = Math.atan2(d[1], d[0]) * 4 / Math.PI;
+      if (v.len(d) < 1e-6) out.push({ level: 'error', rule: 'zero', msg: `${name} has a zero-length segment`, at: V[i], ref: o.id });
+      else if (!near(a, Math.round(a), 1e-6)) out.push({ level: 'error', rule: 'angle', msg: `${name} runs at a free angle: only 0°, 45° and 90° directions`, at: V[i], ref: o.id });
+    }
+    for (let i = 1; i < V.length - 1; i++) {
+      const t = Math.abs(deg(G.turnAt(V, i)));
+      if (t > 91) out.push({ level: 'error', rule: 'turn', msg: `${name} turns ${t}°: corners turn 45° or 90°`, at: V[i], ref: o.id });
+    }
+  }
+
+  function check(level) {
+    const out = [];
+    for (const fl of level.floors || []) {
+      const walls = fl.walls || [], flows = fl.flows || [], items = fl.items || [];
+
+      for (const w of walls) {
+        checkPolyline(w, 'wall', out);
+        (w.corners || []).forEach((c, i) => {
+          const at = w.pts[i + 1]; if (!at) return;
+          if ((c.face || 'R') === (c.back || 'S')) out.push({ level: 'error', rule: 'same-faces', msg: 'Face and back of a wall treated alike at a corner: they must differ', at, ref: w.id });
+          if (((c.face || 'R') === 'R' || (c.back || 'S') === 'R') && c.R === 0) out.push({ level: 'error', rule: 'square', msg: 'A square corner: only the frame is square', at, ref: w.id });
+          if (c.R != null && c.R !== 0 && !C.RADII.includes(c.R)) out.push({ level: 'warn', rule: 'radius', msg: `Arc radius ${c.R}g: use 2g, 4g or 8g`, at, ref: w.id });
+        });
+        if (w.weight === 'razor') {
+          let L = 0; for (let i = 1; i < w.pts.length; i++) L += v.len(v.sub(w.pts[i], w.pts[i - 1]));
+          if (L > C.RAZOR_MAX + 1e-6) out.push({ level: 'error', rule: 'razor', msg: `Razor wall ${L.toFixed(1)}g long: razor stretches are ${C.RAZOR_MAX}g at most`, at: w.pts[0], ref: w.id });
+        }
+      }
+
+      // channel widths: parallel faces of different walls that face each other
+      const faces = [];
+      for (const w of walls) for (let i = 1; i < w.pts.length; i++) { const a = w.pts[i - 1], b = w.pts[i], u = v.unit(v.sub(b, a)); faces.push({ w, a, b, u, n: v.mul(v.rnorm(u), -(w.side || 1)) }); } // n: the way the face looks
+      for (let i = 0; i < faces.length; i++) for (let j = i + 1; j < faces.length; j++) {
+        const A = faces[i], B = faces[j]; if (A.w === B.w || A.w.weight === 'razor' || B.w.weight === 'razor') continue;
+        if (Math.abs(v.cross(A.u, B.u)) > 1e-6) continue;                      // not parallel
+        const d = v.dot(v.sub(B.a, A.a), A.n); if (d <= 1e-6) continue;          // B must lie in front of A's face
+        if (v.dot(B.n, A.n) > -0.99) continue;                                   // and look back at it
+        const pa = [v.dot(A.a, A.u), v.dot(A.b, A.u)].sort((x, y) => x - y), pb = [v.dot(B.a, A.u), v.dot(B.b, A.u)].sort((x, y) => x - y);
+        const ov = Math.min(pa[1], pb[1]) - Math.max(pa[0], pb[0]); if (ov < 1) continue;
+        const mid = v.add(v.add(A.a, v.mul(A.u, (Math.max(pa[0], pb[0]) + ov / 2) - v.dot(A.a, A.u))), v.mul(A.n, d / 2));
+        if (d > C.CHANNEL.chamber + 1e-6 && A.w.chamber && A.w.chamber === B.w.chamber) out.push({ level: 'error', rule: 'too-big', msg: `Chamber ${+d.toFixed(2)}g across: over ${C.CHANNEL.chamber}g a room stops reading as a room`, at: mid, ref: A.w.id });
+        if (d < C.CHANNEL.min - 1e-6) out.push({ level: 'error', rule: 'narrow', msg: `Channel ${+d.toFixed(2)}g wide: under ${C.CHANNEL.min}g is not a channel`, at: mid, ref: A.w.id });
+        else if (d > C.CHANNEL.max + 1e-6 && d <= C.CHANNEL.chamber + 1e-6 && !(A.w.chamber || B.w.chamber)) out.push({ level: 'warn', rule: 'chamber-only', msg: `${+d.toFixed(2)}g between walls: only as a closed chamber`, at: mid, ref: A.w.id });
+      }
+
+      for (const f of flows) {
+        checkPolyline(f, 'flow', out);
+        const ws = G.flowWidths(f);
+        ws.forEach((w, i) => { if (!C.FLOW_WIDTHS.includes(w)) out.push({ level: 'error', rule: 'flow-width', msg: `Flow ${w}g wide: flows are ½g, 1g or 2g`, at: f.pts[i], ref: f.id }); });
+        for (let i = 1; i < f.pts.length - 1; i++) {
+          const t = Math.abs(deg(G.turnAt(f.pts, i))), a = ws[i - 1], b = ws[i], steps = Math.abs(Math.log2(b / a));
+          if (t === 90 && near(steps, 0)) out.push({ level: 'error', rule: 'flow-bend', msg: 'Flow keeps its width at a 90° bend: it must change one step', at: f.pts[i], ref: f.id });
+          if (steps > 1 + 1e-6) out.push({ level: 'error', rule: 'flow-step', msg: 'Flow skips a width step at a bend: one step at a time', at: f.pts[i], ref: f.id });
+          const c = (f.corners || [])[i - 1] || {};
+          if ((c.inner || 'R') === (c.outer || 'S')) out.push({ level: 'error', rule: 'same-faces', msg: 'Both edges of a flow treated alike at a bend: they must differ', at: f.pts[i], ref: f.id });
+        }
+      }
+
+      // pipes and rings stand clear of walls
+      const wallShapes = walls.filter((w) => w.pts.length > 1).map((w) => ({ w, P: G.wallShape(w) }));
+      for (const it of items) {
+        const r = it.type === 'pipe' ? (it.d || 2) / 2 : it.type === 'drain' || it.type === 'source' ? (it.d || 3) / 2 : it.type === 'via' ? 1.25 : null;
+        if (r == null) continue;
+        for (const { P } of wallShapes) if (G.distToShape([it.x, it.y], P) < r + C.GAP - 1e-6) { out.push({ level: 'error', rule: 'pipe-wall', msg: 'A pipe touches a wall: it needs its paper ring', at: [it.x, it.y], ref: it.id }); break; }
+      }
+      for (const it of items) if (it.type === 'checkpoint' && it.d && it.d !== 12) out.push({ level: 'warn', rule: 'checkpoint', msg: 'Checkpoints are round chambers, Ø 12g', at: [it.x, it.y], ref: it.id });
+
+      // three elements per anchor at most
+      const pts = items.filter((it) => it.x != null && it.type !== 'text' && it.type !== 'start' && it.type !== 'checkpoint');
+      const seen = new Set();
+      for (const a of pts) {
+        if (seen.has(a.id)) continue;
+        const group = pts.filter((b) => Math.hypot(b.x - a.x, b.y - a.y) < C.ANCHOR);
+        if (group.length > C.PER_ANCHOR) { group.forEach((b) => seen.add(b.id)); out.push({ level: 'error', rule: 'anchor', msg: `${group.length} elements on one anchor point: three at most`, at: [a.x, a.y], ref: a.id }); }
+      }
+    }
+    return out;
+  }
+
+  G.rules = { check };
+  if (typeof module !== 'undefined' && module.exports) module.exports = G;
+})(typeof window !== 'undefined' ? window : globalThis);

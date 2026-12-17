@@ -1,0 +1,88 @@
+/* Quanta — draws a level (one floor) in the visual grammar, as SVG markup in grid units (1 = g).
+ * Used by the editor and by tools/render_level.js (headless previews). */
+(function (root) {
+  'use strict';
+  const G = root.QuantaGrammar || (typeof require !== 'undefined' ? require('./geometry.js') : null);
+  const C = G.C, K = C.COL;
+  const f = (v) => (Math.round(v * 1000) / 1000).toString();
+  const path = (P) => 'M' + P.map((p) => f(p[0]) + ',' + f(p[1])).join(' L') + ' Z';
+  const line = (P) => 'M' + P.map((p) => f(p[0]) + ',' + f(p[1])).join(' L');
+
+  function grid(x0, y0, x1, y1) {
+    let t = '';
+    for (let x = Math.ceil(x0); x <= x1; x++) t += `<line x1="${x}" y1="${y0}" x2="${x}" y2="${y1}" stroke="${K.ink}" stroke-width="${x % 4 ? 0.025 : 0.05}" opacity="${x % 4 ? 0.09 : 0.16}"/>`;
+    for (let y = Math.ceil(y0); y <= y1; y++) t += `<line x1="${x0}" y1="${y}" x2="${x1}" y2="${y}" stroke="${K.ink}" stroke-width="${y % 4 ? 0.025 : 0.05}" opacity="${y % 4 ? 0.09 : 0.16}"/>`;
+    return t;
+  }
+
+  const colour = (c) => (c === 'M' ? K.M : c === 'P' ? K.P : K.ink);
+
+  function flowSvg(fl) {
+    const shape = G.flowShape(fl);
+    let t = `<path d="${path(shape)}" fill="${K.paper}" stroke="${K.paper}" stroke-width="${C.GAP * 2}" stroke-linejoin="round"/>`;
+    if (fl.colour === 'A') {                       // alternating: long blocks, a thin tick at each change
+      const id = 'fa' + fl.id, per = fl.period || 12;
+      t += `<clipPath id="${id}"><path d="${path(shape)}"/></clipPath><g clip-path="url(#${id})"><path d="${path(shape)}" fill="${K.P}"/>`;
+      const pts = fl.pts, Ls = []; let acc = 0; for (let i = 1; i < pts.length; i++) { const L = G.v.len(G.v.sub(pts[i], pts[i - 1])); Ls.push([acc, L]); acc += L; }
+      for (let s = 0; s < acc; s += per) {
+        const i = Ls.findIndex(([a, L]) => s >= a && s < a + L); if (i < 0) continue;
+        const u = G.v.unit(G.v.sub(pts[i + 1], pts[i])), n = G.v.rnorm(u), p = G.v.add(pts[i], G.v.mul(u, s - Ls[i][0])), W = 3;
+        if (Math.floor(s / per) % 2 === 1) { const q = G.v.add(p, G.v.mul(u, Math.min(per, acc - s))); t += `<path d="${path([G.v.add(p, G.v.mul(n, -W)), G.v.add(q, G.v.mul(n, -W)), G.v.add(q, G.v.mul(n, W)), G.v.add(p, G.v.mul(n, W))])}" fill="${K.M}"/>`; }
+        t += `<line x1="${f(p[0] - n[0] * W)}" y1="${f(p[1] - n[1] * W)}" x2="${f(p[0] + n[0] * W)}" y2="${f(p[1] + n[1] * W)}" stroke="${K.paper}" stroke-width="${0.12 + 2 * C.GAP}"/><line x1="${f(p[0] - n[0] * W)}" y1="${f(p[1] - n[1] * W)}" x2="${f(p[0] + n[0] * W)}" y2="${f(p[1] + n[1] * W)}" stroke="${K.ink}" stroke-width="0.12"/>`;
+      }
+      t += '</g>';
+    } else t += `<path d="${path(shape)}" fill="${colour(fl.colour)}"${fl.dead ? ' fill-opacity="0"' : ''}/>` + (fl.dead ? `<path d="${path(shape)}" fill="none" stroke="${colour(fl.colour)}" stroke-width="0.13"/>` : '');
+    for (const sk of G.conduitShapes(fl)) t += `<path d="${path(sk)}" fill="${K.ink}"/>`;
+    return t;
+  }
+
+  const ITEM = {
+    start: (it) => `<circle cx="${it.x}" cy="${it.y}" r="2.6" fill="none" stroke="${K.help}" stroke-width="0.1" stroke-dasharray="0.33 0.33"/>` + [0, 1, 2, 3, 4, 5].map((k) => `<circle cx="${f(it.x + Math.cos(k * 1.05) * (k ? 1.1 : 0))}" cy="${f(it.y + Math.sin(k * 1.05) * (k ? 1.1 : 0))}" r="0.3" fill="${K.P}"/>`).join(''),
+    pipe: (it) => { const r = (it.d || 2) / 2; return `<circle cx="${it.x}" cy="${it.y}" r="${f(r + C.GAP)}" fill="${K.paper}"/><circle cx="${it.x}" cy="${it.y}" r="${f(r)}" fill="${K.ink}"/>`; },
+    drain: (it) => grateRing(it, 1),
+    source: (it) => grateRing(it, -1),
+    via: (it) => `<circle cx="${it.x}" cy="${it.y}" r="${f(1.25 + C.GAP)}" fill="${K.paper}"/><circle cx="${it.x}" cy="${it.y}" r="1.25" fill="${K.ink}"/><circle cx="${it.x}" cy="${it.y}" r="0.96" fill="${K.paper}"/><circle cx="${it.x}" cy="${it.y}" r="0.66" fill="${K.ink}"/>` + (it.to && !it.hidden ? label(it.x + 1.7, it.y - 0.9, '↓ ' + it.to) : ''),
+    observer: (it) => { const a = (it.dir || 90) * Math.PI / 180, sw = (it.sweep || 120) * Math.PI / 360, r = 1.4, L = it.reach || 6;
+      return `<path d="M${f(it.x + r * Math.cos(a - sw))},${f(it.y + r * Math.sin(a - sw))} A${r},${r} 0 0 1 ${f(it.x + r * Math.cos(a + sw))},${f(it.y + r * Math.sin(a + sw))}" fill="none" stroke="${K.system}" stroke-width="0.08" stroke-dasharray="0.18 0.25"/>`
+        + `<line x1="${it.x}" y1="${it.y}" x2="${f(it.x + L * Math.cos(a))}" y2="${f(it.y + L * Math.sin(a))}" stroke="${K.system}" stroke-width="0.15"/>`
+        + `<g transform="translate(${it.x} ${it.y}) rotate(${(it.dir || 90) - 90})"><path d="M-1.1,0 Q0,0.92 1.1,0 Q0,-0.33 -1.1,0 Z" fill="${K.paper}"/><circle cx="0" cy="0.2" r="0.28" fill="${K.ink}"/></g>`; },
+    emitter: (it) => [0, 1, 2].map((k) => `<circle cx="${it.x}" cy="${it.y}" r="${f(1.6 + k * 2.4)}" fill="none" stroke="${K.third}" stroke-width="${[0.18, 0.12, 0.07][k]}"/>`).join('') + `<circle cx="${it.x}" cy="${it.y}" r="0.6" fill="${K.third}" stroke="${K.ink}" stroke-width="0.16"/>`,
+    checkpoint: (it) => { const r = (it.d || 12) / 2; let t = `<circle cx="${it.x}" cy="${it.y}" r="${r + 2}" fill="${K.ink}"/><circle cx="${it.x}" cy="${it.y}" r="${r}" fill="${K.paper}"/>`;
+      for (const e of it.entries || []) { const a = e * Math.PI / 180, u = [Math.cos(a), Math.sin(a)], n = [-u[1], u[0]], P = (s2, k) => [it.x + u[0] * s2 + n[0] * k, it.y + u[1] * s2 + n[1] * k]; t += `<path d="${path([P(r - 0.5, -1.5), P(r + 2.6, -1.5), P(r + 2.6, 1.5), P(r - 0.5, 1.5)])}" fill="${K.paper}"/>`; }
+      return t; },
+    stone: (it) => `<circle cx="${it.x}" cy="${it.y}" r="0.85" fill="${K.dense}"/>`,
+    cargo: (it) => `<circle cx="${it.x}" cy="${it.y}" r="0.95" fill="${K.dense}"/><circle cx="${it.x}" cy="${it.y}" r="0.3" fill="${colour(it.charge || 'P')}"/>`,
+    core: (it) => `<circle cx="${it.x}" cy="${it.y}" r="0.58" fill="none" stroke="${K.ink}" stroke-width="0.16"/><circle cx="${it.x}" cy="${it.y}" r="0.2" fill="${K.ink}"/>`,
+    grate: (it) => { const L = it.len || 4, h = it.depth || 1, vert = it.dir === 'v', k = it.lean || 1; let t = `<g transform="translate(${it.x} ${it.y}) rotate(${vert ? 90 : 0})"><rect x="0" y="${-h}" width="${L}" height="${h}" fill="${colour(it.colour || 'M')}"/>`;
+      for (let x = 0; x < L - 0.01; x += 2 / 3) t += k > 0 ? `<path d="M${f(x)},0 L${f(x + 1 / 3)},0 L${f(x + 1 / 3 + h * 2 / 3)},${-h} L${f(x + h * 2 / 3)},${-h} Z" fill="${K.ink}"/>` : `<path d="M${f(x + h * 2 / 3)},0 L${f(x + h * 2 / 3 + 1 / 3)},0 L${f(x + 1 / 3)},${-h} L${f(x)},${-h} Z" fill="${K.ink}"/>`;
+      return t + '</g>'; },
+    text: (it) => `<text x="${it.x}" y="${it.y}" font-family="Archivo, sans-serif" font-stretch="125%" font-weight="700" font-size="${it.size || 1}" letter-spacing="0.1" fill="${it.colour === 'P' ? K.P : it.colour === 'M' ? K.M : it.colour === 'T' ? K.third : '#8A8070'}">${String(it.text || '').replace(/[<&]/g, (c) => (c === '<' ? '&lt;' : '&amp;'))}</text>`,
+  };
+  function grateRing(it, lean) {
+    const r = (it.d || 3) / 2, ri = r * 0.55, n = 14, col = colour(it.colour || (lean > 0 ? 'M' : 'P'));
+    let t = `<circle cx="${it.x}" cy="${it.y}" r="${f(r + C.GAP)}" fill="${K.paper}"/><circle cx="${it.x}" cy="${it.y}" r="${f(r)}" fill="${K.ink}"/><circle cx="${it.x}" cy="${it.y}" r="${f(r - 0.16)}" fill="${col}"/>`;
+    for (let k = 0; k < n; k++) { const a = k * 2 * Math.PI / n, w = Math.PI / n * 0.9, tw = lean * 0.5, P = (rr, aa) => `${f(it.x + rr * Math.cos(aa))},${f(it.y + rr * Math.sin(aa))}`; t += `<path d="M${P(r, a)} L${P(r, a + w)} L${P(ri, a + w + tw)} L${P(ri, a + tw)} Z" fill="${K.ink}"/>`; }
+    return t + `<circle cx="${it.x}" cy="${it.y}" r="${f(ri)}" fill="${K.ink}"/>`;
+  }
+  const label = (x, y, s) => `<text x="${f(x)}" y="${f(y)}" font-family="Archivo, sans-serif" font-stretch="125%" font-weight="700" font-size="0.62" letter-spacing="0.1" fill="${K.ink}">${s}</text>`;
+
+  /* svg markup for one floor. opts: { box:[x0,y0,x1,y1], grid:true, below: floor (drawn faintly), sel: id, marks: [{at:[x,y], level}] } */
+  function floorSvg(floor, opts = {}) {
+    const [x0, y0, x1, y1] = opts.box || [0, 0, 32, 70];
+    let t = `<rect x="${x0}" y="${y0}" width="${x1 - x0}" height="${y1 - y0}" fill="${K.paper}"/>`;
+    if (opts.grid !== false) t += grid(x0, y0, x1, y1);
+    if (opts.below) t += `<g opacity="0.13">${(opts.below.walls || []).map((w) => `<path d="${path(G.wallShape(w))}" fill="${K.ink}"/>`).join('')}</g>`;
+    const items = floor.items || [];
+    for (const it of items.filter((i) => i.type === 'mass' && i.pts && i.pts.length > 2)) t += wrap(it, `<path d="${path(it.pts)}" fill="${K.ink}"/>`, opts);
+    for (const it of items.filter((i) => i.type === 'checkpoint')) t += wrap(it, ITEM.checkpoint(it), opts);
+    for (const w of floor.walls || []) if (w.pts.length > 1) t += wrap(w, `<path d="${path(G.wallShape(w))}" fill="${K.ink}"/>`, opts);
+    for (const fl of floor.flows || []) if (fl.pts.length > 1) t += wrap(fl, flowSvg(fl), opts);
+    for (const it of items.filter((i) => i.type !== 'checkpoint' && i.type !== 'mass')) if (ITEM[it.type]) t += wrap(it, ITEM[it.type](it), opts);
+    for (const m of opts.marks || []) t += `<circle cx="${f(m.at[0])}" cy="${f(m.at[1])}" r="1.2" fill="none" stroke="${m.level === 'error' ? '#D6331E' : '#C08A00'}" stroke-width="0.18"/>`;
+    return t;
+  }
+  const wrap = (o, inner, opts) => `<g data-id="${o.id}"${opts.sel === o.id ? ' class="sel"' : ''}>${inner}</g>`;
+
+  G.render = { floorSvg, grid, path, line, ITEM };
+  if (typeof module !== 'undefined' && module.exports) module.exports = G;
+})(typeof window !== 'undefined' ? window : globalThis);
