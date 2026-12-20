@@ -17,7 +17,7 @@
 
   const colour = (c) => (c === 'M' ? K.M : c === 'P' ? K.P : K.ink);
 
-  function flowSvg(fl, walls = []) {
+  function flowSvg(fl, walls = [], items = []) {
     const shape = G.flowShape(fl);
     let t = `<path d="${path(shape)}" fill="${K.paper}" stroke="${K.paper}" stroke-width="${C.GAP * 2}" stroke-linejoin="round"/>`;
     if (fl.colour === 'A') {                       // alternating: long blocks, a thin tick at each change
@@ -30,7 +30,7 @@
       }
       t += '</g>';
     } else t += `<path d="${path(shape)}" fill="${colour(fl.colour)}"${fl.dead ? ' fill-opacity="0"' : ''}/>` + (fl.dead ? `<path d="${path(shape)}" fill="none" stroke="${colour(fl.colour)}" stroke-width="0.13"/>` : '');
-    for (const sk of G.conduitShapes(fl, walls)) t += `<path d="${path(sk)}" fill="${K.ink}"/>`;
+    for (const sk of G.conduitShapes(fl, walls, items)) t += `<path d="${path(sk)}" fill="${K.ink}"/>`;
     return t;
   }
 
@@ -75,7 +75,7 @@
     for (const it of items.filter((i) => i.type === 'mass' && i.pts && i.pts.length > 2)) t += wrap(it, `<path d="${path(it.pts)}" fill="${K.ink}"/>`, opts);
     for (const it of items.filter((i) => i.type === 'checkpoint')) t += wrap(it, ITEM.checkpoint(it), opts);
     for (const w of floor.walls || []) if (w.pts.length > 1) t += wrap(w, `<path d="${path(G.wallShape(w))}" fill="${K.ink}"/>`, opts);
-    for (const fl of floor.flows || []) if (fl.pts.length > 1) t += wrap(fl, flowSvg(fl, floor.walls || []), opts);
+    for (const fl of floor.flows || []) if (fl.pts.length > 1) t += wrap(fl, flowSvg(fl, floor.walls || [], items), opts);
     for (const it of items.filter((i) => i.type !== 'checkpoint' && i.type !== 'mass')) if (ITEM[it.type]) t += wrap(it, ITEM[it.type](it.type === 'grate' ? Object.assign({}, it, { bridge: G.grateBridge(it, floor.flows || []) }) : it), opts);
     for (const m of opts.marks || []) t += `<circle cx="${f(m.at[0])}" cy="${f(m.at[1])}" r="1.2" fill="none" stroke="${m.level === 'error' ? '#D6331E' : '#C08A00'}" stroke-width="0.18"/>`;
     return t;

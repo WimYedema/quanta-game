@@ -32,7 +32,7 @@ Open `editor.html`. Walls are polylines drawn on the grid at 0°, 45° and 90° 
 | Key | Tool |
 |---|---|
 | V / H | select / pan (or two-finger slide, Space-drag, middle-drag); pinch or Ctrl+wheel zooms |
-| W / F / M | wall / flow / mass: click points, Enter or double-click finishes, Esc cancels, Backspace removes the last point |
+| W / F / M | wall / flow / mass: click points, Enter or double-click finishes, Esc cancels, Backspace removes the last point; a flow snaps to a ⅓g gap from the wall or grate beside it and its end to a grate's end (hold Alt not to) |
 | P D S I G | pipe, drain, source, via, grate |
 | O E K | observer, the third's emitter, checkpoint |
 | T A R B X | stone, cargo, core, start, text |

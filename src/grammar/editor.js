@@ -34,7 +34,7 @@
     select: 'Click to select; drag to move; drag a square handle to move a point. Delete removes. Two-finger slide pans, pinch zooms; Space-drag also pans.',
     hand: 'Drag to pan. Pinch (or Ctrl+wheel) zooms.',
     wall: 'Click to add points: walls run at 0°, 45° or 90° on the grid. Enter or double-click finishes, Esc cancels. The back goes on the side set in the panel.',
-    flow: 'Click to add points along a wall, a gap away. Widths step at 90° bends by themselves. Enter or double-click finishes.',
+    flow: 'Click to add points along a wall: a straight stretch snaps to a ⅓g gap from the wall or grate beside it, and its end to a grate\'s end (hold Alt not to). Widths step at 90° bends by themselves. Enter or double-click finishes.',
     mass: 'Click the corners of a black mass. Enter finishes.',
   };
   const ITEM_DEFAULTS = {
@@ -77,6 +77,50 @@
     return [Math.round(out[0] * 1e6) / 1e6, Math.round(out[1] * 1e6) / 1e6];
   }
 
+  /* Flows snap to what they run beside: a straight segment moves across itself so its band sits a gap (⅓g) from a wall or grate
+   * (sliding the corner it starts from along the segment before, or moving the whole segment if it is the first), and its end
+   * stops flush with a grate's end. Hold Alt to place without it. */
+  let noSnap = false;
+  const r6 = (p) => p.map((x) => Math.round(x * 1e6) / 1e6);
+  function flowSnapDraft(pts, side) {
+    if (noSnap || pts.length < 2) return pts;
+    const P = pts.map(r6), n = P.length, ws = autoWidths(P), guides = G.guides(floor());
+    const a = P[n - 2], b = P[n - 1], u = G.v.unit(G.v.sub(b, a)), across = Math.abs(u[0]) < 1e-5 ? 0 : 1;
+    const s = G.flowSnapAcross({ a, b, side, w: ws[n - 2] }, guides);
+    if (s && s.dist > 1e-9) {
+      if (n === 2) { a[across] += s.shift; b[across] += s.shift; }
+      else {                                                    // slide the corner along the segment before, keeping its angle
+        const before = G.v.unit(G.v.sub(a, P[n - 3]));
+        if (Math.abs(before[across]) > 1e-6) {
+          const a2 = G.v.add(a, G.v.mul(before, s.shift / before[across]));
+          if (G.v.dot(G.v.sub(a2, P[n - 3]), before) > 0.3) { P[n - 2] = a2; b[across] += s.shift; }
+        }
+      }
+    }
+    const A = P[n - 2], e = G.flowSnapEnd({ a: A, b, side, w: ws[n - 2] }, b, guides);
+    if (e != null) { const b2 = b.slice(); b2[1 - across] = e; if (G.v.dot(G.v.sub(b2, A), u) > 0.3) P[n - 1] = b2; }
+    return P.map(r6);
+  }
+  // a whole flow being moved: the smallest shift on each axis that puts one of its straight segments a gap from a wall
+  function flowSnapMove(f) {
+    if (noSnap) return;
+    const guides = G.guides(floor()), ws = G.flowWidths(f), best = [null, null];
+    for (let i = 1; i < f.pts.length; i++) {
+      const a = f.pts[i - 1], b = f.pts[i], s = G.flowSnapAcross({ a, b, side: f.side || 1, w: ws[i - 1] }, guides); if (!s) continue;
+      const k = Math.abs(a[0] - b[0]) < 1e-5 ? 0 : 1; if (!best[k] || s.dist < best[k].dist) best[k] = s;
+    }
+    if (best[0] || best[1]) f.pts = f.pts.map((p) => r6([p[0] + (best[0] ? best[0].shift : 0), p[1] + (best[1] ? best[1].shift : 0)]));
+  }
+  // a dragged end point of a flow stops flush with a grate's end
+  function flowSnapEndVertex(f, i) {
+    if (noSnap || (i !== 0 && i !== f.pts.length - 1) || f.pts.length < 2) return;
+    const j = i === 0 ? 1 : i - 1, ws = G.flowWidths(f), seg = i === 0 ? { a: f.pts[1], b: f.pts[0], side: -(f.side || 1), w: ws[0] } : { a: f.pts[j], b: f.pts[i], side: f.side || 1, w: ws[i - 1] };
+    const u = G.v.unit(G.v.sub(seg.b, seg.a)), e = G.flowSnapEnd(seg, f.pts[i], G.guides(floor()));
+    if (e == null) return;
+    const across = Math.abs(u[0]) < 1e-5 ? 0 : 1, b2 = f.pts[i].slice(); b2[1 - across] = e;
+    if (G.v.dot(G.v.sub(b2, f.pts[j]), u) > 0.3) f.pts[i] = r6(b2);
+  }
+
   // ------------------------------------------------------------------ hit testing
   function hit(p) {
     const fl = floor(), tol = 0.7;
@@ -107,7 +151,7 @@
       o.pts.forEach((p, i) => { t += `<rect x="${p[0] - 4 / view.s}" y="${p[1] - 4 / view.s}" width="${8 / view.s}" height="${8 / view.s}" fill="${C.COL.paper}" stroke="${C.COL.system}" stroke-width="${1.5 / view.s}"/>`; });
     }
     if (draft && draft.pts.length) {
-      const pts = hover ? draft.pts.concat([hover]) : draft.pts;
+      const pts = hover ? (draft.kind === 'flow' ? flowSnapDraft(draft.pts.concat([hover]), draft.obj.side || 1) : draft.pts.concat([hover])) : draft.pts;
       if (pts.length > 1) {
         if (draft.kind === 'wall') t += `<path d="${G.render.path(G.wallShape(Object.assign({}, draft.obj, { pts, corners: cornersFor('wall', pts, draft.obj.corners) })))}" fill="${C.COL.ink}" opacity="0.55"/>`;
         if (draft.kind === 'flow') { const f = Object.assign({}, draft.obj, { pts, widths: autoWidths(pts), corners: cornersFor('flow', pts, draft.obj.corners), id: 'draft' }); t += `<path d="${G.render.path(G.flowShape(f))}" fill="${f.colour === 'M' ? C.COL.M : C.COL.P}" opacity="0.55"/>`; }
@@ -115,7 +159,8 @@
       }
       t += `<path d="${G.render.line(pts)}" fill="none" stroke="${C.COL.system}" stroke-width="${1.5 / view.s}"/>`;
     }
-    if (hover && tool !== 'select' && tool !== 'hand') t += `<circle cx="${hover[0]}" cy="${hover[1]}" r="${3 / view.s}" fill="${C.COL.system}"/>`;
+    const dot = hover && draft && draft.kind === 'flow' && draft.pts.length ? flowSnapDraft(draft.pts.concat([hover]), draft.obj.side || 1).slice(-1)[0] : hover;
+    if (hover && tool !== 'select' && tool !== 'hand') t += `<circle cx="${dot[0]}" cy="${dot[1]}" r="${3 / view.s}" fill="${C.COL.system}"/>`;
     svg.innerHTML = t;
     renderFindings(); renderProps(); renderFloors();
     statusEl.textContent = `${floor().id} · ${tool}${hover ? ` · ${+hover[0].toFixed(2)}, ${+hover[1].toFixed(2)} g` : ''} · zoom ${view.s.toFixed(0)} px/g`;
@@ -258,7 +303,7 @@
       }
     }
     svg.setPointerCapture(ev.pointerId);
-    const p = toWorld(ev);
+    const p = toWorld(ev); noSnap = ev.altKey;
     if (tool === 'hand' || space || ev.button === 1) { drag = { pan: true, sx: ev.clientX, sy: ev.clientY, vx: view.x, vy: view.y }; return; }
     if (tool === 'select') {
       const o = findObj(sel);
@@ -273,7 +318,8 @@
       if (!draft) draft = { kind: tool, pts: [], obj: tool === 'wall' ? { id: uid('w'), weight: 'std', side: 1 } : tool === 'flow' ? { id: uid('f'), colour: 'P', side: 1 } : { id: uid('m') } };
       const last = draft.pts[draft.pts.length - 1];
       if (last && Math.hypot(last[0] - pt[0], last[1] - pt[1]) < 1e-6) { if (ev.detail >= 2) finishDraft(); return; }
-      draft.pts.push(pt); if (ev.detail >= 2) finishDraft(); else render();
+      if (draft.kind === 'flow') draft.pts = flowSnapDraft(draft.pts.concat([pt]), draft.obj.side || 1); else draft.pts.push(pt);
+      if (ev.detail >= 2) finishDraft(); else render();
       return;
     }
     if (ITEM_DEFAULTS[tool]) {                                  // place an element
@@ -293,12 +339,12 @@
         gesture = g; render(); return;
       }
     }
-    const p = toWorld(ev);
+    const p = toWorld(ev); noSnap = ev.altKey;
     if (drag && drag.pan) { view.x = drag.vx - (ev.clientX - drag.sx) / view.s; view.y = drag.vy - (ev.clientY - drag.sy) / view.s; render(); return; }
-    if (drag && drag.vertex != null) { drag.obj.pts[drag.vertex] = dragVertex(drag.obj.pts, drag.vertex, p, sel.kind === 'flow' ? 1 / 3 : 0.5); save(); render(); return; }
+    if (drag && drag.vertex != null) { drag.obj.pts[drag.vertex] = dragVertex(drag.obj.pts, drag.vertex, p, sel.kind === 'flow' ? 1 / 3 : 0.5); if (sel.kind === 'flow') flowSnapEndVertex(drag.obj, drag.vertex); save(); render(); return; }
     if (drag && drag.move) {
       const q = 0.5, d = snapTo(G.v.sub(p, drag.from), q), o = drag.move, src = drag.orig;
-      if (src.pts) o.pts = src.pts.map((pt) => [pt[0] + d[0], pt[1] + d[1]]); else { o.x = src.x + d[0]; o.y = src.y + d[1]; }
+      if (src.pts) { o.pts = src.pts.map((pt) => [pt[0] + d[0], pt[1] + d[1]]); if (sel && sel.kind === 'flow') flowSnapMove(o); } else { o.x = src.x + d[0]; o.y = src.y + d[1]; }
       save(); render(); return;
     }
     if (tool === 'wall' || tool === 'flow' || tool === 'mass') { const q = tool === 'flow' ? 1 / 3 : 0.5; hover = draft && draft.pts.length && tool !== 'mass' ? constrain(draft.pts[draft.pts.length - 1], p, q) : snapTo(p, q); }

@@ -70,6 +70,16 @@
         }
       }
 
+      // a flow runs a gap (⅓g) from the walls and grates beside it, never closer
+      const guides = G.guides(fl);
+      for (const f of flows) {
+        const ws = G.flowWidths(f);
+        for (let i = 1; i < f.pts.length; i++) {
+          const seg = { a: f.pts[i - 1], b: f.pts[i], side: f.side || 1, w: ws[i - 1] }, s = G.flowSnapAcross(seg, guides, C.GAP - 0.01);
+          if (s && s.gap > 0.01 && s.gap < C.GAP - 0.01) out.push({ level: 'error', rule: 'flow-gap', msg: `Flow ${+s.gap.toFixed(2)}g from a wall: a flow keeps a ⅓g gap`, at: v.mul(v.add(seg.a, seg.b), 0.5), ref: f.id });
+        }
+      }
+
       // pipes and rings stand clear of walls
       const wallShapes = walls.filter((w) => w.pts.length > 1).map((w) => ({ w, P: G.wallShape(w) }));
       for (const it of items) {
