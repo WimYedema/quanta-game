@@ -83,6 +83,16 @@ ok(has(F([1.5, 3]), 'flow-width'), 'widths other than ½g, 1g, 2g are forbidden'
 ok(has(F([1, 2], { corners: [{ R: 2, inner: 'R', outer: 'R' }] }), 'same-faces'), 'both edges of a flow alike at a bend is forbidden');
 ok(!rules({ flows: [{ id: 'f', pts: [[0, 0], [5, 0], [10, 5]], widths: [1, 1], side: -1, corners: [{ R: 4, inner: 'R', outer: 'S' }] }] }).length, 'a flow may keep its width at 45°');
 
+console.log('alternating flows');
+{
+  const alt = G.sampleLevel().floors[0].flows.find((x) => x.colour === 'A'), area = (P) => Math.abs(P.reduce((a, p, i) => a + G.v.cross(p, P[(i + 1) % P.length]), 0)) / 2;
+  const band = area(G.flowShape(alt));
+  for (const per of [4, 11, 13]) {
+    const { blocks, ticks } = G.flowBlocks(alt, per), sum = blocks.reduce((a, b) => a + area(b.shape), 0);
+    ok(Math.abs(sum - band) < band * 0.005 && ticks.length === blocks.length - 1, `blocks of ${per}g tile the band round its corners (${sum.toFixed(2)} of ${band.toFixed(2)} g²)`);
+  }
+}
+
 console.log('elements');
 ok(has({ walls: [W('a', [[0, 0], [20, 0]])], items: [{ id: 'p', type: 'pipe', x: 5, y: 1.5, d: 2 }] }, 'pipe-wall'), 'a pipe touching a wall is forbidden');
 ok(!has({ walls: [W('a', [[0, 0], [20, 0]])], items: [{ id: 'p', type: 'pipe', x: 5, y: 3, d: 2 }] }, 'pipe-wall'), 'a pipe with its paper ring is fine');

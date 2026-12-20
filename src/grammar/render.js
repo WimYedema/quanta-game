@@ -21,14 +21,12 @@
     const shape = G.flowShape(fl);
     let t = `<path d="${path(shape)}" fill="${K.paper}" stroke="${K.paper}" stroke-width="${C.GAP * 2}" stroke-linejoin="round"/>`;
     if (fl.colour === 'A') {                       // alternating: long blocks, a thin tick at each change
-      const id = 'fa' + fl.id, per = fl.period || 12;
+      const id = 'fa' + fl.id, { ticks, blocks } = G.flowBlocks(fl, fl.period || 12);
       t += `<clipPath id="${id}"><path d="${path(shape)}"/></clipPath><g clip-path="url(#${id})"><path d="${path(shape)}" fill="${K.P}"/>`;
-      const pts = fl.pts, Ls = []; let acc = 0; for (let i = 1; i < pts.length; i++) { const L = G.v.len(G.v.sub(pts[i], pts[i - 1])); Ls.push([acc, L]); acc += L; }
-      for (let s = 0; s < acc; s += per) {
-        const i = Ls.findIndex(([a, L]) => s >= a && s < a + L); if (i < 0) continue;
-        const u = G.v.unit(G.v.sub(pts[i + 1], pts[i])), n = G.v.rnorm(u), p = G.v.add(pts[i], G.v.mul(u, s - Ls[i][0])), W = 3;
-        if (Math.floor(s / per) % 2 === 1) { const q = G.v.add(p, G.v.mul(u, Math.min(per, acc - s))); t += `<path d="${path([G.v.add(p, G.v.mul(n, -W)), G.v.add(q, G.v.mul(n, -W)), G.v.add(q, G.v.mul(n, W)), G.v.add(p, G.v.mul(n, W))])}" fill="${K.M}"/>`; }
-        t += `<line x1="${f(p[0] - n[0] * W)}" y1="${f(p[1] - n[1] * W)}" x2="${f(p[0] + n[0] * W)}" y2="${f(p[1] + n[1] * W)}" stroke="${K.paper}" stroke-width="${0.12 + 2 * C.GAP}"/><line x1="${f(p[0] - n[0] * W)}" y1="${f(p[1] - n[1] * W)}" x2="${f(p[0] + n[0] * W)}" y2="${f(p[1] + n[1] * W)}" stroke="${K.ink}" stroke-width="0.12"/>`;
+      for (const b of blocks) if (b.k % 2) t += `<path d="${path(b.shape)}" fill="${K.M}" stroke="${K.M}" stroke-width="0.02"/>`;
+      for (const [a, b] of ticks) {                // a tick square across the band, run a little past both edges (the clip trims it)
+        const u = G.v.unit(G.v.sub(b, a)), p = G.v.sub(a, u), q = G.v.add(b, u), L = `x1="${f(p[0])}" y1="${f(p[1])}" x2="${f(q[0])}" y2="${f(q[1])}"`;
+        t += `<line ${L} stroke="${K.paper}" stroke-width="${0.12 + 2 * C.GAP}"/><line ${L} stroke="${K.ink}" stroke-width="0.12"/>`;
       }
       t += '</g>';
     } else t += `<path d="${path(shape)}" fill="${colour(fl.colour)}"${fl.dead ? ' fill-opacity="0"' : ''}/>` + (fl.dead ? `<path d="${path(shape)}" fill="none" stroke="${colour(fl.colour)}" stroke-width="0.13"/>` : '');
