@@ -163,6 +163,17 @@
         out.push(ring(skin(C.GAP), skin(C.GAP + C.CTW)));
       }
     }
+    // end caps: where a walled flow ends, the skin closes round the band's end, a gap away; beside a wall it runs into the wall
+    const gt = C.GAP + C.CTW, ch = C.CTW;
+    for (const [e, k, w] of [[0, 1, ws[0]], [n, n - 1, ws[n - 1]]]) {
+      if (cond[Math.min(e, k)] === 'none' || len(sub(V[e], V[k])) < 1e-9) continue;
+      const fwd = unit(sub(V[Math.max(e, k)], V[Math.min(e, k)])), nrm = mul(rnorm(fwd), side), out_ = unit(sub(V[e], V[k]));
+      const at = (sx, l) => add(add(V[e], mul(out_, sx)), mul(nrm, l)), c = cond[Math.min(e, k)];
+      // the cap spans only the walled sides; on an open side it stops at the band's edge
+      const lo = c === 'outer' ? [at(gt, 0), at(0, 0)] : [at(gt, -gt + ch), at(gt - ch, -gt), at(0, -gt), at(0, -C.GAP), at(C.GAP, -C.GAP)];
+      const hi = c === 'inner' ? [at(C.GAP, w), at(gt, w)] : [at(C.GAP, w + C.GAP), at(0, w + C.GAP), at(0, w + gt), at(gt - ch, w + gt), at(gt, w + gt - ch)];
+      out.push(c === 'outer' ? [...hi, at(gt, 0), at(C.GAP, 0)] : c === 'inner' ? [...lo, at(C.GAP, w), at(gt, w)] : [...lo, ...hi]);
+    }
     return out;
   };
 

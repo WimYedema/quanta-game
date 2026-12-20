@@ -26,7 +26,7 @@
         ],
         flows: [
           { id: 'door', colour: 'M', side: -1, pts: [[0, 3 - GAP], [13, 3 - GAP], [13, 9 + GAP + 1], [23 - GAP - 0.5, 9 + GAP + 1], [23 - GAP - 0.5, 22.5]],
-            widths: [1, 2, 1, 0.5], corners: [{ R: 2, inner: 'R', outer: 'S' }, { R: 2, inner: 'S', outer: 'R' }, { R: 2, inner: 'S', outer: 'R' }], conduit: ['outer', 'none', 'outer', 'outer'] },
+            widths: [1, 2, 1, 0.5], corners: [{ R: 2, inner: 'R', outer: 'S' }, { R: 2, inner: 'S', outer: 'R' }, { R: 2, inner: 'S', outer: 'R' }], conduit: ['outer', 'none', 'outer', 'both'] },
           { id: 'alt', colour: 'A', period: 13, side: -1, pts: [[30 + GAP, 0], [30 + GAP, 24], [34 + GAP, 28], [34 + GAP, 70]],
             widths: [1, 1, 1], corners: [{ R: 4, inner: 'S', outer: 'R' }, { R: 4, inner: 'R', outer: 'S' }], conduit: ['outer', 'both', 'both'] },
         ],

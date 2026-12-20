@@ -56,6 +56,19 @@
   function toWorld(ev) { const r = svg.getBoundingClientRect(); return [view.x + (ev.clientX - r.left) / view.s, view.y + (ev.clientY - r.top) / view.s]; }
   const snapTo = (p, q) => [Math.round(p[0] / q) * q, Math.round(p[1] / q) * q];
   // from the previous point, keep to the 8 grid directions and whole steps of q
+  /* A dragged corner point keeps its stretches at 0°, 45° or 90° to its neighbours: an end point slides along the directions
+   * from its one neighbour (so it keeps that neighbour's off-grid offset, such as a flow set a gap from a wall); a middle point
+   * goes to the nearest place that suits both neighbours. */
+  function dragVertex(pts, i, p, q) {
+    const A = pts[i - 1], B = pts[i + 1], ok45 = (a, b) => { const d = G.v.sub(b, a); if (G.v.len(d) < 1e-9) return false; const k = Math.atan2(d[1], d[0]) / (Math.PI / 4); return Math.abs(k - Math.round(k)) < 1e-6; };
+    if (!A && !B) return snapTo(p, q);
+    if (!A || !B) return constrain(A || B, p, q);
+    const dirs = [[1, 0], [0, 1], [1, 1], [1, -1]], cand = [constrain(A, p, q), constrain(B, p, q)];
+    for (const u of dirs) for (const w of dirs) { const cr = G.v.cross(u, w); if (Math.abs(cr) < 1e-9) continue; const t = G.v.cross(G.v.sub(B, A), w) / cr; cand.push(G.v.add(A, G.v.mul(u, t)).map((v) => Math.round(v * 1e6) / 1e6)); }
+    const good = cand.filter((c) => ok45(A, c) && ok45(c, B));
+    if (!good.length) return snapTo(p, q);
+    return good.reduce((m, c) => (G.v.len(G.v.sub(c, p)) < G.v.len(G.v.sub(m, p)) ? c : m));
+  }
   function constrain(prev, p, q) {
     const d = G.v.sub(p, prev), L = G.v.len(d); if (L < 1e-9) return prev.slice();
     const k = Math.round(Math.atan2(d[1], d[0]) / (Math.PI / 4)), a = k * Math.PI / 4, u = [Math.round(Math.cos(a) * 1e6) / 1e6, Math.round(Math.sin(a) * 1e6) / 1e6];
@@ -253,7 +266,7 @@
   svg.addEventListener('pointermove', (ev) => {
     const p = toWorld(ev);
     if (drag && drag.pan) { view.x = drag.vx - (ev.clientX - drag.sx) / view.s; view.y = drag.vy - (ev.clientY - drag.sy) / view.s; render(); return; }
-    if (drag && drag.vertex != null) { drag.obj.pts[drag.vertex] = snapTo(p, sel.kind === 'flow' ? 1 / 3 : 0.5); save(); render(); return; }
+    if (drag && drag.vertex != null) { drag.obj.pts[drag.vertex] = dragVertex(drag.obj.pts, drag.vertex, p, sel.kind === 'flow' ? 1 / 3 : 0.5); save(); render(); return; }
     if (drag && drag.move) {
       const q = 0.5, d = snapTo(G.v.sub(p, drag.from), q), o = drag.move, src = drag.orig;
       if (src.pts) o.pts = src.pts.map((pt) => [pt[0] + d[0], pt[1] + d[1]]); else { o.x = src.x + d[0]; o.y = src.y + d[1]; }
