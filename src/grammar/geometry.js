@@ -153,12 +153,14 @@
    * skin keeps its thickness through every bend and width step). Next to an open stretch the skin wraps the bend, and if the open
    * stretch then passes through a main wall (the flow crossing into a tunnel) it runs on until it comes out of that wall, so it
    * ends flush with the wall's face. walls: the floor's walls (optional). */
-  G.conduitShapes = (flow, walls = []) => {
+  G.conduitShapes = (flow, walls = [], items = []) => {
     const V = flow.pts, cs = flow.corners || [], side = flow.side || 1, ws = G.flowWidths(flow), n = V.length - 1, out = [];
     const cond = V.slice(1).map((_, i) => (flow.conduit && flow.conduit[i]) || 'both');
     const runs = (want) => { const r = []; let s = -1; for (let i = 0; i <= n; i++) { const on = i < n && (cond[i] === 'both' || cond[i] === want); if (on && s < 0) s = i; if (!on && s >= 0) { r.push([s, i - 1]); s = -1; } } return r; };
     const shapes = walls.filter((w) => w.pts && w.pts.length > 1).map((w) => { const P = G.wallShape(w); const xs = P.map((p) => p[0]), ys = P.map((p) => p[1]); return { P, bb: [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)] }; });
     const inWall = (p) => shapes.some(({ P, bb }) => p[0] >= bb[0] && p[0] <= bb[2] && p[1] >= bb[1] && p[1] <= bb[3] && G.inside(p, P));
+    const grates = items.filter((it) => it.type === 'grate').map(G.grateRect);
+    const inSolid = (p) => inWall(p) || grates.some((r) => p[0] >= r[0] && p[0] <= r[2] && p[1] >= r[1] && p[1] <= r[3]);
     // from sFrom toward sTo along Q: where the line first comes out of a main wall; null if it never does
     const exitAt = (Q, sFrom, sTo) => {
       const dir = Math.sign(sTo - sFrom), step = 0.05; let prev = sFrom, was = inWall(plAt(Q, sFrom));
@@ -195,13 +197,19 @@
       if (cond[Math.min(e, k)] === 'none' || len(sub(V[e], V[k])) < 1e-9) continue;
       const fwd = unit(sub(V[Math.max(e, k)], V[Math.min(e, k)])), nrm = mul(rnorm(fwd), side), out_ = unit(sub(V[e], V[k]));
       const at = (sx, l) => add(add(V[e], mul(out_, sx)), mul(nrm, l)), c = cond[Math.min(e, k)];
-      // the cap spans only the walled sides; on an open side it stops at the band's edge
+      // the cap spans only the walled sides; on an open side it stops at the band's edge, unless a wall or grate lies a gap
+      // beyond that edge (a flow open toward a grate): then it runs on across the gap into it, so the conduit is sealed
+      const reach = C.GAP + 0.05, sealLo = c === 'outer' && inSolid(at(C.GAP + C.CTW / 2, -reach - 0.05)), sealHi = c === 'inner' && inSolid(at(C.GAP + C.CTW / 2, w + reach + 0.05));
       const lo = c === 'outer' ? [at(gt, 0), at(0, 0)] : [at(gt, -gt + ch), at(gt - ch, -gt), at(0, -gt), at(0, -C.GAP), at(C.GAP, -C.GAP)];
       const hi = c === 'inner' ? [at(C.GAP, w), at(gt, w)] : [at(C.GAP, w + C.GAP), at(0, w + C.GAP), at(0, w + gt), at(gt - ch, w + gt), at(gt, w + gt - ch)];
-      out.push(c === 'outer' ? [...hi, at(gt, 0), at(C.GAP, 0)] : c === 'inner' ? [...lo, at(C.GAP, w), at(gt, w)] : [...lo, ...hi]);
+      out.push(c === 'outer' ? [...hi, at(gt, sealLo ? -reach : 0), at(C.GAP, sealLo ? -reach : 0)]
+        : c === 'inner' ? [...lo, at(C.GAP, sealHi ? w + reach : w), at(gt, sealHi ? w + reach : w)] : [...lo, ...hi]);
     }
     return out;
   };
+
+  // a grate's rectangle [x0, y0, x1, y1]: it runs `len` from its point, its depth lies above (h) or right of (v) its line
+  G.grateRect = (it) => { const L = it.len || 4, h = it.depth || 1; return it.dir === 'v' ? [it.x, it.y, it.x + h, it.y + L] : [it.x, it.y - h, it.x + L, it.y]; };
 
   /* A grate joins a flow of its colour that runs right behind it: its colour then also fills the gap to the band, as in the
    * specimen's door. Returns [back, front]: 1 where a band of the grate's colour lies a gap beyond that long side. */
@@ -211,6 +219,56 @@
     const bands = flows.filter((fl) => fl.colour === col && fl.pts && fl.pts.length > 1).map((fl) => G.flowShape(fl));
     const touches = (y) => [0.25, 0.5, 0.75].every((u) => bands.some((B) => G.inside(at(u * L, y), B)));
     return [touches(-h - C.GAP - 0.1) ? 1 : 0, touches(C.GAP + 0.1) ? 1 : 0];
+  };
+
+  /* Where flows should sit: every straight, axis-aligned edge of a wall or grate on the floor, as
+   * { o: 'v' | 'h' (the edge runs vertically or horizontally), c (its x or y), lo, hi (its span along itself), out (+1 | -1: the
+   * open side, on the axis across it) }. A band's edge belongs a gap (⅓g) out from such an edge. Also each grate's rectangle. */
+  G.guides = (floor) => {
+    const edges = [], solids = [];
+    for (const w of floor.walls || []) if (w.pts && w.pts.length > 1) solids.push(G.wallShape(w));
+    const grates = (floor.items || []).filter((it) => it.type === 'grate').map(G.grateRect);
+    for (const r of grates) solids.push([[r[0], r[1]], [r[2], r[1]], [r[2], r[3]], [r[0], r[3]]]);
+    for (const P of solids) for (let i = 0; i < P.length; i++) {
+      const a = P[i], b = P[(i + 1) % P.length], vert = Math.abs(a[0] - b[0]) < 1e-6, horiz = Math.abs(a[1] - b[1]) < 1e-6;
+      if (vert === horiz) continue;
+      const k = vert ? 0 : 1, c = a[k], lo = Math.min(a[1 - k], b[1 - k]), hi = Math.max(a[1 - k], b[1 - k]);
+      if (hi - lo < 0.25) continue;
+      const mid = (lo + hi) / 2, probe = (d) => (vert ? [c + d, mid] : [mid, c + d]), out = G.inside(probe(-0.05), P) ? 1 : G.inside(probe(0.05), P) ? -1 : 0;
+      if (out) edges.push({ o: vert ? 'v' : 'h', c, lo, hi, out });
+    }
+    return { edges, grates };
+  };
+
+  /* How far to move a straight flow segment across itself so one of its band's edges sits a gap out from a guide edge it runs
+   * along, with the whole band on the open side. seg: { a, b, side, w }. Returns the shift on the axis across the segment
+   * (x for a vertical segment, y for a horizontal one), its size and the gap there now ({ shift, dist, gap }), or null: diagonal, or nothing within tol. */
+  G.flowSnapAcross = (seg, guides, tol = 0.45) => {
+    const d = sub(seg.b, seg.a), vert = Math.abs(d[0]) < 1e-5 && Math.abs(d[1]) > 1e-5, horiz = Math.abs(d[1]) < 1e-5 && Math.abs(d[0]) > 1e-5;
+    if (!vert && !horiz) return null;
+    const k = vert ? 0 : 1, n = mul(rnorm(unit(vert ? [0, d[1]] : [d[0], 0])), seg.side || 1), e0 = seg.a[k], e1 = e0 + n[k] * seg.w;
+    const lo = Math.min(seg.a[1 - k], seg.b[1 - k]), hi = Math.max(seg.a[1 - k], seg.b[1 - k]);
+    let best = null;
+    for (const g of guides.edges) {
+      if (g.o !== (vert ? 'v' : 'h') || Math.min(hi, g.hi) - Math.max(lo, g.lo) < 0.25) continue;
+      const near = (g.out > 0 ? Math.min(e0, e1) : Math.max(e0, e1)), shift = g.c + g.out * C.GAP - near;   // the band edge facing it
+      if (Math.abs(shift) <= tol + 1e-9 && (!best || Math.abs(shift) < Math.abs(best.shift))) best = { shift, dist: Math.abs(shift), gap: (near - g.c) * g.out };
+    }
+    return best;
+  };
+
+  /* Where a flow segment's end should stop: flush with an end of a grate its band runs beside. Returns the coordinate along the
+   * segment's axis, or null. */
+  G.flowSnapEnd = (seg, end, guides, tol = 0.45) => {
+    const d = sub(seg.b, seg.a), vert = Math.abs(d[0]) < 1e-5 && Math.abs(d[1]) > 1e-5, horiz = Math.abs(d[1]) < 1e-5 && Math.abs(d[0]) > 1e-5;
+    if (vert === horiz) return null;
+    const k = vert ? 0 : 1, n = mul(rnorm(unit(vert ? [0, d[1]] : [d[0], 0])), seg.side || 1), e0 = seg.a[k], e1 = e0 + n[k] * seg.w, bl = Math.min(e0, e1), bh = Math.max(e0, e1);
+    let best = null;
+    for (const r of guides.grates) {
+      const rl = r[k], rh = r[k + 2]; if (bl > rh + C.GAP + 0.5 || bh < rl - C.GAP - 0.5) continue;   // the band runs beside it
+      for (const c of [r[1 - k], r[3 - k]]) if (Math.abs(end[1 - k] - c) <= tol && (best == null || Math.abs(end[1 - k] - c) < Math.abs(end[1 - k] - best))) best = c;
+    }
+    return best;
   };
 
   // distance from a point to a polyline, and point-in-polygon

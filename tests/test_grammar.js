@@ -93,6 +93,28 @@ console.log('alternating flows');
   }
 }
 
+console.log('flows beside walls and grates');
+{
+  const fl0 = G.sampleLevel().floors[0], door = fl0.flows.find((f) => f.id === 'door'), n = door.pts.length;
+  // the user's case: the door's last stretch open toward its grate, and set on the ⅓g grid, ⅙g from the wall
+  const off = JSON.parse(JSON.stringify(door)); off.pts[n - 2][0] = off.pts[n - 1][0] = 22 + 1 / 3; off.conduit[n - 2] = 'inner';
+  ok(has({ walls: fl0.walls, flows: [off], items: fl0.items }, 'flow-gap'), 'a flow ⅙g from a wall is too close');
+  ok(!has({ walls: fl0.walls, flows: [door], items: fl0.items }, 'flow-gap'), 'the door flow, a gap from its wall, is fine');
+  ok(!has({ walls: [W('a', [[0, 0], [20, 0]])], flows: [{ id: 'f', pts: [[0, 3], [20, 3]], side: 1, widths: [1] }] }, 'flow-gap'), 'a flow well clear of a wall is fine');
+  // open toward the grate, the end cap runs across the gap into the wall instead of stopping at the band's edge
+  const open = Object.assign({}, door, { conduit: door.conduit.slice(0, -1).concat(['inner']) }), wallsP = fl0.walls.map((w) => G.wallShape(w));
+  const cap = G.conduitShapes(open, fl0.walls, fl0.items).slice(-1)[0];
+  ok(cap.some((p) => wallsP.some((P) => G.inside(p, P))), 'a cap on a side open toward a grate is sealed into the wall');
+  const free = Object.assign({}, open, { pts: open.pts.map((p) => [p[0] - 6, p[1]]) });   // the same, nowhere near a wall
+  ok(Math.max(...G.conduitShapes(free).slice(-1)[0].map((p) => p[0])) <= free.pts[n - 1][0] + 0.5 + 1e-6, 'with nothing beside it the cap stops at the band\'s edge');
+  // snapping: how far to move a stretch across itself, and where its end stops
+  const guides = G.guides(fl0), seg = { a: [22 + 1 / 3, 12], b: [22 + 1 / 3, 22 + 2 / 3], side: -1, w: 0.5 };
+  const s = G.flowSnapAcross(seg, guides);
+  ok(s && Math.abs(seg.a[0] + s.shift - door.pts[n - 1][0]) < 1e-9, 'a stretch ⅙g too close snaps out to the gap');
+  ok(G.flowSnapEnd(seg, seg.b, guides) === 22.5, 'its end snaps flush with the grate\'s end');
+  ok(G.flowSnapAcross({ a: [0, 0], b: [4, 4], side: 1, w: 1 }, guides) === null, 'a diagonal stretch does not snap');
+}
+
 console.log('elements');
 ok(has({ walls: [W('a', [[0, 0], [20, 0]])], items: [{ id: 'p', type: 'pipe', x: 5, y: 1.5, d: 2 }] }, 'pipe-wall'), 'a pipe touching a wall is forbidden');
 ok(!has({ walls: [W('a', [[0, 0], [20, 0]])], items: [{ id: 'p', type: 'pipe', x: 5, y: 3, d: 2 }] }, 'pipe-wall'), 'a pipe with its paper ring is fine');
