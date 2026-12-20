@@ -3,6 +3,7 @@
 'use strict';
 const G = require('../src/grammar/geometry.js'); require('../src/grammar/rules.js'); require('../src/grammar/render.js'); require('../src/grammar/sample.js');
 
+const C = G.C;
 let failed = 0;
 const ok = (cond, msg) => { if (cond) console.log('  ok   ' + msg); else { failed++; console.log('  FAIL ' + msg); } };
 const lvl = (floor) => ({ format: 'quanta-grammar/1', floors: [Object.assign({ id: 'F1', walls: [], flows: [], items: [] }, floor)] });
@@ -28,6 +29,25 @@ console.log('geometry');
   const flow = { id: 'f', pts: [[0, 0], [10, 0], [10, 10]], widths: [1, 2], side: -1, corners: [{ R: 2, inner: 'R', outer: 'S' }] };
   ok(G.conduitShapes(flow).length === 2, 'a flow has a conduit wall on each side by default');
   ok(G.conduitShapes(Object.assign({}, flow, { conduit: ['none', 'none'] })).length === 0, 'an open conduit has no walls');
+  // beside an open stretch the skin wraps the bend and stops where the open straight begins
+  const door = G.sampleLevel().floors[0].flows.find((f) => f.id === 'door'), open = Object.assign({}, door, { conduit: ['both', 'none', 'both', 'inner'] });
+  const innerEdge = G.edge(door.pts, door.corners, door.side, 0, (c) => c.inner || 'R'), bendEnd = innerEdge[innerEdge.straight[1][0]][1];
+  ok(G.conduitShapes(open).every((P) => !P.some((p) => p[1] > bendEnd + 0.01 && p[1] < door.pts[2][1] - 2 && Math.abs(p[0] - door.pts[1][0]) < 3)), 'a conduit wall wraps the bend into an open stretch and stops there');
+  // crossing into a tunnel: the skin runs through the wall and ends flush with its face; inside the tunnel the flow is open
+  const TW = (id, pts) => ({ id, pts, weight: 'std', side: -1, corners: [] });
+  const tunnel = [TW('t', [[-1, 8], [27, 8]]), TW('b', [[27, 14], [-1, 14]])];
+  const dip = { id: 'x', colour: 'M', side: 1, pts: [[0, 5], [8, 5], [8, 17], [16, 17]], widths: [1, 2, 1], corners: [{ R: 2, inner: 'R', outer: 'S' }, { R: 2, inner: 'R', outer: 'S' }], conduit: ['both', 'none', 'both'] };
+  const inTunnel = (p) => p[1] > 8 + 1e-3 && p[1] < 14 - 1e-3;
+  const skins = G.conduitShapes(dip, tunnel);
+  ok(skins.length === 4 && skins.every((P) => !P.some(inTunnel)), 'crossing a tunnel wall: the skin stops at the wall\'s face, the flow is open inside');
+  ok(skins.some((P) => P.some((p) => Math.abs(p[1] - 8) < 1e-3)) && skins.some((P) => P.some((p) => Math.abs(p[1] - 14) < 1e-3)), 'the skin ends flush with the inner faces of both walls');
+  // a grate with a band of its colour right behind it bridges the gap to the band
+  const lv = G.sampleLevel().floors[0], gr = lv.items.find((i) => i.id === 'grate');
+  ok(G.grateBridge(gr, lv.flows).join() === '0,1', 'the sample\'s grate joins the door flow behind it');
+  ok(G.grateBridge(Object.assign({}, gr, { colour: 'P' }), lv.flows).join() === '0,0', 'a grate does not join a flow of the other colour');
+  // through bends and width steps the skin keeps its thickness: no point of the wall comes nearer the flow than the gap
+  const all = Object.assign({}, door, { conduit: door.pts.slice(1).map(() => 'both') }), band = G.flowShape(all);
+  ok(G.conduitShapes(all).every((P) => P.every((p) => G.distToShape(p, band) > C.GAP - 1e-3 && G.distToShape(p, band) < (C.GAP + C.CTW) / Math.cos(Math.PI / 8) + 1e-3)), 'conduit walls keep a gap and a thin wall from the flow everywhere (mitred joints at slants)');
 }
 
 console.log('walls');

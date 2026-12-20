@@ -17,7 +17,7 @@
 
   const colour = (c) => (c === 'M' ? K.M : c === 'P' ? K.P : K.ink);
 
-  function flowSvg(fl) {
+  function flowSvg(fl, walls = []) {
     const shape = G.flowShape(fl);
     let t = `<path d="${path(shape)}" fill="${K.paper}" stroke="${K.paper}" stroke-width="${C.GAP * 2}" stroke-linejoin="round"/>`;
     if (fl.colour === 'A') {                       // alternating: long blocks, a thin tick at each change
@@ -32,7 +32,7 @@
       }
       t += '</g>';
     } else t += `<path d="${path(shape)}" fill="${colour(fl.colour)}"${fl.dead ? ' fill-opacity="0"' : ''}/>` + (fl.dead ? `<path d="${path(shape)}" fill="none" stroke="${colour(fl.colour)}" stroke-width="0.13"/>` : '');
-    for (const sk of G.conduitShapes(fl)) t += `<path d="${path(sk)}" fill="${K.ink}"/>`;
+    for (const sk of G.conduitShapes(fl, walls)) t += `<path d="${path(sk)}" fill="${K.ink}"/>`;
     return t;
   }
 
@@ -53,7 +53,8 @@
     stone: (it) => `<circle cx="${it.x}" cy="${it.y}" r="0.85" fill="${K.dense}"/>`,
     cargo: (it) => `<circle cx="${it.x}" cy="${it.y}" r="0.95" fill="${K.dense}"/><circle cx="${it.x}" cy="${it.y}" r="0.3" fill="${colour(it.charge || 'P')}"/>`,
     core: (it) => `<circle cx="${it.x}" cy="${it.y}" r="0.58" fill="none" stroke="${K.ink}" stroke-width="0.16"/><circle cx="${it.x}" cy="${it.y}" r="0.2" fill="${K.ink}"/>`,
-    grate: (it) => { const L = it.len || 4, h = it.depth || 1, vert = it.dir === 'v', k = it.lean || 1; let t = `<g transform="translate(${it.x} ${it.y}) rotate(${vert ? 90 : 0})"><rect x="0" y="${-h}" width="${L}" height="${h}" fill="${colour(it.colour || 'M')}"/>`;
+    grate: (it) => { const L = it.len || 4, h = it.depth || 1, vert = it.dir === 'v', k = it.lean || 1, [bb, bf] = it.bridge || [0, 0];
+      let t = `<g transform="translate(${it.x} ${it.y}) rotate(${vert ? 90 : 0})"><rect x="0" y="${f(-h - bb * C.GAP)}" width="${L}" height="${f(h + (bb + bf) * C.GAP)}" fill="${colour(it.colour || 'M')}"/>`;
       for (let x = 0; x < L - 0.01; x += 2 / 3) t += k > 0 ? `<path d="M${f(x)},0 L${f(x + 1 / 3)},0 L${f(x + 1 / 3 + h * 2 / 3)},${-h} L${f(x + h * 2 / 3)},${-h} Z" fill="${K.ink}"/>` : `<path d="M${f(x + h * 2 / 3)},0 L${f(x + h * 2 / 3 + 1 / 3)},0 L${f(x + 1 / 3)},${-h} L${f(x)},${-h} Z" fill="${K.ink}"/>`;
       return t + '</g>'; },
     text: (it) => `<text x="${it.x}" y="${it.y}" font-family="Archivo, sans-serif" font-stretch="125%" font-weight="700" font-size="${it.size || 1}" letter-spacing="0.1" fill="${it.colour === 'P' ? K.P : it.colour === 'M' ? K.M : it.colour === 'T' ? K.third : '#8A8070'}">${String(it.text || '').replace(/[<&]/g, (c) => (c === '<' ? '&lt;' : '&amp;'))}</text>`,
@@ -76,8 +77,8 @@
     for (const it of items.filter((i) => i.type === 'mass' && i.pts && i.pts.length > 2)) t += wrap(it, `<path d="${path(it.pts)}" fill="${K.ink}"/>`, opts);
     for (const it of items.filter((i) => i.type === 'checkpoint')) t += wrap(it, ITEM.checkpoint(it), opts);
     for (const w of floor.walls || []) if (w.pts.length > 1) t += wrap(w, `<path d="${path(G.wallShape(w))}" fill="${K.ink}"/>`, opts);
-    for (const fl of floor.flows || []) if (fl.pts.length > 1) t += wrap(fl, flowSvg(fl), opts);
-    for (const it of items.filter((i) => i.type !== 'checkpoint' && i.type !== 'mass')) if (ITEM[it.type]) t += wrap(it, ITEM[it.type](it), opts);
+    for (const fl of floor.flows || []) if (fl.pts.length > 1) t += wrap(fl, flowSvg(fl, floor.walls || []), opts);
+    for (const it of items.filter((i) => i.type !== 'checkpoint' && i.type !== 'mass')) if (ITEM[it.type]) t += wrap(it, ITEM[it.type](it.type === 'grate' ? Object.assign({}, it, { bridge: G.grateBridge(it, floor.flows || []) }) : it), opts);
     for (const m of opts.marks || []) t += `<circle cx="${f(m.at[0])}" cy="${f(m.at[1])}" r="1.2" fill="none" stroke="${m.level === 'error' ? '#D6331E' : '#C08A00'}" stroke-width="0.18"/>`;
     return t;
   }

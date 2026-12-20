@@ -54,16 +54,22 @@
    * with each corner treated by letter(corner, i): 'R' | 'S' | 'C' | 'N' (plain mitre). */
   function edge(V, corners, side, d, letter) {
     const ds = Array.isArray(d) ? d : V.slice(1).map(() => d);
-    const E = offset(V, ds.map((x) => side * x)), out = [E[0]];
+    const E = offset(V, ds.map((x) => side * x)), out = [E[0]], s0 = [0], s1 = [];
     for (let i = 1; i < E.length - 1; i++) {
+      const at = out.length; s1.push(at); edgeCorner(i); s0.push(out.length - 1);
+    }
+    out.push(E[E.length - 1]); s1.push(out.length - 1);
+    out.straight = s0.map((a, i) => [a, s1[i]]);   // per segment: [first, last] index of its straight part
+    return out;
+    function edgeCorner(i) {
       const c = corners[i - 1] || { R: 4 }, a = unit(sub(E[i], E[i - 1])), b = unit(sub(E[i + 1], E[i])), turn = Math.atan2(cross(a, b), dot(a, b));
       const L = letter(c, i - 1);
-      if (L === 'N' || Math.abs(turn) < 1e-4) { out.push(E[i]); continue; }
+      if (L === 'N' || Math.abs(turn) < 1e-4) { out.push(E[i]); return; }
       if (L === 'C') {
         const rc = c.C || C.COVE, a0 = Math.atan2(-a[1], -a[0]); let dl = Math.atan2(b[1], b[0]) - a0;
         while (dl > Math.PI) dl -= 2 * Math.PI; while (dl < -Math.PI) dl += 2 * Math.PI;
         for (let k = 0; k <= 12; k++) { const ang = a0 + dl * k / 12; out.push([E[i][0] + rc * Math.cos(ang), E[i][1] + rc * Math.sin(ang)]); }
-        continue;
+        return;
       }
       const inner = Math.sign(turn) === side, dm = (ds[i - 1] + ds[i]) / 2;
       let round = L === 'R', r = inner ? c.R - dm : c.R + dm;
@@ -75,10 +81,25 @@
         for (let k = 0; k <= n; k++) { const ang = a0 + turn * k / n; out.push([Cc[0] + r * Math.cos(ang), Cc[1] + r * Math.sin(ang)]); }
       } else out.push(A, B);
     }
-    out.push(E[E.length - 1]);
-    return out;
   }
   G.edge = edge;
+
+  /* A polyline moved a distance d to its right (+) or left (-), as a true offset: every piece keeps its distance,
+   * so a thin skin keeps its thickness through rounds and slants. Pieces that turn back (an arc tighter than d) drop out. */
+  function offsetLine(P, d) {
+    const Q = P.filter((p, i) => i === 0 || len(sub(p, P[i - 1])) > 1e-6);
+    if (Q.length < 2) return Q.slice();
+    let S = Q.slice(1).map((p, i) => { const u = unit(sub(p, Q[i])), n = mul(rnorm(u), d); return { a: add(Q[i], n), b: add(p, n), u }; });
+    const meet = (s, t) => { const cr = cross(s.u, t.u); return Math.abs(cr) < 1e-9 ? s.b : add(s.a, mul(s.u, cross(sub(t.a, s.a), t.u) / cr)); };
+    for (let guard = 0; guard < 4 * S.length; guard++) {
+      const J = S.slice(1).map((t, k) => meet(S[k], t)), pts = [S[0].a, ...J, S[S.length - 1].b];
+      const bad = S.findIndex((sg, k) => S.length > 2 && k > 0 && k < S.length - 1 && dot(sub(pts[k + 1], pts[k]), sg.u) < -1e-9);
+      if (bad < 0) return pts;
+      S.splice(bad, 1);
+    }
+    return [S[0].a, ...S.slice(1).map((t, k) => meet(S[k], t)), S[S.length - 1].b];
+  }
+  G.offsetLine = offsetLine;
 
   const ring = (A, B) => A.concat(B.slice().reverse());   // two edges → one closed outline
 
@@ -96,18 +117,63 @@
     const V = flow.pts, cs = flow.corners || [], side = flow.side || 1, ws = G.flowWidths(flow);
     return ring(edge(V, cs, side, 0, (c) => c.inner || 'R'), edge(V, cs, side, ws, (c) => c.outer || 'S'));
   };
-  G.conduitShapes = (flow) => {
-    const V = flow.pts, cs = flow.corners || [], side = flow.side || 1, ws = G.flowWidths(flow), cond = V.slice(1).map((_, i) => (flow.conduit && flow.conduit[i]) || 'both'), out = [];
-    const runs = (want) => { const r = []; let s = -1; for (let i = 0; i <= cond.length; i++) { const on = i < cond.length && (cond[i] === 'both' || cond[i] === want); if (on && s < 0) s = i; if (!on && s >= 0) { r.push([s, i - 1]); s = -1; } } return r; };
-    for (const [a, b] of runs('outer')) {
-      const Vs = V.slice(a, b + 2), csS = cs.slice(a, b), wS = ws.slice(a, b + 1);
-      out.push(ring(edge(Vs, csS, side, wS.map((w) => w + C.GAP), (c) => c.outer || 'S'), edge(Vs, csS, side, wS.map((w) => w + C.GAP + C.CTW), (c) => c.outer || 'S')));
-    }
-    for (const [a, b] of runs('inner')) {
-      const Vs = V.slice(a, b + 2), csS = cs.slice(a, b);
-      out.push(ring(edge(Vs, csS, side, -C.GAP, (c) => c.inner || 'R'), edge(Vs, csS, side, -C.GAP - C.CTW, (c) => c.inner || 'R')));
+  /* Polyline helpers for cutting a skin: positions are arc lengths along the line. */
+  const plLen = (Q) => Q.slice(1).reduce((L, q, i) => L + len(sub(q, Q[i])), 0);
+  const plAt = (Q, s) => { for (let i = 1; i < Q.length; i++) { const L = len(sub(Q[i], Q[i - 1])); if (s <= L || i === Q.length - 1) return add(Q[i - 1], mul(sub(Q[i], Q[i - 1]), L ? Math.max(0, Math.min(1, s / L)) : 0)); s -= L; } return Q[0]; };
+  const plCut = (Q, s0, s1) => { const out = [plAt(Q, s0)]; let acc = 0; for (let i = 1; i < Q.length; i++) { acc += len(sub(Q[i], Q[i - 1])); if (acc > s0 + 1e-9 && acc < s1 - 1e-9) out.push(Q[i]); } out.push(plAt(Q, s1)); return out; };
+  const plProj = (Q, p) => { let best = 0, bd = Infinity, acc = 0; for (let i = 1; i < Q.length; i++) { const a = Q[i - 1], d = sub(Q[i], a), L = len(d); const t = L ? Math.max(0, Math.min(L, dot(sub(p, a), d) / L)) : 0; const dd = len(sub(p, add(a, mul(d, L ? t / L : 0)))); if (dd < bd) { bd = dd; best = acc + t; } acc += L; } return best; };
+
+  /* A conduit: on each side, a gap and a thin wall, both measured from the flow's own edge on that side (true offsets, so the
+   * skin keeps its thickness through every bend and width step). Next to an open stretch the skin wraps the bend, and if the open
+   * stretch then passes through a main wall (the flow crossing into a tunnel) it runs on until it comes out of that wall, so it
+   * ends flush with the wall's face. walls: the floor's walls (optional). */
+  G.conduitShapes = (flow, walls = []) => {
+    const V = flow.pts, cs = flow.corners || [], side = flow.side || 1, ws = G.flowWidths(flow), n = V.length - 1, out = [];
+    const cond = V.slice(1).map((_, i) => (flow.conduit && flow.conduit[i]) || 'both');
+    const runs = (want) => { const r = []; let s = -1; for (let i = 0; i <= n; i++) { const on = i < n && (cond[i] === 'both' || cond[i] === want); if (on && s < 0) s = i; if (!on && s >= 0) { r.push([s, i - 1]); s = -1; } } return r; };
+    const shapes = walls.filter((w) => w.pts && w.pts.length > 1).map((w) => { const P = G.wallShape(w); const xs = P.map((p) => p[0]), ys = P.map((p) => p[1]); return { P, bb: [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)] }; });
+    const inWall = (p) => shapes.some(({ P, bb }) => p[0] >= bb[0] && p[0] <= bb[2] && p[1] >= bb[1] && p[1] <= bb[3] && G.inside(p, P));
+    // from sFrom toward sTo along Q: where the line first comes out of a main wall; null if it never does
+    const exitAt = (Q, sFrom, sTo) => {
+      const dir = Math.sign(sTo - sFrom), step = 0.05; let prev = sFrom, was = inWall(plAt(Q, sFrom));
+      for (let k = 1; dir && (sTo - (sFrom + dir * step * k)) * dir > -step; k++) {
+        const s = dir > 0 ? Math.min(sTo, sFrom + step * k) : Math.max(sTo, sFrom - step * k), now = inWall(plAt(Q, s));
+        if (was && !now) { let lo = prev, hi = s; for (let j = 0; j < 24; j++) { const m = (lo + hi) / 2; if (inWall(plAt(Q, m))) lo = m; else hi = m; } return hi; }
+        was = now; prev = s; if (s === sTo) break;
+      }
+      return null;
+    };
+    const sides = { outer: [edge(V, cs, side, ws, (c) => c.outer || 'S'), side], inner: [edge(V, cs, side, 0, (c) => c.inner || 'R'), -side] };
+    for (const k of ['outer', 'inner']) {
+      const [E, away] = sides[k], st = E.straight;
+      for (const [a, b] of runs(k)) {
+        // the run's own stretch plus its bends into open neighbours (always walled), plus the open straights beyond, to be cut
+        const ext0 = a > 0 ? st[a - 1][0] : st[a][0], ext1 = b < n - 1 ? st[b + 1][1] : st[b][1];
+        const wrap0 = a > 0 ? st[a - 1][1] : st[a][0], wrap1 = b < n - 1 ? st[b + 1][0] : st[b][1];
+        const P = E.slice(ext0, ext1 + 1);
+        if (P.length < 2) continue;
+        const skin = (d) => {
+          const Q = offsetLine(P, away * d), L = plLen(Q), at = (i) => plProj(Q, add(E[i], mul(rnorm(unit(sub(E[Math.min(i + 1, E.length - 1)], E[Math.max(i - 1, 0)]))), away * d)));
+          let s0 = 0, s1 = L;
+          // look for the way out of a wall from where the bend begins (a crossing often happens inside the bend); none: wrap the bend
+          if (b < n - 1) { const x = exitAt(Q, at(st[b][1]), L); s1 = x !== null ? x : at(wrap1); }
+          if (a > 0) { const x = exitAt(Q, at(st[a][0]), 0); s0 = x !== null ? x : at(wrap0); }
+          return plCut(Q, s0, s1);
+        };
+        out.push(ring(skin(C.GAP), skin(C.GAP + C.CTW)));
+      }
     }
     return out;
+  };
+
+  /* A grate joins a flow of its colour that runs right behind it: its colour then also fills the gap to the band, as in the
+   * specimen's door. Returns [back, front]: 1 where a band of the grate's colour lies a gap beyond that long side. */
+  G.grateBridge = (it, flows) => {
+    const L = it.len || 4, h = it.depth || 1, vert = it.dir === 'v', col = it.colour || 'M';
+    const at = (x, y) => (vert ? [it.x - y, it.y + x] : [it.x + x, it.y + y]);   // the grate's own frame, as render rotates it
+    const bands = flows.filter((fl) => fl.colour === col && fl.pts && fl.pts.length > 1).map((fl) => G.flowShape(fl));
+    const touches = (y) => [0.25, 0.5, 0.75].every((u) => bands.some((B) => G.inside(at(u * L, y), B)));
+    return [touches(-h - C.GAP - 0.1) ? 1 : 0, touches(C.GAP + 0.1) ? 1 : 0];
   };
 
   // distance from a point to a polyline, and point-in-polygon

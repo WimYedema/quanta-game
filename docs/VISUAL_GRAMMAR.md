@@ -40,7 +40,7 @@ Style: print, not glow. Flat ink on paper, two charge colours, information overl
 ## Flows (charge)
 
 - A flow is a **solid band** of one colour (or alternating) along a wall's back, ½g, 1g or 2g wide **(checked)**.
-- **Conduit:** a gap (⅓g) and a thin wall (⅓g) on each side. Against a main wall the main wall is the inner side. Where a flow leaves the tunnel it gets walls on both sides. **Open only where it acts on you**: membranes, valve points, grates, linings.
+- **Conduit:** a gap (⅓g) and a thin wall (⅓g) on each side. Against a main wall the main wall is the inner side. Where a flow leaves the tunnel it gets walls on both sides. **Open only where it acts on you**: membranes, valve points, grates, linings. The skin is a true offset of the flow's edge (it keeps its thickness through bends and width steps). Beside an open stretch it wraps the bend and stops where the open straight begins; where the flow crosses a main wall into a tunnel (usually right after a bend), the skin runs on through the wall and ends flush with its inner face, so the flow is open inside.
 - **Bends follow the same rule as walls:** the two edges of a flow get different treatments **(checked)**.
 - **Width changes only at bends:** one step at every 90° bend **(checked: no change is forbidden, skipping a step is forbidden)**; optional at 45°. Default: the outside of a bend widens, the inside narrows; a U-turn widens into the turn and narrows out of it.
 - **Alternating flows:** long blocks of blue and orange; every change is a thin dark tick with a paper gap either side. Two or three ticks on screen at most.
@@ -52,7 +52,7 @@ Style: print, not glow. Flat ink on paper, two charge colours, information overl
 - **Lining:** the flow crosses its wall at 45° and lines the face for a stretch. Like charge is pushed away.
 - **Both faces lined in one colour:** the stretch abhors that state.
 - **Membrane:** the flow crosses the channel and does not carry on along its own wall: it turns back or runs on along the other wall. Its own colour is pushed back; everything else passes. Crosses at 90° or 45°.
-- **Grate:** a stretch of wall turned into 45° teeth. The lean says the direction: teeth lean the way particles travel. Into the wall = drain; out of the wall = source (particles hang in the grate; hit it and they come loose). Straight stretches only, one lean per grate.
+- **Grate:** a stretch of wall turned into 45° teeth. The lean says the direction: teeth lean the way particles travel. Into the wall = drain; out of the wall = source (particles hang in the grate; hit it and they come loose). Straight stretches only, one lean per grate. A grate joins the flow of its colour that runs along the wall's back: its colour fills the wall and the gap, so band and grate touch. The band covers the grate's whole length (a drain takes the band to its end).
 - **Valve (the transistor):** the band dips toward the channel on two arcs that meet in a sharp point at the face, like the middle of a 3. The one sanctioned exception to the bend rules. Its reach is a dashed arc on the floor; a swarm of the band's colour inside it pinches the flow, the arc goes solid, and the stop travels downstream one grid step per beat.
 - **Flip:** a flow that forks; it runs one branch at a time and jumps branch when pinched. Preferably the fork happens inside the channel at a node (a pipe) with a pocket.
 - **Pocket (capture):** a cove in a wall face that holds particles for a few beats. Its arc is the timer: one segment goes out per beat.
