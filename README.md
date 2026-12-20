@@ -31,7 +31,7 @@ Open `editor.html`. Walls are polylines drawn on the grid at 0°, 45° and 90° 
 
 | Key | Tool |
 |---|---|
-| V / H | select / pan (or Space-drag, middle-drag); wheel zooms |
+| V / H | select / pan (or two-finger slide, Space-drag, middle-drag); pinch or Ctrl+wheel zooms |
 | W / F / M | wall / flow / mass: click points, Enter or double-click finishes, Esc cancels, Backspace removes the last point |
 | P D S I G | pipe, drain, source, via, grate |
 | O E K | observer, the third's emitter, checkpoint |

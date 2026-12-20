@@ -31,8 +31,8 @@
     ['stone', 'Stone', 'T'], ['cargo', 'Cargo', 'A'], ['core', 'Core', 'R'], ['start', 'Start', 'B'], ['text', 'Text', 'X'],
   ];
   const HINTS = {
-    select: 'Click to select; drag to move; drag a square handle to move a point. Delete removes. Wheel zooms, Space-drag pans.',
-    hand: 'Drag to pan. Wheel zooms.',
+    select: 'Click to select; drag to move; drag a square handle to move a point. Delete removes. Two-finger slide pans, pinch zooms; Space-drag also pans.',
+    hand: 'Drag to pan. Pinch (or Ctrl+wheel) zooms.',
     wall: 'Click to add points: walls run at 0°, 45° or 90° on the grid. Enter or double-click finishes, Esc cancels. The back goes on the side set in the panel.',
     flow: 'Click to add points along a wall, a gap away. Widths step at 90° bends by themselves. Enter or double-click finishes.',
     mass: 'Click the corners of a black mass. Enter finishes.',
@@ -237,7 +237,26 @@
 
   // ------------------------------------------------------------------ pointer
   let space = false;
+  // Touch: one finger edits as a mouse would; a second finger turns it into a gesture (slide pans, pinch zooms)
+  // and takes back whatever the first finger had just started.
+  const touches = new Map(); let gesture = null, touchSnap = null;
+  function zoomAt(cx, cy, s) {                                   // zoom to s px/g keeping screen point (cx, cy) fixed
+    const r = svg.getBoundingClientRect(), px = view.x + (cx - r.left) / view.s, py = view.y + (cy - r.top) / view.s;
+    s = Math.max(3, Math.min(80, s));
+    view.x = px - (px - view.x) * view.s / s; view.y = py - (py - view.y) * view.s / s; view.s = s;
+  }
+  function twoTouch() { const [a, b] = [...touches.values()]; return { cx: (a.x + b.x) / 2, cy: (a.y + b.y) / 2, d: Math.max(1, Math.hypot(a.x - b.x, a.y - b.y)) }; }
   svg.addEventListener('pointerdown', (ev) => {
+    if (ev.pointerType === 'touch') {
+      touches.set(ev.pointerId, { x: ev.clientX, y: ev.clientY });
+      if (touches.size === 1) touchSnap = { level: JSON.stringify(level), undoLen: undo.length, sel, draft: draft && JSON.parse(JSON.stringify(draft)) };
+      if (touches.size >= 2) {
+        if (touches.size === 2 && touchSnap) {                 // undo the first finger's tap or drag
+          level = JSON.parse(touchSnap.level); undo.length = touchSnap.undoLen; sel = touchSnap.sel; draft = touchSnap.draft; save();
+        }
+        touchSnap = null; drag = null; hover = null; gesture = twoTouch(); render(); return;
+      }
+    }
     svg.setPointerCapture(ev.pointerId);
     const p = toWorld(ev);
     if (tool === 'hand' || space || ev.button === 1) { drag = { pan: true, sx: ev.clientX, sy: ev.clientY, vx: view.x, vy: view.y }; return; }
@@ -264,6 +283,16 @@
     }
   });
   svg.addEventListener('pointermove', (ev) => {
+    if (ev.pointerType === 'touch' && touches.has(ev.pointerId)) {
+      touches.set(ev.pointerId, { x: ev.clientX, y: ev.clientY });
+      if (gesture) {
+        if (touches.size < 2) return;
+        const g = twoTouch();
+        view.x -= (g.cx - gesture.cx) / view.s; view.y -= (g.cy - gesture.cy) / view.s;   // slide pans
+        zoomAt(g.cx, g.cy, view.s * g.d / gesture.d);                                     // pinch zooms about the fingers
+        gesture = g; render(); return;
+      }
+    }
     const p = toWorld(ev);
     if (drag && drag.pan) { view.x = drag.vx - (ev.clientX - drag.sx) / view.s; view.y = drag.vy - (ev.clientY - drag.sy) / view.s; render(); return; }
     if (drag && drag.vertex != null) { drag.obj.pts[drag.vertex] = dragVertex(drag.obj.pts, drag.vertex, p, sel.kind === 'flow' ? 1 / 3 : 0.5); save(); render(); return; }
@@ -276,11 +305,30 @@
     else hover = snapTo(p, 0.5);
     render();
   });
-  svg.addEventListener('pointerup', () => { if (drag && (drag.vertex != null || drag.move)) changed(); drag = null; });
-  svg.addEventListener('pointerleave', () => { hover = null; render(); });
+  function touchEnd(ev) {
+    if (ev.pointerType !== 'touch' || !touches.has(ev.pointerId)) return false;
+    touches.delete(ev.pointerId);
+    if (!gesture) return false;
+    if (touches.size >= 2) gesture = twoTouch();
+    if (!touches.size) gesture = null;                         // the gesture lasts until every finger has lifted
+    return true;
+  }
+  svg.addEventListener('pointerup', (ev) => { if (touchEnd(ev)) return; if (drag && (drag.vertex != null || drag.move)) changed(); drag = null; });
+  svg.addEventListener('pointercancel', (ev) => { touchEnd(ev); drag = null; });
+  svg.addEventListener('pointerleave', (ev) => { if (ev.pointerType === 'touch') return; hover = null; render(); });
+  // Trackpad: a two-finger slide pans; a pinch (which browsers send as a wheel with ctrlKey) zooms.
+  // A mouse wheel (line or page steps) still zooms; with a pixel-step mouse, Ctrl+wheel zooms.
   svg.addEventListener('wheel', (ev) => {
-    ev.preventDefault(); const p = toWorld(ev), k = Math.exp(-ev.deltaY * 0.0015), s = Math.max(3, Math.min(80, view.s * k));
-    view.x = p[0] - (p[0] - view.x) * view.s / s; view.y = p[1] - (p[1] - view.y) * view.s / s; view.s = s; render();
+    ev.preventDefault();
+    const unit = ev.deltaMode === 1 ? 16 : ev.deltaMode === 2 ? svg.clientHeight : 1;
+    if (ev.ctrlKey || ev.metaKey || ev.deltaMode !== 0) {
+      const rate = ev.ctrlKey && ev.deltaMode === 0 ? 0.01 : 0.0015; // pinch deltas are small, so they need a faster rate
+      zoomAt(ev.clientX, ev.clientY, view.s * Math.exp(-ev.deltaY * unit * rate));
+    } else {
+      let dx = ev.deltaX, dy = ev.deltaY; if (ev.shiftKey && !dx) { dx = dy; dy = 0; }
+      view.x += dx / view.s; view.y += dy / view.s;
+    }
+    render();
   }, { passive: false });
 
   // ------------------------------------------------------------------ keys

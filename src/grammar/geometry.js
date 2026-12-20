@@ -123,6 +123,32 @@
   const plCut = (Q, s0, s1) => { const out = [plAt(Q, s0)]; let acc = 0; for (let i = 1; i < Q.length; i++) { acc += len(sub(Q[i], Q[i - 1])); if (acc > s0 + 1e-9 && acc < s1 - 1e-9) out.push(Q[i]); } out.push(plAt(Q, s1)); return out; };
   const plProj = (Q, p) => { let best = 0, bd = Infinity, acc = 0; for (let i = 1; i < Q.length; i++) { const a = Q[i - 1], d = sub(Q[i], a), L = len(d); const t = L ? Math.max(0, Math.min(L, dot(sub(p, a), d) / L)) : 0; const dd = len(sub(p, add(a, mul(d, L ? t / L : 0)))); if (dd < bd) { bd = dd; best = acc + t; } acc += L; } return best; };
 
+  /* An alternating flow cut into blocks along the band as drawn (rounds and slants included), so a block follows the band
+   * round a corner instead of running off straight. Positions are measured along the flow's line edge (the one on its points);
+   * each cut runs square across the band from there. Returns { ticks: [[onLine, onBack]], blocks: [{ k, shape }] } with k the
+   * block's index (even = the flow's base colour). */
+  G.flowBlocks = (flow, per = 12) => {
+    const V = flow.pts, cs = flow.corners || [], side = flow.side || 1, ws = G.flowWidths(flow);
+    const A = edge(V, cs, side, 0, (c) => c.inner || 'R'), B = edge(V, cs, side, ws, (c) => c.outer || 'S');
+    const LA = plLen(A), LB = plLen(B), far = 2 * Math.max(...ws) + 1;
+    const dirAt = (s) => { const e = 1e-3, p = plAt(A, Math.max(0, s - e)), q = plAt(A, Math.min(LA, s + e)); return unit(sub(q, p)); };
+    const across = (s) => {                            // where the square cut at s on the line edge meets the back edge
+      if (s <= 1e-9) return 0; if (s >= LA - 1e-9) return LB;
+      const p = plAt(A, s), n = mul(rnorm(dirAt(s)), side); let best = null;
+      for (let i = 1; i < B.length; i++) {
+        const a = B[i - 1], d = sub(B[i], a), cr = cross(n, d); if (Math.abs(cr) < 1e-12) continue;
+        const t = cross(sub(a, p), d) / cr, u = cross(sub(a, p), n) / cr;
+        if (t > -1e-9 && t < far && u > -1e-9 && u < 1 + 1e-9 && (!best || t < best.t)) best = { t, q: add(a, mul(d, u)) };
+      }
+      return plProj(B, best ? best.q : p);
+    };
+    const cuts = []; for (let s = per; s < LA - 1e-6; s += per) cuts.push(s);
+    const bs = cuts.map(across); for (let i = 1; i < bs.length; i++) bs[i] = Math.max(bs[i], bs[i - 1]);   // never fold back
+    const sa = [0, ...cuts, LA], sb = [0, ...bs, LB], blocks = [];
+    for (let k = 0; k < sa.length - 1; k++) blocks.push({ k, shape: ring(plCut(A, sa[k], sa[k + 1]), plCut(B, sb[k], sb[k + 1])) });
+    return { ticks: cuts.map((s, i) => [plAt(A, s), plAt(B, bs[i])]), blocks };
+  };
+
   /* A conduit: on each side, a gap and a thin wall, both measured from the flow's own edge on that side (true offsets, so the
    * skin keeps its thickness through every bend and width step). Next to an open stretch the skin wraps the bend, and if the open
    * stretch then passes through a main wall (the flow crossing into a tunnel) it runs on until it comes out of that wall, so it
