@@ -46,14 +46,15 @@ Style: print, not glow. Flat ink on paper, two charge colours, information overl
 - **Bends follow the same rule as walls:** the two edges of a flow get different treatments **(checked)**.
 - **Width changes only at bends:** one step at every 90° bend **(checked: no change is forbidden, skipping a step is forbidden)**; optional at 45°. Default: the outside of a bend widens, the inside narrows; a U-turn widens into the turn and narrows out of it.
 - **Alternating flows:** long blocks of blue and orange; every change is a thin dark tick with a paper gap either side, square across the band; blocks follow the band round its bends. Two or three ticks on screen at most.
+- **Pulsed flow:** blocks of one charge with paper between them, each led by a 45° slant that points where it travels; hairlines in the flow's colour keep its course where there is no charge. Pulses are at least 3g long, gaps at least 1g **(checked)**. In a bend a pulse is cut square.
 - **Dead flow:** a stopped flow keeps its shape as an outline in its colour. Nothing vanishes without trace.
 - Flows are never particle lattices (tried, rejected: weaker doors, lost cusps).
 
 ## Where flows act
 
-- **Lining:** the flow crosses its wall at 45° and lines the face for a stretch. Like charge is pushed away.
+- **Lining:** the flow crosses its wall at 45° and lines the face for a stretch. It carries the opposite charge along with it; its own charge it leaves alone.
 - **Both faces lined in one colour:** the stretch abhors that state.
-- **Membrane:** the flow crosses the channel and does not carry on along its own wall: it turns back or runs on along the other wall. Its own colour is pushed back; everything else passes. Crosses at 90° or 45°.
+- **Membrane (a crossing):** attracts the opposite charge, holds it, sweeps it along and in the end takes it; what changes to its own charge while passing is thrown on. The flow crosses the channel and does not carry on along its own wall: it turns back or runs on along the other wall. Its own colour is pushed back; everything else passes. Crosses at 90° or 45°.
 - **Grate:** a stretch of wall turned into 45° teeth. The lean says the direction: teeth lean the way particles travel. Into the wall = drain; out of the wall = source (particles hang in the grate; hit it and they come loose). Straight stretches only, one lean per grate. A grate joins the flow of its colour that runs along the wall's back: its colour fills the wall and the gap, so band and grate touch. The band covers the grate's whole length (a drain takes the band to its end).
 - **Valve (the transistor):** the band dips toward the channel on two arcs that meet in a sharp point at the face, like the middle of a 3. The one sanctioned exception to the bend rules. Its reach is a dashed arc on the floor; a swarm of the band's colour inside it pinches the flow, the arc goes solid, and the stop travels downstream one grid step per beat.
 - **Flip:** a flow that forks; it runs one branch at a time and jumps branch when pinched. Preferably the fork happens inside the channel at a node (a pipe) with a pocket.
@@ -92,3 +93,21 @@ Style: print, not glow. Flat ink on paper, two charge colours, information overl
 ## The voices (script)
 
 See [specimen/voices.html](specimen/voices.html): a syllabary evolved from cuneiform into print. Plus speaks in the Sweep face, Minus in the Mincho face (the record face). Consonant = shape on a right-hand leg; vowel = how the leg ends; voicing = a slant joined into the top of the leg. Middle dot between words, stacked dots at a sentence end. Voices appear in script, then translate to English. The hidden third writes upright, without dots, each word starting with a single syllable; it is never translated, only transliterable.
+
+## Left out on purpose
+
+The proof of concept had these; they have no place in the grammar and do not come back in another shape. What does their work instead:
+
+| Left out | Instead |
+|---|---|
+| Fields (an area that pushes charge) | linings and crossings: charge acts from a wall or a band, never from open ground |
+| Charged walls, plates that flip | linings, with an alternating flow |
+| Magnets | nothing |
+| Drains and sources as areas on the floor | grates and drain pipes |
+| Switches, gates, sockets | doors made of flows; valves, latches |
+| Doors that only let some states through | membranes, sieves of pipes |
+| Resonators | an alternating flow through a valve |
+| Radiation as an area | the third's emitter and its rings |
+| Streams with lanes for light and heavy | flows that carry you; the current as scanlines when a level needs it |
+| An exit area | a checkpoint |
+| Walls of any thickness, with square ends | the four weights, and corners where walls meet |

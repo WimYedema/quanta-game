@@ -25,7 +25,6 @@
   function check(level) {
     const out = [];
     for (const fl of level.floors || []) {
-      if (fl.plain) continue;                                    // a floor that does not follow the grammar (yet)
       const walls = fl.walls || [], flows = fl.flows || [], items = fl.items || [];
 
       for (const w of walls) {
@@ -60,6 +59,7 @@
 
       for (const f of flows) {
         checkPolyline(f, 'flow', out);
+        if (f.pulse && !(f.pulse.on >= 3 && f.pulse.off >= 1)) out.push({ level: 'error', rule: 'pulse', msg: 'Pulses at least 3g long with 1g between them, or they stop reading as pulses', at: f.pts[0], ref: f.id });
         const ws = G.flowWidths(f);
         ws.forEach((w, i) => { if (!C.FLOW_WIDTHS.includes(w)) out.push({ level: 'error', rule: 'flow-width', msg: `Flow ${w}g wide: flows are ½g, 1g or 2g`, at: f.pts[i], ref: f.id }); });
         for (let i = 1; i < f.pts.length - 1; i++) {
@@ -91,7 +91,7 @@
       for (const it of items) if (it.type === 'checkpoint' && it.d && it.d !== 12) out.push({ level: 'warn', rule: 'checkpoint', msg: 'Checkpoints are round chambers, Ø 12g', at: [it.x, it.y], ref: it.id });
 
       // three elements per anchor at most
-      const pts = items.filter((it) => it.x != null && it.type !== 'text' && it.type !== 'start' && it.type !== 'end' && it.type !== 'checkpoint');
+      const pts = items.filter((it) => it.x != null && it.type !== 'text' && it.type !== 'poster' && it.type !== 'start' && it.type !== 'end' && it.type !== 'checkpoint');
       const seen = new Set();
       for (const a of pts) {
         if (seen.has(a.id)) continue;

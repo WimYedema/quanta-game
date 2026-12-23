@@ -3,39 +3,28 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
-<meta name="theme-color" content="#05070c">
+<meta name="theme-color" content="#DDD2BC">
 <title>Quanta</title>
 <link rel="icon" href="data:,">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@100..125,400..800&display=swap" rel="stylesheet">
 <style>
-  html, body { margin: 0; height: 100%; background: #05070c; overflow: hidden; overscroll-behavior: none; }
-  canvas { display: block; touch-action: none; user-select: none; -webkit-user-select: none; }
-  #ui { position: fixed; right: 12px; bottom: 12px; display: flex; gap: 8px; flex-wrap: wrap; justify-content: flex-end; max-width: 70vw; }
-  #ui button {
-    font: 600 14px system-ui, sans-serif; padding: 12px 14px; min-width: 64px; min-height: 48px;
-    background: rgba(10, 14, 24, 0.75); border: 2px solid; border-radius: 12px; touch-action: none; cursor: pointer;
-    -webkit-tap-highlight-color: transparent; user-select: none;
-  }
-  #ui button.eject { color: #e8eefc; border-color: #8795b3; }
-  #ui button:active { background: rgba(60, 80, 130, 0.6); }
-  #keys { position: fixed; left: 12px; bottom: 12px; font: 12px system-ui, sans-serif; color: #6d7a94; pointer-events: none; }
-  @media (pointer: coarse) { #keys { display: none; } }
+  html, body { margin: 0; height: 100%; background: #DDD2BC; overflow: hidden; overscroll-behavior: none; }
+  canvas { display: block; width: 100vw; height: 100vh; height: 100dvh; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-tap-highlight-color: transparent; }
+  #oops { position: fixed; left: 50%; top: 40%; transform: translate(-50%, -50%); width: min(420px, 80vw); padding: 18px 20px; background: #EEE5D3; border: 2px solid #16130F; color: #16130F; font: 500 16px/1.4 Archivo, system-ui, sans-serif; }
 </style>
 </head>
 <body>
-<canvas id="c"></canvas>
-<div id="ui"></div>
-<div id="keys">swipe (hold to slow time) or W A S D change state · hold Shift to slow time · G flow on/off · H hint · M sound · R restart · [ ] level</div>
-<script src="src/version.js?v=0.11.1"></script>
-<script src="src/sim.js?v=0.11.1"></script>
-<script src="src/builder.js?v=0.11.1"></script>
-<script src="src/grammar/geometry.js?v=0.11.1"></script>
-<script src="src/grammar/play.js?v=0.11.1"></script>
-<script src="levels/index.js?v=0.11.1"></script>
-<script src="src/levels.js?v=0.11.1"></script>
-<script src="src/run.js?v=0.11.1"></script>
-<script src="src/flow.js?v=0.11.1"></script>
-<script src="src/ghosts.js?v=0.11.1"></script>
-<script src="src/audio.js?v=0.11.1"></script>
-<script src="src/game.js?v=0.11.1"></script>
+<canvas id="c" aria-label="Quanta: press Space or tap to change charge"></canvas>
+<div id="oops" role="alert" hidden></div>
+<script src="src/version.js?v=0.12.0"></script>
+<script src="src/grammar/geometry.js?v=0.12.0"></script>
+<script src="src/grammar/script.js?v=0.12.0"></script>
+<script src="src/grammar/render.js?v=0.12.0"></script>
+<script src="src/engine/world.js?v=0.12.0"></script>
+<script src="src/engine/sim.js?v=0.12.0"></script>
+<script src="src/levels.js?v=0.12.0"></script>
+<script src="src/audio.js?v=0.12.0"></script>
+<script src="src/game.js?v=0.12.0"></script>
 </body>
 </html>

@@ -203,7 +203,7 @@
   /* The floor's walls as drawn, connections included: a Map from wall to its list of outlines. Two walls that share a corner
    * each get half of it, cut through the middle; the pieces at steps and tees go with one of the walls. */
   G.wallOutlines = (floor) => {
-    const cons = floor.plain ? [] : G.connections(floor), out = new Map();   // plain: walls end square, as in the proof of concept
+    const cons = G.connections(floor), out = new Map();
     for (const w of floor.walls || []) {
       if (!w.pts || w.pts.length < 2) continue;
       const at = [0, 1].map((end) => cons.find((c) => c.kind === 'corner' && [c.a, c.b].some((x) => x.w === w && x.end === end)));
@@ -245,16 +245,10 @@
   const plCut = (Q, s0, s1) => { const out = [plAt(Q, s0)]; let acc = 0; for (let i = 1; i < Q.length; i++) { acc += len(sub(Q[i], Q[i - 1])); if (acc > s0 + 1e-9 && acc < s1 - 1e-9) out.push(Q[i]); } out.push(plAt(Q, s1)); return out; };
   const plProj = (Q, p) => { let best = 0, bd = Infinity, acc = 0; for (let i = 1; i < Q.length; i++) { const a = Q[i - 1], d = sub(Q[i], a), L = len(d); const t = L ? Math.max(0, Math.min(L, dot(sub(p, a), d) / L)) : 0; const dd = len(sub(p, add(a, mul(d, L ? t / L : 0)))); if (dd < bd) { bd = dd; best = acc + t; } acc += L; } return best; };
 
-  /* An alternating flow cut into blocks along the band as drawn (rounds and slants included), so a block follows the band
-   * round a corner instead of running off straight. Positions are measured along the flow's line edge (the one on its points);
-   * each cut runs square across the band from there. Returns { ticks: [[onLine, onBack]], blocks: [{ k, shape }] } with k the
-   * block's index (even = the flow's base colour). */
-  G.flowBlocks = (flow, per = 12) => {
-    const V = flow.pts, cs = flow.corners || [], side = flow.side || 1, ws = G.flowWidths(flow);
-    const A = edge(V, cs, side, 0, (c) => c.inner || 'R'), B = edge(V, cs, side, ws, (c) => c.outer || 'S');
-    const LA = plLen(A), LB = plLen(B), far = 2 * Math.max(...ws) + 1;
-    const dirAt = (s) => { const e = 1e-3, p = plAt(A, Math.max(0, s - e)), q = plAt(A, Math.min(LA, s + e)); return unit(sub(q, p)); };
-    const across = (s) => {                            // where the square cut at s on the line edge meets the back edge
+  // for a position along edge A of a band: the position along edge B square across from it
+  function squareAcross(A, B, side, far) {
+    const LA = plLen(A), LB = plLen(B), dirAt = (s) => { const e = 1e-3, p = plAt(A, Math.max(0, s - e)), q = plAt(A, Math.min(LA, s + e)); return unit(sub(q, p)); };
+    return (s) => {
       if (s <= 1e-9) return 0; if (s >= LA - 1e-9) return LB;
       const p = plAt(A, s), n = mul(rnorm(dirAt(s)), side); let best = null;
       for (let i = 1; i < B.length; i++) {
@@ -264,11 +258,41 @@
       }
       return plProj(B, best ? best.q : p);
     };
+  }
+
+  /* An alternating flow cut into blocks along the band as drawn (rounds and slants included), so a block follows the band
+   * round a corner instead of running off straight. Positions are measured along the flow's line edge (the one on its points);
+   * each cut runs square across the band from there. Returns { ticks: [[onLine, onBack]], blocks: [{ k, shape }] } with k the
+   * block's index (even = the flow's base colour). */
+  Object.assign(G, { plLen, plAt, plProj, plCut });
+  G.flowBlocks = (flow, per = 12) => {
+    const V = flow.pts, cs = flow.corners || [], side = flow.side || 1, ws = G.flowWidths(flow);
+    const A = edge(V, cs, side, 0, (c) => c.inner || 'R'), B = edge(V, cs, side, ws, (c) => c.outer || 'S');
+    const LA = plLen(A), LB = plLen(B), across = squareAcross(A, B, side, 2 * Math.max(...ws) + 1);
     const cuts = []; for (let s = per; s < LA - 1e-6; s += per) cuts.push(s);
     const bs = cuts.map(across); for (let i = 1; i < bs.length; i++) bs[i] = Math.max(bs[i], bs[i - 1]);   // never fold back
     const sa = [0, ...cuts, LA], sb = [0, ...bs, LB], blocks = [];
     for (let k = 0; k < sa.length - 1; k++) blocks.push({ k, shape: ring(plCut(A, sa[k], sa[k + 1]), plCut(B, sb[k], sb[k + 1])) });
     return { ticks: cuts.map((s, i) => [plAt(A, s), plAt(B, bs[i])]), blocks };
+  };
+
+  /* Pulsed charge: blocks of `on` g with `off` g of nothing between them, travelling the way the flow was drawn. `at`: how far
+   * they have come. Returns { edges: the band's two edges, blocks: outlines, each led by a 45° slant that points ahead }. */
+  G.pulses = (flow, at = 0) => {
+    const V = flow.pts, cs = flow.corners || [], side = flow.side || 1, ws = G.flowWidths(flow), { on, off } = flow.pulse, per = on + off;
+    const A = edge(V, cs, side, 0, (c) => c.inner || 'R'), B = edge(V, cs, side, ws, (c) => c.outer || 'S'), LA = plLen(A), LB = plLen(B), blocks = [];
+    const across = squareAcross(A, B, side, 2 * Math.max(...ws) + 1), mark = (E) => E.straight.map(([a, b]) => [plLen(E.slice(0, a + 1)), plLen(E.slice(0, b + 1))]);
+    const mk = mark(A), bends = mk.slice(1).map((m, i) => [mk[i][1], m[0]]);
+    const width = (s) => { let i = 0; const m = mark(A); while (i < m.length - 1 && s > (m[i][1] + m[i + 1][0]) / 2) i++; return ws[i]; };
+    for (let s = (((at % per) + per) % per) - per; s < LA + per; s += per) {
+      // the slant only where the band is straight: in a bend a pulse is cut square
+      const a0 = s, a1 = s + on, k = (x) => { const y = Math.max(0, Math.min(LA, x)), h = width(y) / 2; return bends.some(([p, q]) => y > p - 0.1 && y - h < q + 0.1) ? 0 : h; }, cut = (E, L, p, q) => (Math.min(L, q) - Math.max(0, p) > 1e-6 ? plCut(E, Math.max(0, p), Math.min(L, q)) : null);
+      const P = cut(A, LA, a0 - k(a0), a1 - k(a1)), Q = cut(B, LB, across(a0) - k(a0) + Math.min(0, a0), across(a1) - k(a1) + Math.max(0, a1 - LA)); if (!P || !Q) continue;
+      const mid = (x) => { if (!k(x)) return null; const y = Math.max(0, Math.min(LA, x)), p = plAt(A, y), q = plAt(B, across(y)); return mul(add(p, q), 0.5); };
+      const tip = a1 <= LA ? [mid(a1)].filter(Boolean) : [], tail = a0 >= 0 ? [mid(a0)].filter(Boolean) : [];
+      blocks.push([...P, ...tip, ...Q.reverse(), ...tail]);
+    }
+    return { edges: [A, B], blocks };
   };
 
   /* A conduit: on each side, a gap and a thin wall, both measured from the flow's own edge on that side (true offsets, so the

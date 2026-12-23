@@ -1,21 +1,21 @@
-# Engine requirements
+# The engine
 
-What the game code needs to play levels built in the grammar. The engine (`src/sim.js`, `src/game.js`) began as the proof of concept, which is frozen on the `legacy-poc` branch; this is the list of what changes. Roughly in order.
+`src/engine/`: `world.js` turns a level into solids, lanes and crossings; `sim.js` has the rules; `solver.js` looks for a way to win. All in grid units, without drawing. It learns an element of the [visual grammar](VISUAL_GRAMMAR.md) when a level needs it.
 
-1. **Walls as polylines with weights and corner treatments.** *Done* (0.10): `src/grammar/play.js` gives the engine the outlines from `wallOutlines`, and `sim.js` collides with any outline (`poly`). Still to do: razor walls let fast, light particles tunnel through.
-2. **Read `quanta-grammar/1` levels** ([LEVEL_FORMAT.md](LEVEL_FORMAT.md)). *Done* for one floor: the levels of the game are files in `levels/`. Still to do: floors and the vias between them, checkpoints that do more than stand there. `unplayed` on a level lists what the engine leaves out.
-3. **Currents** *Done*: authored as paths (`floors[].currents`).
-4. **Flows as a graph that steps on the beat:** sources → bands → membranes / linings / valves → drains; a change (plug, pinch, flip) travels one grid step per beat. Flows act only where their conduit is open.
-5. **Membranes and linings** push like charge; **valves** pinch under a swarm of their colour within reach; **flips** switch branch; **pockets** hold particles for N beats; **latches** and **razor latches**.
-6. **Grates and pipes:** drains swallow (into the band), sources release particles that hang on them when hit; pipes are round obstacles; sieves are rows of pipes and count.
-7. **Counting and the record:** membranes and charged sieves tally crossings by charge; the record raises observers' alertness.
-8. **Observers:** one ray sweeping on the beat, blocked by mass, not by razor walls; attention meter; the frame and "chosen as …" endings (including the unresolved one).
-9. **Radiation:** rings from emitters, ignoring walls; flips light particles (rogues); Ion turns radioactive.
-10. **New states:** heavy Minus (Ion −); later molecules (opposite shells bind; a third nucleus tips the charge).
-11. **Rendering in the grammar:** reuse `src/grammar/render.js` geometry for the static world; draw particles, scanlines, ticks and reach arcs per frame.
-12. **Remove:** ribbons and ghost routes (`src/flow.js`, `src/ghost.js`, `src/ghosts.js`, `tools/make_ghosts.js`), magnets, floor sources. Keep the solver for tests and the editor's "Can it be beaten?".
+**Plays now:** walls of any outline with their connections, mass, pipes, checkpoints (as a chamber and an exit), flows in conduits, pulses, linings that carry you, crossings that hold, take or throw you, the tally of a crossing, strays that fade. Two states: Plus and Minus.
+
+**Not yet**, roughly in the order the levels will want them:
+
+1. **Dense**, the third state: no charge, so nothing carries or stops it. Needs a way to choose between three (a swipe).
+2. **Doors:** grates (drains and sources), and a stop that travels along a flow one grid step per beat; a stone that plugs a drain.
+3. **Alternating flows** and one clock for everything that changes.
+4. **Several levels on end:** a checkpoint that leads to the next tunnel, carrying your particles and your record along. Then floors and vias.
+5. **Valves, flips, pockets, latches.**
+6. **Observers** and being chosen; the record that makes them alert.
+7. **The current** (scanlines), razor walls that let fast particles tunnel through, sieves, cargo.
+8. **The third:** emitters, rogues. **Ion** and heavy Minus; later molecules.
 
 ## The editor next
 
-- Valves (cusps) and flip nodes as first-class items, membranes as a flow mode, pockets.
-- Multi-select, copy/paste, snapping a flow to a wall's back.
+- Valves (cusps) and flip nodes as items, crossings as a mode of a flow, pockets.
+- Multi-select, copy/paste. Flows that follow when the wall beside them moves.

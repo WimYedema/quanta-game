@@ -42,7 +42,7 @@
           { id: 'via', type: 'via', x: 16.5, y: 37, to: 'F2' },
           { id: 'hidden', type: 'via', x: 4.5, y: 36.5, to: 'F2', hidden: true },
           { id: 'cp', type: 'checkpoint', x: 26.5, y: 57.5, d: 12, entries: [180] },
-          { id: 'graffiti', type: 'text', x: 1, y: 25, text: 'RI BO NE', size: 1.1, colour: 'X' },
+          { id: 'graffiti', type: 'text', x: 1, y: 25, text: 'RI BO · NE', size: 2, colour: 'X' },
         ],
       },
       {

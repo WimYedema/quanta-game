@@ -3,6 +3,7 @@
 (function (root) {
   'use strict';
   const G = root.QuantaGrammar || (typeof require !== 'undefined' ? require('./geometry.js') : null);
+  if (!G.script && typeof require !== 'undefined') require('./script.js');
   const C = G.C, K = C.COL;
   const f = (v) => (Math.round(v * 1000) / 1000).toString();
   const path = (P) => 'M' + P.map((p) => f(p[0]) + ',' + f(p[1])).join(' L') + ' Z';
@@ -17,7 +18,8 @@
 
   const colour = (c) => (c === 'M' ? K.M : c === 'P' ? K.P : K.ink);
 
-  function flowSvg(fl, walls = [], items = []) {
+  // at: how far the pulses have travelled (g); null: draw the band without them (the game draws them itself)
+  function flowSvg(fl, walls = [], items = [], at = 0) {
     const shape = G.flowShape(fl);
     let t = `<path d="${path(shape)}" fill="${K.paper}" stroke="${K.paper}" stroke-width="${C.GAP * 2}" stroke-linejoin="round"/>`;
     if (fl.colour === 'A') {                       // alternating: long blocks, a thin tick at each change
@@ -29,6 +31,10 @@
         t += `<line ${L} stroke="${K.paper}" stroke-width="${0.12 + 2 * C.GAP}"/><line ${L} stroke="${K.ink}" stroke-width="0.12"/>`;
       }
       t += '</g>';
+    } else if (fl.pulse && !fl.dead) {           // pulses: blocks of charge with a paper gap between them; hairlines keep the band's course
+      const id = 'fp' + fl.id, { edges, blocks } = G.pulses(fl, at);
+      t += `<clipPath id="${id}"><path d="${path(shape)}"/></clipPath>` + edges.map((E) => `<path d="${line(E)}" fill="none" stroke="${colour(fl.colour)}" stroke-width="0.09"/>`).join('');
+      if (at !== null) t += `<g clip-path="url(#${id})">${blocks.map((b) => `<path d="${path(b)}" fill="${colour(fl.colour)}"/>`).join('')}</g>`;
     } else t += `<path d="${path(shape)}" fill="${colour(fl.colour)}"${fl.dead ? ' fill-opacity="0"' : ''}/>` + (fl.dead ? `<path d="${path(shape)}" fill="none" stroke="${colour(fl.colour)}" stroke-width="0.13"/>` : '');
     for (const sk of G.conduitShapes(fl, walls, items)) t += `<path d="${path(sk)}" fill="${K.ink}"/>`;
     return t;
@@ -56,7 +62,12 @@
       let t = `<g transform="translate(${it.x} ${it.y}) rotate(${vert ? 90 : 0})"><rect x="0" y="${f(-h - bb * C.GAP)}" width="${L}" height="${f(h + (bb + bf) * C.GAP)}" fill="${colour(it.colour || 'M')}"/>`;
       for (let x = 0; x < L - 0.01; x += 2 / 3) t += k > 0 ? `<path d="M${f(x)},0 L${f(x + 1 / 3)},0 L${f(x + 1 / 3 + h * 2 / 3)},${-h} L${f(x + h * 2 / 3)},${-h} Z" fill="${K.ink}"/>` : `<path d="M${f(x + h * 2 / 3)},0 L${f(x + h * 2 / 3 + 1 / 3)},0 L${f(x + 1 / 3)},${-h} L${f(x)},${-h} Z" fill="${K.ink}"/>`;
       return t + '</g>'; },
-    text: (it) => `<text x="${it.x}" y="${it.y}" font-family="Archivo, sans-serif" font-stretch="125%" font-weight="700" font-size="${it.size || 1}" letter-spacing="0.1" fill="${it.colour === 'P' ? K.P : it.colour === 'M' ? K.M : it.colour === 'T' ? K.third : '#8A8070'}">${String(it.text || '').replace(/[<&]/g, (c) => (c === '<' ? '&lt;' : '&amp;'))}</text>`,
+    text: (it) => G.script.svg(it.text || '', it.x, it.y, it.size || 2, it.colour === 'P' ? K.P : it.colour === 'M' ? K.M : it.colour === 'T' ? K.third : '#8A8070', it.colour === 'X' ? 'T' : it.colour),
+    poster: (it) => { // propaganda: a halftone picture of a charge, on the half grid
+      const S = it.size || 10, R = S / 2, col = it.charge === 'M' ? K.M : K.P; let t = '';
+      const on = (x, y) => { const bar = (a, b) => Math.min(1, Math.max(0, (0.21 * S - Math.abs(b)) / (0.05 * S))) * Math.min(1, Math.max(0, (R - Math.abs(a)) / (0.28 * S))); return it.charge === 'M' ? Math.min(1, Math.max(0, (R - Math.hypot(x, y)) / (0.16 * S))) * (Math.abs(y) < 0.1 * S ? 0 : 1) : Math.max(bar(x, y), bar(y, x)); };
+      for (let y = -R; y <= R + 1e-6; y += 0.5) for (let x = -R; x <= R + 1e-6; x += 0.5) { const v = on(x, y) * 0.24; if (v > 0.02) t += `M${f(it.x + x - v)},${f(it.y + y)} a${f(v)},${f(v)} 0 1 0 ${f(2 * v)},0 a${f(v)},${f(v)} 0 1 0 ${f(-2 * v)},0 `; }
+      return `<path d="${t}" fill="${col}"/>`; },
   };
   function grateRing(it, lean) {
     const r = (it.d || 3) / 2, ri = r * 0.55, n = 14, col = colour(it.colour || (lean > 0 ? 'M' : 'P'));
@@ -66,18 +77,19 @@
   }
   const label = (x, y, s) => `<text x="${f(x)}" y="${f(y)}" font-family="Archivo, sans-serif" font-stretch="125%" font-weight="700" font-size="0.62" letter-spacing="0.1" fill="${K.ink}">${s}</text>`;
 
-  /* svg markup for one floor. opts: { box:[x0,y0,x1,y1], grid:true, below: floor (drawn faintly), sel: id, marks: [{at:[x,y], level}] } */
+  /* svg markup for one floor. opts: { play: true (without the start and end marks), pulses: (see flowSvg), box:[x0,y0,x1,y1], grid:true, below: floor (drawn faintly), sel: id, marks: [{at:[x,y], level}] } */
   function floorSvg(floor, opts = {}) {
     const [x0, y0, x1, y1] = opts.box || [0, 0, 32, 70];
     let t = `<rect x="${x0}" y="${y0}" width="${x1 - x0}" height="${y1 - y0}" fill="${K.paper}"/>`;
     if (opts.grid !== false) t += grid(x0, y0, x1, y1);
     if (opts.below) t += `<g opacity="0.13">${[...G.wallOutlines(opts.below).values()].map((S) => S.map((P) => `<path d="${path(P)}" fill="${K.ink}"/>`).join('')).join('')}</g>`;
     const items = floor.items || [];
+    for (const it of items.filter((i) => i.type === 'poster')) t += wrap(it, ITEM.poster(it), opts);
     for (const it of items.filter((i) => i.type === 'mass' && i.pts && i.pts.length > 2)) t += wrap(it, `<path d="${path(it.pts)}" fill="${K.ink}"/>`, opts);
     for (const it of items.filter((i) => i.type === 'checkpoint')) t += wrap(it, ITEM.checkpoint(it), opts);
     for (const [w, shapes] of G.wallOutlines(floor)) t += wrap(w, shapes.map((P) => `<path d="${path(P)}" fill="${K.ink}"/>`).join(''), opts);
-    for (const fl of floor.flows || []) if (fl.pts.length > 1) t += wrap(fl, flowSvg(fl, floor.walls || [], items), opts);
-    for (const it of items.filter((i) => i.type !== 'checkpoint' && i.type !== 'mass')) if (ITEM[it.type]) t += wrap(it, ITEM[it.type](it.type === 'grate' ? Object.assign({}, it, { bridge: G.grateBridge(it, floor.flows || []) }) : it), opts);
+    for (const fl of floor.flows || []) if (fl.pts.length > 1) t += wrap(fl, flowSvg(fl, floor.walls || [], items, opts.pulses === undefined ? 0 : opts.pulses), opts);
+    for (const it of items.filter((i) => i.type !== 'checkpoint' && i.type !== 'mass' && i.type !== 'poster' && !(opts.play && ['start', 'end'].includes(i.type)))) if (ITEM[it.type]) t += wrap(it, ITEM[it.type](it.type === 'grate' ? Object.assign({}, it, { bridge: G.grateBridge(it, floor.flows || []) }) : it), opts);
     for (const m of opts.marks || []) t += `<circle cx="${f(m.at[0])}" cy="${f(m.at[1])}" r="1.2" fill="none" stroke="${m.level === 'error' ? '#D6331E' : '#C08A00'}" stroke-width="0.18"/>`;
     return t;
   }
