@@ -16,7 +16,7 @@
   const node = typeof module !== 'undefined' && module.exports, Q = root.Quanta = root.Quanta || {};
   const C = {
     H: 1 / 120, R: 0.25,                      // the step; a particle is ½g across
-    CHARGE: 40, SOFT: 1.2, RANGE: 14,         // 1: how strong 1g² of flow is, what keeps it finite close by, how far it is felt (g)
+    CHARGE: 40, DECAY: 2, SOFT: 1.2, RANGE: 14,   // 1: how strong 1g² of flow is; it fades with distance to this power; what keeps it finite close by, how far it is felt (g)
     MAX: 55,                                  // no force is stronger than this (g/s²)
     HOLD: 0.35, NEAR: 3.5, LOCAL: 5, WHOLE: 0.5,  // 3: how loosely it holds, who is a neighbour (g), the pull of neighbours and of the whole
     AIR: 0.45, AIR_LIKE: 0.45, SPREAD: 30,    //    air between neighbours, extra between equal charges (g), and how hard they insist
@@ -55,6 +55,22 @@
     const out = []; for (const c of W.charges) { const n = Math.max(1, Math.round(c.len)), l = c.len / n; for (let i = 0; i < n; i++) { const s = (i + 0.5) * l, k = chargeAt(c.flow, c.s0 + s, t); if (k > 0) out.push(c.a[0] + c.u[0] * s, c.a[1] + c.u[1] * s, k * l * c.w * c.flow.q * C.CHARGE); } }
     return out;
   }
+  // 1: the push on a Plus charge at (x, y), from all the charge there is (a Minus gets the opposite)
+  function field(E, x, y) {
+    let ax = 0, ay = 0; const pw = C.DECAY;
+    for (let i = 0; i < E.length; i += 3) { const dx = x - E[i], dy = y - E[i + 1], d = hyp(dx, dy); if (d > C.RANGE) continue; const s = d + C.SOFT, f = E[i + 2] / ((pw === 2 ? s * s : pw === 1 ? s : Math.pow(s, pw)) * Math.max(d, 0.05)); ax += f * dx; ay += f * dy; }
+    return [ax, ay];
+  }
+  // 3: what the rest of the swarm does to a particle
+  function bond(sim, p) {
+    let ax = 0, ay = 0, sx = p.x, sy = p.y, n = 1;
+    for (const b of sim.parts) {
+      if (b === p || b.home !== p.home) continue; const dx = b.x - p.x, dy = b.y - p.y, d = hyp(dx, dy) || 1e-3; if (d < C.NEAR) { sx += b.x; sy += b.y; n++; }
+      const gap = 2 * C.R + C.AIR + (p.q * b.q > 0 ? C.AIR_LIKE : 0); if (d < gap) { const f = C.SPREAD * (gap - d) / gap / d; ax -= f * dx; ay -= f * dy; }
+    }
+    const dc = hyp(sim.cx - p.x, sim.cy - p.y), g = p.home ? 0 : clamp((C.STRAY - dc) / (C.STRAY - C.FRAY), 0, 1);
+    return [ax + C.HOLD * (C.LOCAL * (sx / n - p.x) + g * C.WHOLE * (sim.cx - p.x)), ay + C.HOLD * (C.LOCAL * (sy / n - p.y) + g * C.WHOLE * (sim.cy - p.y))];
+  }
   function turn(sim, q) {
     q = q || -sim.q; if (sim.status !== 'play' || q === sim.q) return false;
     sim.q = q; sim.turns++; for (const p of sim.parts) if (!p.home) { if (p.to === p.q) p.wait = sim.r() * C.TURN; p.to = q; }
@@ -67,17 +83,8 @@
     const W = sim.world, P = sim.parts, t = sim.t += h, E = grains(W, t), drag = Math.exp(-C.DRAG * h);
     for (const p of P) {
       if (p.q !== p.to && (p.wait -= h) <= 0) p.q = p.to;
-      let ax = 0, ay = 0, sx = p.x, sy = p.y, n = 1;
-      for (const b of P) {                                       // 3: the neighbours
-        if (b === p || b.home !== p.home) continue; const dx = b.x - p.x, dy = b.y - p.y, d = hyp(dx, dy) || 1e-3; if (d < C.NEAR) { sx += b.x; sy += b.y; n++; }
-        const gap = 2 * C.R + C.AIR + (p.q * b.q > 0 ? C.AIR_LIKE : 0); if (d < gap) { const f = C.SPREAD * (gap - d) / gap / d; ax -= f * dx; ay -= f * dy; }
-      }
-      const dc = hyp(sim.cx - p.x, sim.cy - p.y), g = p.home ? 0 : clamp((C.STRAY - dc) / (C.STRAY - C.FRAY), 0, 1);
-      ax += C.HOLD * (C.LOCAL * (sx / n - p.x) + g * C.WHOLE * (sim.cx - p.x)); ay += C.HOLD * (C.LOCAL * (sy / n - p.y) + g * C.WHOLE * (sim.cy - p.y));
+      let [ax, ay] = bond(sim, p); const [ex, ey] = field(E, p.x, p.y); ax += p.q * ex; ay += p.q * ey;
       if (p.home) { ax -= C.REST * p.vx; ay -= C.REST * p.vy; }
-      for (let i = 0; i < E.length; i += 3) {                    // 1: all charge there is
-        const dx = p.x - E[i], dy = p.y - E[i + 1], d = hyp(dx, dy); if (d > C.RANGE) continue; const f = p.q * E[i + 2] / ((d + C.SOFT) * (d + C.SOFT) * Math.max(d, 0.05)); ax += f * dx; ay += f * dy;
-      }
       const a = hyp(ax, ay); if (a > C.MAX) { ax *= C.MAX / a; ay *= C.MAX / a; }
       p.vx = (p.vx + ax * h) * drag; p.vy = (p.vy + ay * h) * drag; p.x += p.vx * h; p.y += p.vy * h;
     }
@@ -115,6 +122,6 @@
   // play a plan ([[seconds, 'P'], …]) to its end
   function replay(world, plan, seed = 1, maxT = 90) { const sim = create(world, seed); let i = 0; while (sim.status === 'play' && sim.t < maxT) { while (i < plan.length && sim.t >= plan[i][0] - 1e-6) turn(sim, plan[i++][1] === 'P' ? 1 : -1); tick(sim, C.H); sim.events.length = 0; } return sim; }
 
-  Q.sim = { C, create, copy, step, turn, chargeAt, replay };
+  Q.sim = { C, create, copy, step, turn, chargeAt, grains, field, bond, replay };
   if (node) module.exports = Q.sim;
 })(typeof window !== 'undefined' ? window : globalThis);
