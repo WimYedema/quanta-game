@@ -5,7 +5,7 @@ A browser game (no build step, plain JS, no dependencies) moving from a proof of
 - **Direction:** `docs/IDEAS.md` (the game), `docs/VISUAL_GRAMMAR.md` (the look, as rules), `docs/ENGINE.md` (what the engine needs next, in order), `docs/LEVEL_FORMAT.md` (the editor's JSON).
 - **The game** (`index.html`, `src/sim.js`, `src/game.js`, `src/run.js`, `src/builder.js`, `src/solver.js`) grew out of a proof of concept; the untouched PoC, with its old editor, is on the `legacy-poc` branch. `DESIGN.md` describes the PoC.
 - **Levels** are files in `levels/` (format: `docs/LEVEL_FORMAT.md`), read by `src/grammar/play.js`. Change one with the editor, or by hand and then `npm run test:levels`.
-- **The visual grammar** lives in `src/grammar/` and is the source of truth for the look: `geometry.js` (shapes, grid units), `render.js` (SVG), `rules.js` (the checker), `edit.js` (editing operations, no DOM), `route.js` (Start → End check), `sample.js` (a full level), `editor.js` + `editor.html`. Every file is a browser script that also loads in node (`window.QuantaGrammar` / `module.exports`).
+- **The visual grammar** lives in `src/grammar/` and is the source of truth for the look: `geometry.js` (shapes, grid units), `render.js` (SVG), `rules.js` (the checker), `edit.js` (editing operations, no DOM), `route.js` (Start → End check), `sample.js` (a full level), `editor.js` (drawing), `editor_game.js` (levels, zones, currents, proposing) + `editor.html`. Every file is a browser script that also loads in node (`window.QuantaGrammar` / `module.exports`).
 
 ## Commands
 
