@@ -12,7 +12,7 @@ Read the row for your task, not the whole repository. `npm run outline -- <file>
 | How anything looks | skill `visual-design`; `docs/VISUAL_GRAMMAR.md` | |
 | A level | skill `change-level`; `docs/LEVEL_FORMAT.md` | `engine` |
 | Drawing walls, flows, items | `src/grammar/geometry.js`, `render.js`; the script: `script.js`; a rule: `rules.js` | `grammar`, `npm run render` |
-| How it plays | `src/engine/sim.js` (the rules, its constants on top), `world.js` (a level → solids, lanes, crossings) | `engine` |
+| How it plays | `src/engine/sim.js` (the rules, its constants on top), `world.js` (a level → solids, charges) | `engine` |
 | The game on screen: input, camera, words | `src/game.js`; sound: `audio.js` | `smoke` |
 | Editor: drawing, dragging, snapping | `src/grammar/edit.js` (operations, no DOM), `editor.js` | `grammar smoke` |
 | Editor: levels, settings, proposing | `src/grammar/editor_game.js`; the files: `src/levels.js` | `smoke` |
@@ -45,6 +45,7 @@ npm run bump -- 0.13.0    # the version, everywhere it is written
 - **Colours** have one owner each (table in VISUAL_GRAMMAR.md). No glows, no gradients, no new colours in the grammar.
 - **Editing operations** go in `edit.js`, without the DOM, with a test; the editor only calls them.
 - **The specimen** (`docs/specimen/gen`) is a design sheet, not game code: change the rules first, then the generator, then `npm run specimen`.
+- **Physics decides:** the swarm's behaviour follows only from the charge, mass and walls around it. No code for a situation in `src/engine/`; tune the level or a constant (`docs/ENGINE.md`). Changing a rule of play: describe it to Wim first.
 - **What the grammar left out** (zones, magnets, switches, streams …) stays out: see the end of VISUAL_GRAMMAR.md.
 - **Shipping:** skill `ship`.
 - The proof of concept is frozen on the branch `legacy-poc`; nothing here depends on it.

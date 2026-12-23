@@ -1,100 +1,102 @@
 /* Quanta — the rules, without drawing. Grid units and seconds; no DOM, so tests and the solver run it in node.
- * You are a swarm of charges and you do not steer: you choose what you are, Plus or Minus.
- *  - A lane (charge running along a wall) carries what it attracts: each pulse pulls the opposite charge along with it.
- *    Its own charge it leaves alone, so you coast and slow down.
- *  - A crossing (charge running across the way) attracts the opposite charge, holds it, sweeps it along and, in the end, takes it.
- *    Its own charge it pushes away, on whichever side it is: switch as you pass and it throws you on.
- *  - The swarm keeps together; what gets too far from it fades.
+ *
+ * You are a swarm of charges and you do not steer: you choose what you are, Plus or Minus. What happens to you follows from what is
+ * around you, and only from that. The rules:
+ *  1. Charge: every bit of open flow pulls the opposite charge and pushes its own, less with distance. One law for all of it.
+ *  2. Touch: a particle that touches the opposite charge is taken, at once. Paper between two pulses has no charge and takes nothing.
+ *  3. The swarm: neighbours hold together loosely and keep some air between them, more between equal charges. It spreads, and it can tear.
+ *  4. Walls stop you, rub, and break what hits them too hard. Nothing else slows you down much.
+ * There is no code for a situation (a tunnel, a crossing, a way in or out): if one plays badly, change the level or a constant below.
+ * The swarm and its numbers come from the proof of concept (branch legacy-poc, src/sim.js; 20 px there is 1g here).
+ *
  *   const sim = S.create(world, seed); S.step(sim, dt); S.turn(sim)  // the other charge
  *   sim.status: 'play' | 'won' | 'lost'; sim.events: what happened, for sound and drawing (whoever reads them empties the list) */
 (function (root) {
   'use strict';
   const node = typeof module !== 'undefined' && module.exports, Q = root.Quanta = root.Quanta || {};
   const C = {
-    R: 0.25,               // a particle: ½g across
-    H: 1 / 120,            // the step
-    DRAG: 0.22,            // coasting slows down, 1/s
-    KEEP: 9, KEEP_D: 1.1,  // how the swarm pulls together (g/s² per g), and evens out its speeds (1/s)
-    APART: 0.62,           // how far apart they like to be (g)
-    REACH: 5, FADE: 2.5,   // further than this from the swarm for this long, and a particle fades
-    LANE_PULL: 16, LANE_DRAG: 2.6, LANE_FAR: 5, LANE_SIDE: 5,   // a pulse: pull to its middle, match its speed; how far it reaches; how much it draws you to its wall
-    HOLD: 62, HOLD_L: 3, HOLD_D: 3.2, SWEEP: 2.2, TAKE: 1.5,    // a crossing on the opposite charge: pull, its reach, damping inside, sideways drag, and how long until it takes you
-    PUSH: 120, PUSH_L: 2.6,                                      // a crossing on its own charge
-    TURN: 0.16,            // a swarm changes charge particle by particle, within this time
-    HOME: 2.2, LINGER: 2.5,                                      // the exit: how it slows you, and how long it waits for stragglers
+    H: 1 / 120, R: 0.25,                      // the step; a particle is ½g across
+    CHARGE: 40, SOFT: 1.2, RANGE: 14,         // 1: how strong 1g² of flow is, what keeps it finite close by, how far it is felt (g)
+    MAX: 55,                                  // no force is stronger than this (g/s²)
+    HOLD: 0.35, NEAR: 3.5, LOCAL: 5, WHOLE: 0.5,  // 3: how loosely it holds, who is a neighbour (g), the pull of neighbours and of the whole
+    AIR: 0.45, AIR_LIKE: 0.45, SPREAD: 30,    //    air between neighbours, extra between equal charges (g), and how hard they insist
+    FRAY: 5.5, STRAY: 10,                     //    beyond the first the whole lets go of a particle, beyond the second it is on its own (g)
+    FADE: 3, DRIFT: 10, STILL: 1.5,           //    a stray that lies still fades in this time (s), one that moves lasts so much longer; what counts as still (g/s)
+    DRAG: 0.25,                               // coasting slows down, 1/s
+    RUB: 0.5, BOUNCE: 0.25, HARD: 19,         // 4: walls: friction, bounce, and the speed that breaks off a quarter (g/s)
+    TURN: 0.35,                               // changing sides runs through the swarm particle by particle, within this time (s)
+    LINGER: 2.5, REST: 2.2,                   // the exit waits this long for stragglers; those who are in come to rest
   };
   const rng = (a) => () => { a = (a + 0x6D2B79F5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
   const clamp = (v, a, b) => (v < a ? a : v > b ? b : v), hyp = Math.hypot;
 
   function create(world, seed = 1) {
     const r = rng(seed), q = world.play.startState === 'P' ? 1 : -1, parts = [];
-    for (let i = 0; i < world.play.startMass; i++) { const a = i * 2.39996, d = 0.36 * Math.sqrt(i); parts.push({ id: i, x: world.start[0] + Math.cos(a) * d + (r() - 0.5) * 0.1, y: world.start[1] + Math.sin(a) * d + (r() - 0.5) * 0.1, vx: 0, vy: 0, q, to: q, wait: 0, held: 0, away: 0, home: false }); }
-    const sim = { world, t: 0, acc: 0, status: 'play', parts, q, r, home: 0, lost: 0, taken: 0, turns: 0, enough: null, cx: 0, cy: 0, vx: 0, vy: 0, tally: world.crossings.map(() => ({ P: 0, M: 0 })), events: [] };
+    for (let i = 0; i < world.play.startMass; i++) { const a = i * 2.39996, d = 0.5 * Math.sqrt(i); parts.push({ id: i, x: world.start[0] + Math.cos(a) * d + (r() - 0.5) * 0.1, y: world.start[1] + Math.sin(a) * d + (r() - 0.5) * 0.1, vx: 0, vy: 0, m: 1, q, to: q, wait: 0, away: 0, home: false }); }
+    const sim = { world, t: 0, acc: 0, status: 'play', parts, q, r, home: 0, lost: 0, taken: 0, broken: 0, turns: 0, enough: null, cx: null, cy: null, vx: 0, vy: 0, tally: world.charges.map(() => ({ P: 0, M: 0 })), events: [] };
     centre(sim); return sim;
   }
   const copy = (sim) => Object.assign({}, sim, { parts: sim.parts.map((p) => Object.assign({}, p)), tally: sim.tally.map((t) => Object.assign({}, t)), events: [], r: rng((sim.t * 1000 + sim.turns) | 0) });
-  // the middle of the swarm: the median, so a few strays do not drag it along
+  // the middle of the main cloud: what is far from it hardly counts, so strays do not drag it along
   function centre(sim) {
-    const P = sim.parts.filter((p) => !p.home); if (!P.length) return; const mid = (k) => { const v = P.map((p) => p[k]).sort((a, b) => a - b), n = v.length >> 1; return v.length % 2 ? v[n] : (v[n - 1] + v[n]) / 2; };
-    sim.cx = mid('x'); sim.cy = mid('y'); sim.vx = mid('vx'); sim.vy = mid('vy');
+    const P = sim.parts.filter((p) => !p.home); if (!P.length) return; const mean = (k) => P.reduce((a, p) => a + p[k], 0) / P.length;
+    let x = sim.cx == null ? mean('x') : sim.cx, y = sim.cy == null ? mean('y') : sim.cy;
+    for (let i = 0; i < 3; i++) { let w = 0, sx = 0, sy = 0; for (const p of P) { const d = hyp(p.x - x, p.y - y) / 7.5, k = 1 / (1 + d * d * d * d); w += k; sx += p.x * k; sy += p.y * k; } if (w < P.length * 0.05) { x = mean('x'); y = mean('y'); } else { x = sx / w; y = sy / w; } }
+    let n = 0, vx = 0, vy = 0; for (const p of P) { p.stray = hyp(p.x - x, p.y - y) > C.STRAY; if (!p.stray) { n++; vx += p.vx; vy += p.vy; } }
+    sim.cx = x; sim.cy = y; if (n) { sim.vx = vx / n; sim.vy = vy / n; }
   }
-  // how much charge (0..1) a flow has at place s along it, evened out over `soft` g
-  function chargeAt(f, s, t, soft) {
-    if (f.dead) return 0; if (!f.pulse) return 1;
-    const { on, off } = f.pulse, per = on + off, x = (((s - f.speed * t) % per) + per) % per, d = x < on ? -Math.min(x, on - x) : Math.min(x - on, per - x);   // d: how far outside a pulse
-    return clamp(0.5 - d / (2 * soft), 0, 1);
+  // is there charge at place s along a flow, at time t? (0..1: a pulse's ends are ½g soft for the pull, sharp for the touch)
+  function chargeAt(f, s, t, soft = 0.5) {
+    if (!f.pulse) return 1; const { on, off } = f.pulse, per = on + off, x = (((s - f.speed * t) % per) + per) % per, d = x < on ? -Math.min(x, on - x) : Math.min(x - on, per - x);
+    return soft ? clamp(0.5 - d / (2 * soft), 0, 1) : d < 0 ? 1 : 0;
+  }
+  // the open flows as they are now: a grain of charge for every g of them
+  function grains(W, t) {
+    const out = []; for (const c of W.charges) { const n = Math.max(1, Math.round(c.len)), l = c.len / n; for (let i = 0; i < n; i++) { const s = (i + 0.5) * l, k = chargeAt(c.flow, c.s0 + s, t); if (k > 0) out.push(c.a[0] + c.u[0] * s, c.a[1] + c.u[1] * s, k * l * c.w * c.flow.q * C.CHARGE); } }
+    return out;
   }
   function turn(sim, q) {
     q = q || -sim.q; if (sim.status !== 'play' || q === sim.q) return false;
-    sim.q = q; sim.turns++; for (const p of sim.parts) if (!p.home) { p.to = q; p.wait = sim.r() * C.TURN; }
+    sim.q = q; sim.turns++; for (const p of sim.parts) if (!p.home) { if (p.to === p.q) p.wait = sim.r() * C.TURN; p.to = q; }
     sim.events.push({ k: 'turn', q, x: sim.cx, y: sim.cy }); return true;
   }
   function step(sim, dt) { sim.acc += dt; while (sim.acc >= C.H - 1e-9) { sim.acc -= C.H; tick(sim, C.H); } }
 
   function tick(sim, h) {
     if (sim.status !== 'play') return;
-    const W = sim.world, P = sim.parts, t = sim.t += h;
+    const W = sim.world, P = sim.parts, t = sim.t += h, E = grains(W, t), drag = Math.exp(-C.DRAG * h);
     for (const p of P) {
-      let ax = -C.DRAG * p.vx, ay = -C.DRAG * p.vy;
-      if (p.q !== p.to) { p.wait -= h; if (p.wait <= 0) { p.q = p.to; p.held = 0; } }
-      if (p.home) { const g = W.goal, dx = g.x - p.x, dy = g.y - p.y; ax = -C.HOME * p.vx + dx * 1.2 - dy * 0.9; ay = -C.HOME * p.vy + dy * 1.2 + dx * 0.9; }
-      else {
-        const dx = sim.cx - p.x, dy = sim.cy - p.y, d = hyp(dx, dy);
-        if (d < C.REACH) { ax += C.KEEP * dx + C.KEEP_D * (sim.vx - p.vx); ay += C.KEEP * dy + C.KEEP_D * (sim.vy - p.vy); p.away = Math.max(0, p.away - h); } else if ((p.away += h) > C.FADE) { p.gone = 'faded'; continue; }
-        for (const L of W.lanes) {
-          const rx = p.x - L.a[0], ry = p.y - L.a[1], al = rx * L.u[0] + ry * L.u[1], ac = rx * L.n[0] + ry * L.n[1], far = Math.abs(ac); if (al < -1 || al > L.len + 1 || far > C.LANE_FAR || L.flow.dead) continue;
-          const f = L.flow, k = 1 - far / C.LANE_FAR, opp = p.q !== f.q;
-          if (opp) {
-            let g = 0; if (f.pulse) { const { on, off } = f.pulse, per = on + off, x = ((((L.s0 + al - f.speed * t) - on / 2) % per) + per) % per; g = x > per / 2 ? per - x : -x; }   // how far to the middle of the nearest pulse
-            const a = clamp(C.LANE_PULL * g * 0.5, -C.LANE_PULL, C.LANE_PULL) * 0.7 + C.LANE_DRAG * (f.speed - (p.vx * L.u[0] + p.vy * L.u[1])), m = Math.min(1, 1.6 * k);
-            ax += a * m * L.u[0]; ay += a * m * L.u[1];
-          }
-          const s = (opp ? -1 : 1) * Math.sign(ac) * C.LANE_SIDE * k * chargeAt(f, L.s0 + al, t, 1); ax += s * L.n[0]; ay += s * L.n[1];
-        }
-        let caught = false;
-        W.crossings.forEach((X, i) => {
-          const rx = p.x - X.a[0], ry = p.y - X.a[1], al = rx * X.u[0] + ry * X.u[1], ac = rx * X.n[0] + ry * X.n[1], f = X.flow; if (al < 0 || al > X.len || Math.abs(ac) > 12 || f.dead) { if (p.side) delete p.side[i]; return; }
-          const c = 0.35 + 0.65 * chargeAt(f, X.s0 + al, t, 3), s = ac < 0 ? -1 : 1, far = Math.abs(ac);
-          if (p.q !== f.q) {
-            const inside = far < X.w / 2 + 0.6, a = -s * Math.min(1, far / 0.5) * C.HOLD * c * Math.exp(-far / C.HOLD_L); ax += a * X.n[0]; ay += a * X.n[1];
-            if (inside) { const vn = p.vx * X.n[0] + p.vy * X.n[1], vu = p.vx * X.u[0] + p.vy * X.u[1]; ax += -C.HOLD_D * vn * X.n[0] + C.SWEEP * (f.speed * 0.5 - vu) * X.u[0]; ay += -C.HOLD_D * vn * X.n[1] + C.SWEEP * (f.speed * 0.5 - vu) * X.u[1]; caught = true; if ((p.held += h) > C.TAKE + (p.id % 7) * 0.12) p.gone = 'taken'; }
-          } else { const a = s * C.PUSH * c * Math.exp(-far / C.PUSH_L); ax += a * X.n[0]; ay += a * X.n[1]; }
-          p.side = p.side || {}; if (p.side[i] && p.side[i] !== s) { sim.tally[i][p.q > 0 ? 'P' : 'M']++; sim.events.push({ k: 'count', i, q: p.q }); } p.side[i] = s;   // every crossing counts what passes
-        });
-        if (!caught) p.held = Math.max(0, p.held - h * 0.5);
+      if (p.q !== p.to && (p.wait -= h) <= 0) p.q = p.to;
+      let ax = 0, ay = 0, sx = p.x, sy = p.y, n = 1;
+      for (const b of P) {                                       // 3: the neighbours
+        if (b === p || b.home !== p.home) continue; const dx = b.x - p.x, dy = b.y - p.y, d = hyp(dx, dy) || 1e-3; if (d < C.NEAR) { sx += b.x; sy += b.y; n++; }
+        const gap = 2 * C.R + C.AIR + (p.q * b.q > 0 ? C.AIR_LIKE : 0); if (d < gap) { const f = C.SPREAD * (gap - d) / gap / d; ax -= f * dx; ay -= f * dy; }
       }
-      p.vx += ax * h; p.vy += ay * h; p.x += p.vx * h; p.y += p.vy * h;
+      const dc = hyp(sim.cx - p.x, sim.cy - p.y), g = p.home ? 0 : clamp((C.STRAY - dc) / (C.STRAY - C.FRAY), 0, 1);
+      ax += C.HOLD * (C.LOCAL * (sx / n - p.x) + g * C.WHOLE * (sim.cx - p.x)); ay += C.HOLD * (C.LOCAL * (sy / n - p.y) + g * C.WHOLE * (sim.cy - p.y));
+      if (p.home) { ax -= C.REST * p.vx; ay -= C.REST * p.vy; }
+      for (let i = 0; i < E.length; i += 3) {                    // 1: all charge there is
+        const dx = p.x - E[i], dy = p.y - E[i + 1], d = hyp(dx, dy); if (d > C.RANGE) continue; const f = p.q * E[i + 2] / ((d + C.SOFT) * (d + C.SOFT) * Math.max(d, 0.05)); ax += f * dx; ay += f * dy;
+      }
+      const a = hyp(ax, ay); if (a > C.MAX) { ax *= C.MAX / a; ay *= C.MAX / a; }
+      p.vx = (p.vx + ax * h) * drag; p.vy = (p.vy + ay * h) * drag; p.x += p.vx * h; p.y += p.vy * h;
     }
-    for (let i = 0; i < P.length; i++) for (let j = i + 1; j < P.length; j++) {     // they keep apart
-      const a = P[i], b = P[j], dx = b.x - a.x, dy = b.y - a.y, d = hyp(dx, dy); if (d >= C.APART || d < 1e-6) continue;
-      const k = (C.APART - d) / d * 0.12; a.x -= dx * k; a.y -= dy * k; b.x += dx * k; b.y += dy * k; const m = (C.APART - d) / d * 14 * h; a.vx -= dx * m; a.vy -= dy * m; b.vx += dx * m; b.vy += dy * m;
+    for (const p of P) for (let k = 0; k < 2; k++) for (const s of W.solids) collide(p, s, sim);
+    W.charges.forEach((c, i) => {
+      for (const p of P) {
+        const rx = p.x - c.a[0], ry = p.y - c.a[1], al = rx * c.u[0] + ry * c.u[1], ac = rx * c.n[0] + ry * c.n[1]; if (al < 0 || al > c.len) { if (p.side) delete p.side[i]; continue; }
+        if (p.q !== c.flow.q && !p.home && Math.abs(ac) < c.w / 2 + C.R && chargeAt(c.flow, c.s0 + al, t, 0)) p.gone = 'taken';   // 2: the touch
+        const s = ac < 0 ? -1 : 1; p.side = p.side || {}; if (p.side[i] && p.side[i] !== s) sim.tally[i][p.q > 0 ? 'P' : 'M']++; p.side[i] = s;   // a flow counts what passes it; that changes nothing
+      }
+    });
+    for (const p of P) {
+      if (W.goal && !p.home && !p.gone && hyp(p.x - W.goal.x, p.y - W.goal.y) < W.goal.r - 0.3) { p.home = true; sim.home++; sim.events.push({ k: 'home', n: sim.home }); }
+      if (p.stray && !p.home) { p.away += hyp(p.vx, p.vy) < C.STILL ? h : h / C.DRIFT; if (p.away > C.FADE) p.gone = p.gone || 'lost'; } else p.away = Math.max(0, p.away - 2 * h);
     }
-    for (const p of P) for (let n = 0; n < 2; n++) for (const s of W.solids) collide(p, s, sim);
-    if (W.goal) for (const p of P) if (!p.home && hyp(p.x - W.goal.x, p.y - W.goal.y) < W.goal.r - 0.3) { p.home = true; p.q = p.to; sim.home++; sim.events.push({ k: 'home', n: sim.home }); }
-    if (P.some((p) => p.gone)) { for (const p of P) if (p.gone) { sim[p.gone === 'taken' ? 'taken' : 'lost']++; sim.events.push({ k: p.gone, x: p.x, y: p.y, q: p.q }); } sim.parts = P.filter((p) => !p.gone); }
+    if (P.some((p) => p.gone)) { for (const p of P) if (p.gone) { sim[p.gone]++; sim.events.push({ k: p.gone, x: p.x, y: p.y, q: p.q }); } sim.parts = P.filter((p) => !p.gone); }
     centre(sim);
     const need = W.play.needMass; if (sim.home >= need && sim.enough == null) sim.enough = t;
-    if (sim.enough != null && (sim.home === sim.parts.length || t - sim.enough > C.LINGER)) { sim.status = 'won'; sim.events.push({ k: 'won' }); } else if (sim.parts.length < need) { sim.status = 'lost'; sim.events.push({ k: 'lost' }); }
+    if (sim.enough != null && (sim.home === sim.parts.length || t - sim.enough > C.LINGER)) { sim.status = 'won'; sim.events.push({ k: 'won' }); } else if (sim.parts.length < need) { sim.status = 'lost'; sim.events.push({ k: 'over' }); }
   }
   function collide(p, s, sim) {
     const r = C.R, b = s.bb; if (p.x < b[0] - r || p.x > b[2] + r || p.y < b[1] - r || p.y > b[3] + r) return;
@@ -104,8 +106,10 @@
       if (d < bd) { bd = d; qx = x; qy = y; } if ((by > p.y) !== (ay > p.y) && p.x < (ax - bx) * (p.y - by) / (ay - by) + bx) inside = !inside;
     }
     const d = Math.sqrt(bd); if ((!inside && d >= r) || d < 1e-9) return;
-    const k = inside ? -1 : 1, nx = k * (p.x - qx) / d, ny = k * (p.y - qy) / d, pen = inside ? r + d : r - d, vn = p.vx * nx + p.vy * ny;
-    p.x += nx * pen; p.y += ny * pen; if (vn < 0) { p.vx -= 1.3 * vn * nx; p.vy -= 1.3 * vn * ny; if (vn < -6) sim.events.push({ k: 'hit', x: p.x, y: p.y, v: -vn }); }
+    const k = inside ? -1 : 1, nx = k * (p.x - qx) / d, ny = k * (p.y - qy) / d, pen = inside ? r + d : r - d; p.x += nx * pen; p.y += ny * pen;
+    const vn = p.vx * nx + p.vy * ny; if (vn >= 0) return; const e = -vn < 1.25 ? 0 : C.BOUNCE; p.vx -= (1 + e) * vn * nx; p.vy -= (1 + e) * vn * ny;
+    const vt = p.vy * nx - p.vx * ny, rub = clamp(vt, C.RUB * (1 + e) * vn, -C.RUB * (1 + e) * vn); p.vx += rub * ny; p.vy -= rub * nx;
+    if (-vn > 6) sim.events.push({ k: 'hit', x: p.x, y: p.y, v: -vn }); if (-vn > C.HARD && (p.m *= 0.75) < 0.4) p.gone = 'broken';
   }
 
   // play a plan ([[seconds, 'P'], …]) to its end

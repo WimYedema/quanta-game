@@ -20,7 +20,7 @@
           if (s.status === 'won') { if (job.plan && plan.length >= job.plan.length) continue; const n = wins(world, plan); if (n === 4) { job.plan = plan; if (first == null) first = job.t; } else if (!fallback || n > fallback.n) fallback = { n, plan }; continue; }
           if (s.status === 'lost') continue;
           const key = [s.q, Math.round(s.cx), Math.round(s.cy), Math.round(s.vy / 3), Math.round(s.vx / 3), s.home, s.parts.length].join(); if (seen.has(key)) continue; seen.add(key);
-          next.push({ sim: s, plan, score: left(s) + 14 * plan.length - 6 * s.home + 4 * (s.taken + s.lost) - 0.4 * Math.hypot(s.vx, s.vy) });
+          next.push({ sim: s, plan, score: left(s) + 14 * plan.length - 6 * s.home + 4 * (s.taken + s.lost + s.broken) - 0.4 * Math.hypot(s.vx, s.vy) });
         }
         beam = next.sort((a, b) => a.score - b.score).slice(0, WIDTH);
         if (!beam.length || job.t >= MAX || (first != null && job.t > first + 2)) { job.done = true; job.plan = job.plan || (fallback && fallback.plan); }   // a little longer, for a simpler plan

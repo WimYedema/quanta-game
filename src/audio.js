@@ -10,7 +10,7 @@
   const UP = [220, 261.63, 329.63, 440, 523.25, 659.25, 783.99, 880];
   // called every frame: the beat that belongs to the pulses, and what happened
   function frame(sim, running) {
-    const f = sim.world.flows.find((x) => x.pulse), per = f ? (f.pulse.on + f.pulse.off) / f.speed / 2 : 0.32, n = Math.floor(sim.t / per);
+    const f = sim.world.flows.find((x) => x.pulse), all = f ? (f.pulse.on + f.pulse.off) / f.speed : 0.64, per = all / 2 / Math.max(1, Math.round(all / 0.62)), n = Math.floor(sim.t / per);
     if (running && n !== beat) { beat = n; const v = Math.hypot(sim.vx, sim.vy), root_ = sim.q > 0 ? 82.4 : 55; if (n % 2 === 0) { tone(120, 0.16, 'sine', 0.5, { to: 42 }); tone(root_, 0.3, 'triangle', 0.22); } else { noise(0.03, 0.05 + Math.min(0.1, v * 0.006), 7000); if (v > 9) tone(root_ * (n % 4 === 1 ? 2 : 3), 0.14, 'triangle', 0.09); } }
     for (const e of sim.events) {
       if (e.k === 'turn') { tone(e.q > 0 ? 659 : 330, 0.22, 'square', 0.07); tone(e.q > 0 ? 330 : 165, 0.3, 'triangle', 0.25, { to: e.q > 0 ? 494 : 110 }); }
@@ -18,7 +18,7 @@
       else if (e.k === 'taken') tone(196, 0.25, 'sawtooth', 0.05, { to: 61 });
       else if (e.k === 'hit') noise(0.02, Math.min(0.12, e.v * 0.008), 2500);
       else if (e.k === 'won') [220, 329.6, 440, 659.3, 880].forEach((x, i) => tone(x, 1.3, 'triangle', 0.16, { at: i * 0.09 }));
-      else if (e.k === 'lost') [330, 262, 220, 165].forEach((x, i) => tone(x, 0.5, 'triangle', 0.14, { at: i * 0.14 }));
+      else if (e.k === 'over') [330, 262, 220, 165].forEach((x, i) => tone(x, 0.5, 'triangle', 0.14, { at: i * 0.14 }));
     }
     sim.events.length = 0;
   }

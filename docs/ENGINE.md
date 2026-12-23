@@ -1,8 +1,14 @@
 # The engine
 
-`src/engine/`: `world.js` turns a level into solids, lanes and crossings; `sim.js` has the rules; `solver.js` looks for a way to win. All in grid units, without drawing. It learns an element of the [visual grammar](VISUAL_GRAMMAR.md) when a level needs it.
+`src/engine/`: `world.js` turns a level into solids and charges; `sim.js` has the rules; `solver.js` looks for a way to win. All in grid units, without drawing. It learns an element of the [visual grammar](VISUAL_GRAMMAR.md) when a level needs it.
 
-**Plays now:** walls of any outline with their connections, mass, pipes, checkpoints (as a chamber and an exit), flows in conduits, pulses, linings that carry you, crossings that hold, take or throw you, the tally of a crossing, strays that fade. Two states: Plus and Minus.
+## The principle
+
+What happens to the swarm follows from what is around it: charge, mass and walls, under the same few rules everywhere (they are at the top of `sim.js`). There is no code for a situation. A new element adds charge, mass or a wall, or changes one of those; if a level plays badly, change the level, then a constant, never add a case. A test guards this. The swarm and its numbers come from the proof of concept, whose feel is the reference.
+
+Worth knowing when making a level: pulses carry the opposite charge at their own speed if they are long (10g on, 10g off), wide (2g) and not too fast (9 g/s). Shorter or faster ones slip past. The swarm's own charge rides along too, in the gaps, a little slower.
+
+**Plays now:** walls of any outline with their connections, mass, pipes, checkpoints (as a chamber and an exit), flows in conduits, open charge with or without pulses, the count of what passes a flow, strays, impacts. Two states: Plus and Minus.
 
 **Not yet**, roughly in the order the levels will want them:
 
@@ -17,5 +23,5 @@
 
 ## The editor next
 
-- Valves (cusps) and flip nodes as items, crossings as a mode of a flow, pockets.
+- Valves (cusps) and flip nodes as items, pockets.
 - Multi-select, copy/paste. Flows that follow when the wall beside them moves.

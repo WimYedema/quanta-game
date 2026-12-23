@@ -15,7 +15,7 @@ Wim says what he wants to experience; you decide what that means for the game, t
 ## 2. Which parts does it need?
 - **Grammar first.** Can the elements that exist do it? A new element needs one meaning, one look and one owner of its colour. No element for a single level.
 - Then follow it through, naming the file for each step: rule and look (`docs/VISUAL_GRAMMAR.md`, `rules.js`, `render.js`) → format (`docs/LEVEL_FORMAT.md`) → engine (`engine/world.js` reads it, `engine/sim.js` plays it) → editor → a level that uses it. Leave out the steps it does not need.
-- The engine learns an element when a level needs it, not before.
+- The engine learns an element when a level needs it, not before, and only as charge, mass or a wall: how it plays must follow from the rules at the top of `engine/sim.js`. If a design needs "when the swarm is at …", the design is wrong. A change to those rules goes to Wim first, with what you measured.
 - Say how you will know that it works: the test, or what to look at.
 
 ## 3. Cut it into pull requests

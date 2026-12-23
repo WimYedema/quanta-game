@@ -1,6 +1,6 @@
 # Quanta
 
-You are a swarm of charges. You cannot steer. You can only choose which side you are on: Plus or Minus. Charge that runs along the walls carries its opposite; charge that crosses your way holds its opposite and throws its own.
+You are a swarm of charges. You cannot steer. You can only choose which side you are on: Plus or Minus. Charge pulls its opposite and pushes its own; what touches its opposite is taken.
 
 ## Play
 
@@ -18,7 +18,7 @@ It is on GitHub Pages; on your own computer run `npm start` and open the address
 
 Open `editor.html`. **Open** lists the levels of the game, **Play** plays the level as it is now, **Propose change** checks it, saves its file and takes you to the page on GitHub to drop it on. With nothing selected the panel has the level's settings: what you start as, the voices, and a way to win, which it can try or look for.
 
-Walls are drawn on the grid at 0°, 45° and 90°; drag a part to move it, a round end to make it longer, the cross handle to move all of it. Double-click a part to add a point. Walls connect: ends snap to other walls and to checkpoint openings, stay connected, and share a corner. Flows are bands of charge in a conduit; one that is open (**Conduit: open**) acts on the swarm, along a wall as a lane and across the way as a crossing. The rules of the look are checked on every change, and the panel says whether Start can reach End.
+Walls are drawn on the grid at 0°, 45° and 90°; drag a part to move it, a round end to make it longer, the cross handle to move all of it. Double-click a part to add a point. Walls connect: ends snap to other walls and to checkpoint openings, stay connected, and share a corner. Flows are bands of charge in a conduit; one that is open (**Conduit: open**) acts on the swarm, through walls too. The rules of the look are checked on every change, and the panel says whether Start can reach End.
 
 | Key | Tool |
 |---|---|
