@@ -37,6 +37,7 @@ Open `editor.html`. Walls are polylines drawn on the grid at 0°, 45° and 90° 
 | O E K | observer, the third's emitter, checkpoint |
 | T A R B N X | stone, cargo, core, start, end (for testing), text |
 | Shift-drag / Alt-drag | move a whole wall or flow / no snapping, and connected walls stay behind |
+| ? | help on the current tool (also the **Help** button) |
 | Delete, Ctrl-Z | delete the picked point or the selection, undo |
 
 ## Develop
