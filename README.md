@@ -46,6 +46,7 @@ Open `editor.html`. Walls are polylines drawn on the grid at 0°, 45° and 90° 
 ## Develop
 
 ```
+npm run check        # the suites your changes need, printing only what fails (on a pull request GitHub runs them all)
 npm test             # the simulation (slow: bots and a solver) and the grammar rules
 npm run test:levels  # the level files: they load, have an exit you can reach, and are written like the editor writes them (fast)
 npm run test:grammar # the grammar rules and geometry only (fast)

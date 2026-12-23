@@ -120,7 +120,7 @@ def main():
         # the game: a level of the run, and the level that is open in the editor
         base = f'http://127.0.0.1:{port}/index.html'
         pg.goto(base + '?run=2.1'); pg.wait_for_timeout(1500); pg.screenshot(path=args.out + '-game.png')
-        check('the game loads its level files', pg.evaluate('Quanta.run.zones.map((z) => z.chambers.length).join()') == '8,5')
+        check('the game loads its level files', pg.evaluate('Quanta.run.zones.every((z, i) => z.chambers.length === QuantaLevels.zones[i].levels.length)'))
         pg.evaluate("""() => { const l = JSON.parse(JSON.stringify(QuantaLevels.files.river)), f = l.floors[0]; l.name = 'Mine'; delete f.plain;
             f.walls = [{ id: 'x', pts: [[4, 100], [12, 108], [12, 116]], weight: 'heavy', side: 1, corners: [{ R: 4, face: 'R', back: 'S' }] }];
             localStorage.setItem('quanta.grammar.level', JSON.stringify(l)); }""")
