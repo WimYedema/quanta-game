@@ -25,6 +25,7 @@ Style: print, not glow. Flat ink on paper, two charge colours, information overl
 - **Weights:** razor (hairline, ≤ 4g long **(checked)**), thin ⅓g (a conduit's skin only), standard 1g, heavy 2g.
 - **Directions:** 0°, 45° and 90° only **(checked)**. **Turns:** 45° or 90° **(checked)**.
 - **Corners: face and back differ.** At every corner the face and the back get different treatments **(checked)**: round (centred inside the turn), 45° slant, or cove (a quarter circle the wrong way, centred on the corner). Round face + slanted back is the default; the black mass gathers between them.
+- **Connections:** walls that touch without being one wall are finished like corners. Two ends that meet at 45° or 90° (backs on the same side) share one corner: face and back differ. A wall ending on another's side gets one round and one slanted inside corner. In line with another weight, the back steps by a slant. With little room the corner gets smaller. Backs on opposite sides cannot share a corner: turn one of them round.
 - **Radii:** 2g, 4g, 8g **(checked)**. A round that would collapse becomes a slant: never a square corner **(checked)**. Square corners exist only in the frame.
 - **Thickness changes:** one side stays aligned; the other steps by a 45° slant or a quarter circle (out or in). Never a square step, never both sides moving.
 - **Black mass** fills where walls come close; it is never decoration-free space and carries the ledger texture.

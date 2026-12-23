@@ -36,6 +36,7 @@
 
   const ITEM = {
     start: (it) => `<circle cx="${it.x}" cy="${it.y}" r="2.6" fill="none" stroke="${K.help}" stroke-width="0.1" stroke-dasharray="0.33 0.33"/>` + [0, 1, 2, 3, 4, 5].map((k) => `<circle cx="${f(it.x + Math.cos(k * 1.05) * (k ? 1.1 : 0))}" cy="${f(it.y + Math.sin(k * 1.05) * (k ? 1.1 : 0))}" r="0.3" fill="${K.P}"/>`).join(''),
+    end: (it) => `<circle cx="${it.x}" cy="${it.y}" r="2.6" fill="none" stroke="${K.help}" stroke-width="0.1" stroke-dasharray="0.33 0.33"/><circle cx="${it.x}" cy="${it.y}" r="1.9" fill="none" stroke="${K.help}" stroke-width="0.1" stroke-dasharray="0.33 0.33"/><text x="${it.x}" y="${f(it.y + 0.3)}" text-anchor="middle" font-family="Archivo, sans-serif" font-stretch="125%" font-weight="700" font-size="0.85" fill="${K.help}">END</text>`,
     pipe: (it) => { const r = (it.d || 2) / 2; return `<circle cx="${it.x}" cy="${it.y}" r="${f(r + C.GAP)}" fill="${K.paper}"/><circle cx="${it.x}" cy="${it.y}" r="${f(r)}" fill="${K.ink}"/>`; },
     drain: (it) => grateRing(it, 1),
     source: (it) => grateRing(it, -1),
@@ -70,11 +71,11 @@
     const [x0, y0, x1, y1] = opts.box || [0, 0, 32, 70];
     let t = `<rect x="${x0}" y="${y0}" width="${x1 - x0}" height="${y1 - y0}" fill="${K.paper}"/>`;
     if (opts.grid !== false) t += grid(x0, y0, x1, y1);
-    if (opts.below) t += `<g opacity="0.13">${(opts.below.walls || []).map((w) => `<path d="${path(G.wallShape(w))}" fill="${K.ink}"/>`).join('')}</g>`;
+    if (opts.below) t += `<g opacity="0.13">${[...G.wallOutlines(opts.below).values()].map((S) => S.map((P) => `<path d="${path(P)}" fill="${K.ink}"/>`).join('')).join('')}</g>`;
     const items = floor.items || [];
     for (const it of items.filter((i) => i.type === 'mass' && i.pts && i.pts.length > 2)) t += wrap(it, `<path d="${path(it.pts)}" fill="${K.ink}"/>`, opts);
     for (const it of items.filter((i) => i.type === 'checkpoint')) t += wrap(it, ITEM.checkpoint(it), opts);
-    for (const w of floor.walls || []) if (w.pts.length > 1) t += wrap(w, `<path d="${path(G.wallShape(w))}" fill="${K.ink}"/>`, opts);
+    for (const [w, shapes] of G.wallOutlines(floor)) t += wrap(w, shapes.map((P) => `<path d="${path(P)}" fill="${K.ink}"/>`).join(''), opts);
     for (const fl of floor.flows || []) if (fl.pts.length > 1) t += wrap(fl, flowSvg(fl, floor.walls || [], items), opts);
     for (const it of items.filter((i) => i.type !== 'checkpoint' && i.type !== 'mass')) if (ITEM[it.type]) t += wrap(it, ITEM[it.type](it.type === 'grate' ? Object.assign({}, it, { bridge: G.grateBridge(it, floor.flows || []) }) : it), opts);
     for (const m of opts.marks || []) t += `<circle cx="${f(m.at[0])}" cy="${f(m.at[1])}" r="1.2" fill="none" stroke="${m.level === 'error' ? '#D6331E' : '#C08A00'}" stroke-width="0.18"/>`;

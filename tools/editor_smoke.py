@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Headless smoke test for editor.html: loads the sample, draws a wall and a flow, places a pipe, and saves screenshots.
+"""Headless smoke test for editor.html: loads the sample, draws a wall and a flow, places a pipe, then drags parts, ends and
+whole walls with the mouse, connects, joins, and checks a route. Saves screenshots.
 
 Usage: python3 tools/editor_smoke.py [--out /tmp/editor]   (needs: pip install playwright; a Chrome or Chromium)
 It serves the repo on a free local port, so no server needs to be running. Exit code 1 on a page error.
@@ -17,15 +18,71 @@ def serve():
     threading.Thread(target=httpd.serve_forever, daemon=True).start()
     return httpd
 
+def interactions(pg, at, check, out):
+    """Mouse work on small levels made for it. Coordinates in g."""
+    corner = {'R': 2, 'face': 'R', 'back': 'S'}
+    def wall(id, pts, **o): return dict({'id': id, 'pts': pts, 'weight': 'std', 'side': 1, 'corners': [dict(corner) for _ in pts[2:]]}, **o)
+    def load(walls=(), flows=(), items=(), more=()):
+        pg.keyboard.press('v')
+        pg.evaluate('(l) => { QuantaEditor.level = l; }', {'format': 'quanta-grammar/1', 'name': 't', 'box': [0, 0, 32.5, 40], 'floors': [{'id': 'F1', 'walls': list(walls), 'flows': list(flows), 'items': list(items)}, *more]})
+    def drag(a, b, keys=()):
+        for k in keys: pg.keyboard.down(k)
+        pg.mouse.move(*at(*a)); pg.mouse.down(); (x0, y0), (x1, y1) = at(*a), at(*b)
+        for i in range(1, 9): pg.mouse.move(x0 + (x1 - x0) * i / 8, y0 + (y1 - y0) * i / 8)
+        pg.mouse.up()
+        for k in keys: pg.keyboard.up(k)
+        pg.wait_for_timeout(450)       # so two presses are never a double-click
+    click = lambda x, y: (pg.mouse.move(*at(x, y)), pg.mouse.click(*at(x, y)))
+    W = lambda i=0: [[round(v, 3) for v in p] for p in pg.evaluate('(i) => QuantaEditor.level.floors[0].walls[i].pts', i)]
+    n = lambda: pg.evaluate('QuantaEditor.level.floors[0].walls.length')
+    U = [[4, 6], [14, 6], [14, 18], [26, 18]]
+
+    load([wall('a', U)]); drag((13.5, 12), (18.5, 14)); check('a vertical part moves left-right only', W() == [[4, 6], [19, 6], [19, 18], [26, 18]], W())
+    pg.keyboard.press('Control+z'); check('one undo takes the drag back', W() == U, W())
+    drag((8, 6.4), (11, 9.4)); check('a horizontal part moves up-down only', W() == [[4, 9], [14, 9], [14, 18], [26, 18]], W())
+    pg.keyboard.press('Control+z'); drag((13.5, 12), (40, 12)); check('a part stops before its neighbour is too short', W() == [[4, 6], [24, 6], [24, 18], [26, 18]], W())
+    load([wall('a', U)]); drag((13.5, 12), (16.5, 13), ['Shift']); check('Shift moves the whole wall', W() == [[7, 7], [17, 7], [17, 19], [29, 19]], W())
+    load([wall('a', U)]); click(8, 6.4); pg.wait_for_timeout(450); m = pg.evaluate('QuantaEditor.moveHandle()'); drag(m, (m[0] + 2, m[1] + 3)); check('the cross handle moves the whole wall', W() == [[6, 9], [16, 9], [16, 21], [28, 21]], W())
+    load([wall('a', U)]); click(8, 6.4); u0 = W(); pg.keyboard.press('Control+z'); check('a click adds no undo step', W() == u0, W())
+    drag((26, 18), (29.1, 18.2)); check('an end drags longer', W()[-1] == [29, 18], W())
+    # double-click adds a point; dragging one side of it makes a jog
+    load([wall('a', [[4, 10], [24, 10]])]); click(20, 10.4); pg.wait_for_timeout(500); pg.mouse.dblclick(*at(14, 10.4)); check('double-click adds a point', len(W()) == 3, W()); pg.wait_for_timeout(500)
+    drag((20, 10.5), (20, 13.5)); check('dragging one side of it makes a 45° jog', W() == [[4, 10], [14, 10], [17, 13], [24, 13]], W()); pg.screenshot(path=out + '-jog.png')
+    click(14, 10); pg.keyboard.press('Delete'); check('no free angle when a point goes', W() == [[4, 10], [14, 10], [17, 13], [24, 13]], W())
+    # carrying a wall on, and connecting
+    load([wall('a', [[4, 6], [14, 6]])]); pg.keyboard.press('w'); click(14.2, 6.1); click(14, 14); pg.keyboard.press('Enter'); check('the wall tool carries a wall on from its end', n() == 1 and W() == [[4, 6], [14, 6], [14, 14]], W())
+    load([wall('a', [[14, 6], [4, 6]], side=-1)]); pg.keyboard.press('w'); click(14, 6); click(20, 6); click(20, 14); pg.keyboard.press('Enter'); check('from its start too, straight on without a corner', n() == 1 and W() == [[4, 6], [20, 6], [20, 14]], W())
+    load([wall('a', [[4, 6], [14, 6]]), wall('b', [[4, 20], [28, 20]])]); pg.keyboard.press('w'); click(22, 10); click(22.1, 19.8); check('reaching a wall connects and finishes', n() == 3 and W(2) == [[22, 10], [22, 20]], W(2)); pg.screenshot(path=out + '-tee.png')
+    pg.keyboard.press('v'); drag((10, 20.5), (10, 25.5)); check('a connected end follows the wall it sits on', W(1)[0] == [4, 25] and W(2) == [[22, 10], [22, 25]], [W(1), W(2)])
+    drag((10, 25.5), (10, 28.5), ['Alt']); check('with Alt it stays behind', W(1)[0] == [4, 28] and W(2) == [[22, 10], [22, 25]], [W(1), W(2)])
+    load([wall('a', [[4, 6], [14, 6]]), wall('b', [[14, 6], [14, 18]], weight='heavy')]); drag((13, 12), (17, 12)); check('walls that share an end stay connected', W(0) == [[4, 6], [18, 6]] and W(1)[0] == [18, 6], [W(0), W(1)]); pg.screenshot(path=out + '-connected.png')
+    check('different weights cannot join', pg.locator('button', has_text='Join into one wall').first.is_disabled())
+    load([wall('a', [[4, 6], [14, 6]]), wall('b', [[14, 6], [14, 18]])]); click(8, 6.4); pg.locator('button', has_text='Join into one wall').click(); check('Join makes one wall', n() == 1 and W() == [[4, 6], [14, 6], [14, 18]], W())
+    # a flow's part, a grate in a wall, the checkpoint's opening
+    load([], [{'id': 'f', 'colour': 'P', 'side': 1, 'pts': [[4, 6], [14, 6], [14, 18]], 'widths': [1, 2], 'corners': [{'R': 2, 'inner': 'R', 'outer': 'S'}], 'conduit': ['both', 'both']}])
+    drag((13, 14), (17, 14)); f = pg.evaluate('QuantaEditor.level.floors[0].flows[0].pts'); check('a part of a flow moves too', f[0] == [4, 6] and f[1][0] == f[2][0] == 18 and f[1][1] == 6, f)
+    load([wall('a', [[14, 2], [14, 30]], weight='heavy')]); pg.keyboard.press('g'); click(13, 12); g = pg.evaluate('QuantaEditor.level.floors[0].items[0]'); check('a grate takes the wall\'s direction and weight', (g['dir'], g['x'], g['y'], g['depth']) == ('v', 12, 10, 2), g)
+    pg.keyboard.press('v'); drag((13, 24), (17, 24)); g = pg.evaluate('QuantaEditor.level.floors[0].items[0]'); check('and moves with it', g['x'] == 16 and W()[0] == [18, 2], g)
+    load([wall('a', [[4, 18.5], [10, 18.5]])], [], [{'id': 'c', 'type': 'checkpoint', 'x': 22, 'y': 20, 'd': 12, 'entries': [180]}]); click(7, 18.8); pg.wait_for_timeout(450); drag((10, 18.5), (15.6, 18.8)); check('an end snaps to a checkpoint opening', W()[-1] == [16, 18.5], W())
+    # Start to End
+    room = [wall('l', [[4, 4], [4, 36]]), wall('r', [[10, 36], [10, 4]]), wall('x', [[4, 20], [10, 20]])]
+    ends = [{'id': 's', 'type': 'start', 'x': 7, 'y': 8}]
+    load([dict(w, side=1) for w in room], [], ends); pg.keyboard.press('n'); click(7, 30); pg.wait_for_timeout(700)
+    r = pg.evaluate('QuantaEditor.route'); check('the way round is found', r['ok'], r['msg']); pg.screenshot(path=out + '-route.png')
+    load([dict(w, pts=[[p[0], {4: 0, 36: 40}.get(p[1], p[1])] for p in w['pts']]) for w in room], [], ends + [{'id': 'e', 'type': 'end', 'x': 7, 'y': 30}]); pg.wait_for_timeout(700)
+    r = pg.evaluate('QuantaEditor.route'); check('a closed way is reported, with the wall in it', not r['ok'] and r['blocks'][0]['ref'] == 'x', r['msg'] + str(r['blocks'])); pg.screenshot(path=out + '-blocked.png')
+
 def main():
     ap = argparse.ArgumentParser(); ap.add_argument('--out', default='/tmp/editor'); args = ap.parse_args()
-    httpd = serve(); port = httpd.server_address[1]; errors = []
+    httpd = serve(); port = httpd.server_address[1]; errors = []; failed = []
+    def check(what, good, got=None):
+        print(('  ok   ' if good else '  FAIL ') + what + ('' if good else f' — got {got}')); good or failed.append(what)
     with sync_playwright() as p:
         exe = next((x for x in ['/usr/bin/google-chrome', '/usr/bin/chromium', '/usr/bin/chromium-browser'] if os.path.exists(x)), None)
         b = p.chromium.launch(executable_path=exe) if exe else p.chromium.launch()
         pg = b.new_page(viewport={'width': 1400, 'height': 900})
         pg.on('pageerror', lambda e: errors.append(str(e)))
-        pg.on('console', lambda m: m.type == 'error' and errors.append(m.text))
+        pg.on('console', lambda m: m.type == 'error' and 'fonts.g' not in m.location.get('url', '') and errors.append(m.text))
         pg.goto(f'http://127.0.0.1:{port}/editor.html'); pg.evaluate('localStorage.clear()'); pg.reload(); pg.wait_for_timeout(400)
         pg.screenshot(path=args.out + '-sample.png')
         box = pg.locator('#cv').bounding_box()
@@ -43,11 +100,13 @@ def main():
         pg.keyboard.press('p'); pg.mouse.click(*at(4, 48))
         info = pg.evaluate('(() => { const f = QuantaEditor.level.floors[0]; const fl = f.flows[f.flows.length - 1]; return { walls: f.walls.length, flows: f.flows.length, items: f.items.length, widths: fl.widths, findings: document.querySelectorAll("#findings .f").length }; })()')
         pg.screenshot(path=args.out + '-drawn.png')
+        interactions(pg, at, check, args.out)
         b.close()
     httpd.shutdown()
     print('walls', n0, '->', n1, '| after drawing:', info)
     if errors: print('PAGE ERRORS:\n' + '\n'.join(errors)); sys.exit(1)
     if n1 != n0 + 1: print('FAIL: drawing a wall did not add one'); sys.exit(1)
+    if failed: print(len(failed), 'FAILED'); sys.exit(1)
     print('ok, screenshots:', args.out + '-sample.png', args.out + '-drawn.png')
 
 if __name__ == '__main__':

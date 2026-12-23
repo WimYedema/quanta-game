@@ -81,7 +81,7 @@
       }
 
       // pipes and rings stand clear of walls
-      const wallShapes = walls.filter((w) => w.pts.length > 1).map((w) => ({ w, P: G.wallShape(w) }));
+      const wallShapes = [...G.wallOutlines(fl).values()].flat().map((P) => ({ P }));
       for (const it of items) {
         const r = it.type === 'pipe' ? (it.d || 2) / 2 : it.type === 'drain' || it.type === 'source' ? (it.d || 3) / 2 : it.type === 'via' ? 1.25 : null;
         if (r == null) continue;
@@ -90,7 +90,7 @@
       for (const it of items) if (it.type === 'checkpoint' && it.d && it.d !== 12) out.push({ level: 'warn', rule: 'checkpoint', msg: 'Checkpoints are round chambers, Ø 12g', at: [it.x, it.y], ref: it.id });
 
       // three elements per anchor at most
-      const pts = items.filter((it) => it.x != null && it.type !== 'text' && it.type !== 'start' && it.type !== 'checkpoint');
+      const pts = items.filter((it) => it.x != null && it.type !== 'text' && it.type !== 'start' && it.type !== 'end' && it.type !== 'checkpoint');
       const seen = new Set();
       for (const a of pts) {
         if (seen.has(a.id)) continue;

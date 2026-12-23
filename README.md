@@ -27,7 +27,7 @@ The game is moving to a new look and a new level model, defined in [docs/VISUAL_
 
 ## Level editor
 
-Open `editor.html`. Walls are polylines drawn on the grid at 0°, 45° and 90° (each wall has a face and a back, with different corner treatments); flows are charge bands in conduits whose widths step at bends; pipes, drains, sources, vias, grates, observers, the third's emitters, checkpoints and the rest are placed on the half grid. The rules of the visual grammar run on every change and list what breaks them; click a finding to go there. Floors stack: **+ floor** adds one below, and the floor below shows faintly. The level is kept in this browser; **Export** / **Import** move it as JSON ([docs/LEVEL_FORMAT.md](docs/LEVEL_FORMAT.md)). The game cannot play these levels yet.
+Open `editor.html`. Walls are polylines drawn on the grid at 0°, 45° and 90° (each wall has a face and a back, with different corner treatments); flows are charge bands in conduits whose widths step at bends; pipes, drains, sources, vias, grates, observers, the third's emitters, checkpoints and the rest are placed on the half grid. The rules of the visual grammar run on every change and list what breaks them; click a finding to go there. Floors stack: **+ floor** adds one below, and the floor below shows faintly. Drag a part of a wall or flow to move that part across itself (the parts beside it stretch), a round end to make it longer or shorter, the cross handle (or Shift-drag) to move all of it. Double-click a part to add a point; dragging one side of it then makes a jog. Walls connect: ends snap to other walls, their ends and checkpoint openings, stay connected when the other moves, and are drawn with a proper corner; **Join into one wall** in the panel merges two that match. Grates and observers snap onto walls, flow ends into drains and sources. Place an **End** and the panel says whether Start can reach it (by space alone), and what is in the way. The level is kept in this browser; **Export** / **Import** move it as JSON ([docs/LEVEL_FORMAT.md](docs/LEVEL_FORMAT.md)). The game cannot play these levels yet.
 
 | Key | Tool |
 |---|---|
@@ -35,8 +35,9 @@ Open `editor.html`. Walls are polylines drawn on the grid at 0°, 45° and 90° 
 | W / F / M | wall / flow / mass: click points, Enter or double-click finishes, Esc cancels, Backspace removes the last point; a flow snaps to a ⅓g gap from the wall or grate beside it and its end to a grate's end (hold Alt not to) |
 | P D S I G | pipe, drain, source, via, grate |
 | O E K | observer, the third's emitter, checkpoint |
-| T A R B X | stone, cargo, core, start, text |
-| Delete, Ctrl-Z | delete the selection, undo |
+| T A R B N X | stone, cargo, core, start, end (for testing), text |
+| Shift-drag / Alt-drag | move a whole wall or flow / no snapping, and connected walls stay behind |
+| Delete, Ctrl-Z | delete the picked point or the selection, undo |
 
 ## Develop
 
@@ -48,7 +49,7 @@ npm run smoke        # drive editor.html in headless Chrome, screenshots to /tmp
 npm run specimen     # rebuild docs/specimen/*.html from docs/specimen/gen
 ```
 
-- `src/grammar/` — the visual grammar: `geometry.js` (walls, flows, conduits, in grid units), `render.js` (SVG), `rules.js` (the checker), `sample.js` (the composed screen as a level), `editor.js` (the editor)
+- `src/grammar/` — the visual grammar: `geometry.js` (walls, flows, conduits, in grid units), `render.js` (SVG), `rules.js` (the checker), `edit.js` (moving, connecting and joining, without the DOM), `route.js` (does Start reach End), `sample.js` (the composed screen as a level), `editor.js` (the editor)
 - `src/sim.js` — rules and physics, no DOM (runs in Node for the tests)
 - `src/levels.js` — the levels (built from the helpers in `src/builder.js`)
 - `src/chambers.js` — the chambers of the Circuit; `src/run.js` — the run: zones, chambers, Conductor lines
