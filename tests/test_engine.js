@@ -16,25 +16,35 @@ for (const id of ids) {
   ok(!w.unplayed.length, id + ': has nothing the game cannot play' + (w.unplayed.length ? ` (${w.unplayed.join(', ')})` : ''));
   ok(route && route.ok, id + ': ' + (route ? route.msg : 'it has no End'));
   ok(Solver.wins(w, plan) === 4, id + ': its plan wins every time');
-  ok(S.replay(w, [], 1, 60).status !== 'won', id + ': doing nothing does not win');
+  ok([1, 2, 3].every((k) => S.replay(w, [], k, 60).status !== 'won'), id + ': doing nothing does not win');
 }
 
 console.log('the rules of play');
 {
-  const lane = (o = {}) => ({ format: 'quanta-grammar/1', name: 't', box: [0, 0, 32, 100], play: Object.assign({ startState: 'M', needMass: 1, startMass: 12 }, o.play), floors: [{ id: 'F1',
-    walls: [{ id: 'l', pts: [[12, 100], [12, 0]], weight: 'std', side: -1, corners: [] }, { id: 'r', pts: [[20, 100], [20, 0]], weight: 'std', side: 1, corners: [] }], items: [{ id: 's', type: 'start', x: 16, y: o.y || 90 }], flows: o.flows || [] }] });
-  const lining = { id: 'f', colour: 'P', side: 1, pts: [[12 + 1 / 3, 100], [12 + 1 / 3, 0]], widths: [1], corners: [], conduit: ['none'], pulse: { on: 6, off: 3 }, speed: 14 };
-  const cross = { id: 'x', colour: 'P', side: 1, pts: [[8, 50], [24, 50]], widths: [2], corners: [], conduit: ['none'], speed: 14 };
+  // a tunnel from bottom to top, its faces at x = 13 and 19; the flows are given
+  const make = (o = {}) => ({ format: 'quanta-grammar/1', name: 't', box: [0, 0, 32, 100], play: Object.assign({ startState: 'M', needMass: 1, startMass: 12 }, o.play), floors: [{ id: 'F1',
+    walls: o.open ? [] : [{ id: 'l', pts: [[13, 100], [13, 0]], weight: 'std', side: -1, corners: [] }, { id: 'r', pts: [[19, 100], [19, 0]], weight: 'std', side: 1, corners: [] }], items: [{ id: 's', type: 'start', x: 16, y: o.y || 90 }], flows: o.flows || [] }] });
+  const flow = (pts, side, o = {}) => Object.assign({ id: 'f' + pts, colour: 'P', side, pts, widths: [2], corners: [], conduit: ['none'], speed: 9 }, o), pulse = { on: 10, off: 10 };
+  const behind = [flow([[9 + 2 / 3, 100], [9 + 2 / 3, 0]], 1, { pulse }), flow([[22 + 1 / 3, 100], [22 + 1 / 3, 0]], -1, { pulse })], cross = flow([[8, 50], [24, 50]], 1, { widths: [1] });
   const run = (lv, secs, plan = []) => { const s = S.create(Q.world(lv), 1); let i = 0; for (let k = 0; k < secs * 120; k++) { while (i < plan.length && s.t >= plan[i][0]) S.turn(s, plan[i++][1]); S.step(s, 1 / 120); } return s; };
-  const w = Q.world(lane({ flows: [lining, cross] })); ok(w.lanes.length === 1 && w.crossings.length === 1, 'a flow along a wall is a lane, one across the way is a crossing');
-  const minus = run(lane({ flows: [lining] }), 4), plus = run(lane({ flows: [lining], play: { startState: 'P' } }), 4);
-  ok(minus.cy < 60 && Math.abs(-minus.vy - 14) < 3, `the opposite charge is carried along at the flow's speed (${(-minus.vy).toFixed(1)} g/s)`); ok(Math.abs(plus.cy - 90) < 3, 'its own charge is not');
-  const flying = (q, y, v) => { const s = S.create(Q.world(lane({ flows: [cross], y, play: { startState: q } })), 1); for (const p of s.parts) p.vy = v; return s; }, go = (s, secs) => { S.step(s, secs); return s; };
-  ok(go(flying('P', 62, -14), 3).cy > 51, 'a crossing turns its own charge back'); const held = go(flying('M', 58, -10), 1.4); ok(Math.abs(held.cy - 51) < 1.5, 'the opposite charge it holds');
-  const t = flying('M', 58, -12); while (t.cy > 50.5) S.step(t, 1 / 120); S.turn(t); const v0 = -t.vy; S.step(t, 0.5); ok(-t.vy > v0 && t.cy < 45, `change as you pass and it throws you on (${v0.toFixed(0)} → ${(-t.vy).toFixed(0)} g/s)`);
-  ok(t.tally[0].P + t.tally[0].M >= 10, 'it counts what passes'); const gone = go(flying('M', 54, -4), 6); ok(gone.taken > 0, 'stay, and it takes you');
-  const st = run(lane(), 1); st.parts[0].y -= 8; S.step(st, 4); ok(st.lost === 1 && st.parts.length === 11, 'a particle that gets too far away fades');
-  const a = run(lane({ flows: [lining, cross] }), 5, [[3, 1]]), b = run(lane({ flows: [lining, cross] }), 5, [[3, 1]]); ok(JSON.stringify(a.parts) === JSON.stringify(b.parts), 'the same moves give the same run');
+  // one law: the same scene turned a quarter, mirrored, or with the charges swapped gives the same run
+  {
+    const one = (turned, swap) => { const p = [[10, 40], [22, 40]], P = turned ? p.map(([x, y]) => [-y + 60, x]) : p, at = turned ? [-46 + 60, 16] : [16, 46], lv = make({ open: true, flows: [flow(P, 1, { widths: [1], colour: swap ? 'M' : 'P' })], play: { startState: swap ? 'P' : 'M', startMass: 1 } }); lv.floors[0].items[0].x = at[0]; lv.floors[0].items[0].y = at[1];
+      const s = S.create(Q.world(lv), 1); Object.assign(s.parts[0], { x: at[0], y: at[1] }); s.cx = at[0]; s.cy = at[1]; S.step(s, 0.5); const q = s.parts[0]; return Math.hypot(q.vx, q.vy); };
+    const a = one(0, 0); ok(a > 1 && Math.abs(one(1, 0) - a) < 1e-6 && Math.abs(one(0, 1) - a) < 1e-6, 'charge acts the same whichever way a flow runs, and for both charges');
+    const src = read('src/engine/sim.js').replace(/\/\*[\s\S]*?\*\/|\/\/[^\n]*/g, '') + read('src/engine/world.js').replace(/\/\*[\s\S]*?\*\/|\/\/[^\n]*/g, ''); ok(!/lane|crossing|lining|membrane|tunnel/i.test(src), 'the engine knows no situations, only charge, swarm and walls');
+  }
+  const m = run(make({ flows: behind }), 6); ok(m.parts.length === 12 && m.cy < 60 && Math.abs(-m.vy - 9) < 4, `pulses behind the walls carry the opposite charge along, and cannot take it (${(90 - m.cy).toFixed(0)} g in 6 s)`);
+  const still = run(make({ flows: behind.map((f) => Object.assign({}, f, { pulse: undefined })) }), 6); ok(Math.abs(still.cy - 90) < 12, 'charge without pulses carries nobody');
+  const flying = (q, y, v, w = 1) => { const s = S.create(Q.world(make({ flows: [Object.assign({}, cross, { widths: [w] })], y, play: { startState: q } })), 1); for (const p of s.parts) p.vy = v; return s; }, go = (s, secs) => { S.step(s, secs); return s; };
+  ok(go(flying('P', 60, -8, 2), 1.5).cy > 51, 'a flow across the way turns its own charge back'); ok(go(flying('M', 58, -8), 3).taken === 12, 'and takes the opposite charge that touches it');
+  const gap = flying('M', 58, -8); gap.world.charges.forEach((c) => { c.flow.pulse = { on: 1, off: 999 }; c.flow.speed = 0; c.s0 = 500; }); ok(go(gap, 3).taken === 0 && gap.cy < 50, 'where there is only paper between pulses it takes nothing');
+  const t = flying('M', 58, -10); while (t.cy > 52.5) S.step(t, 1 / 120); S.turn(t); S.step(t, 2); ok(t.taken > 0 && t.parts.length > 0, `changing as it touches costs some of the swarm, not all (${t.taken} of 12)`); ok(t.tally[0].P + t.tally[0].M > 0, 'a flow counts what passes it');
+  const wide = (q) => { const s = run(make({ open: true, play: { startState: q, startMass: 18 } }), 4); return s.parts.reduce((a, p) => a + Math.hypot(p.x - s.cx, p.y - s.cy), 0) / 18; }; ok(wide('M') > 0.9 && wide('M') < 3, `left alone the swarm keeps together, loosely (${wide('M').toFixed(1)} g wide)`);
+  const mix = S.create(Q.world(make({ open: true })), 1); S.turn(mix); S.step(mix, 0.12); const n = mix.parts.filter((p) => p.q > 0).length; ok(n > 0 && n < 12, 'it changes sides particle by particle');
+  const st = run(make({ open: true }), 1); st.parts[0].y -= 14; S.step(st, 4); ok(st.lost === 1 && st.parts.length === 11, 'a particle that is too far away and lies still fades');
+  const hard = flying('M', 90, 0); for (const p of hard.parts) p.vx = 40; S.step(hard, 0.3); ok(hard.parts.some((p) => p.m < 1), 'a hard impact breaks something off');
+  const a = run(make({ flows: [...behind, cross] }), 5, [[3, 1]]), b = run(make({ flows: [...behind, cross] }), 5, [[3, 1]]); ok(JSON.stringify(a.parts) === JSON.stringify(b.parts), 'the same moves give the same run');
   // no way through a wall, however fast: throw swarms about in the sample and in the first level
   let inside = 0, bad = 0; for (const lv of [G.sampleLevel(), L.parse(read(`levels/${ids[0]}.json`))]) { const W = Q.world(lv); for (let k = 0; k < 6; k++) { const s = S.create(W, k + 1); for (const p of s.parts) { p.vx = 40 * Math.cos(k); p.vy = 40 * Math.sin(k); } for (let i = 0; i < 40; i++) { S.step(s, 0.1); if (i % 7 === k) S.turn(s); for (const p of s.parts) { if (![p.x, p.y, p.vx, p.vy].every(Number.isFinite)) bad++; if (W.solids.some((x) => G.inside([p.x, p.y], x.P))) inside++; } } } }
   ok(!bad && inside === 0, `swarms thrown about at 40 g/s stay finite and out of the walls (${inside} inside)`);

@@ -52,9 +52,11 @@ Style: print, not glow. Flat ink on paper, two charge colours, information overl
 
 ## Where flows act
 
-- **Lining:** the flow crosses its wall at 45° and lines the face for a stretch. It carries the opposite charge along with it; its own charge it leaves alone.
+- **One law:** open charge pulls the opposite charge and pushes its own, less with distance, through walls too; what touches the opposite charge is taken. Lining, crossing and the rest below are shapes that make use of that law, not rules of their own.
+- **Lining:** the flow crosses its wall at 45° and lines the face for a stretch. Pulsed, it carries the opposite charge along, and takes what touches it.
+- **Behind the wall:** an open flow along a wall's back works through the wall: it carries, and cannot be touched. The gentle form of a lining.
 - **Both faces lined in one colour:** the stretch abhors that state.
-- **Membrane (a crossing):** attracts the opposite charge, holds it, sweeps it along and in the end takes it; what changes to its own charge while passing is thrown on. The flow crosses the channel and does not carry on along its own wall: it turns back or runs on along the other wall. Its own colour is pushed back; everything else passes. Crosses at 90° or 45°.
+- **Membrane (a crossing):** takes the opposite charge, turns its own charge back unless it comes fast enough or between two pulses. The flow crosses the channel and does not carry on along its own wall: it turns back or runs on along the other wall. Its own colour is pushed back; everything else passes. Crosses at 90° or 45°.
 - **Grate:** a stretch of wall turned into 45° teeth. The lean says the direction: teeth lean the way particles travel. Into the wall = drain; out of the wall = source (particles hang in the grate; hit it and they come loose). Straight stretches only, one lean per grate. A grate joins the flow of its colour that runs along the wall's back: its colour fills the wall and the gap, so band and grate touch. The band covers the grate's whole length (a drain takes the band to its end).
 - **Valve (the transistor):** the band dips toward the channel on two arcs that meet in a sharp point at the face, like the middle of a 3. The one sanctioned exception to the bend rules. Its reach is a dashed arc on the floor; a swarm of the band's colour inside it pinches the flow, the arc goes solid, and the stop travels downstream one grid step per beat.
 - **Flip:** a flow that forks; it runs one branch at a time and jumps branch when pinched. Preferably the fork happens inside the channel at a node (a pipe) with a pocket.
