@@ -7,12 +7,12 @@
     "startState": "M",
     "startMass": 18,
     "needMass": 12,
-    "plan": [[7, "P"]],
+    "plan": [[3, "P"]],
     "lines": [
-      { "t": 0.2, "voice": "M", "script": "RI NO · KA", "text": "You are Minus: orange. Blue pulls you along, from behind the walls." },
-      { "y": 66, "voice": "P", "script": "HA SU · RE", "text": "Ahead, blue lies across the way. What it touches while orange, it takes. Change sides: tap, or press Space." }
+      { "t": 0.2, "voice": "M", "script": "RI NO · KA", "text": "You are Minus: orange. The blue wave pulls you off." },
+      { "y": 92, "voice": "P", "script": "HA SU · RE", "text": "Now change sides: tap, or press Space. As blue you ride ahead of the wave." }
     ],
-    "lost": "Blue takes the orange that touches it. Be blue before you reach the crossing."
+    "lost": "Blue takes the orange that touches it. Let the wave pull you off, then be blue and stay ahead of it."
   },
   "floors": [
     {
@@ -22,17 +22,17 @@
         { "id": "right", "pts": [[16, 104], [19, 104], [19, 28.5], [17.5, 27], [17.5, 20]], "weight": "std", "side": 1, "corners": [{ "R": 2, "face": "R", "back": "S" }, { "R": 2, "face": "S", "back": "R" }, { "R": 2, "face": "R", "back": "S" }] }
       ],
       "flows": [
-        { "id": "left-flow", "colour": "P", "side": 1, "pts": [[9.666667, 110], [9.666667, 33], [22, 33], [27, 33], [27, 0]], "widths": [2, 1, 1, 2], "corners": [{ "R": 4, "inner": "S", "outer": "R" }, { "R": 2, "inner": "R", "outer": "S" }, { "R": 4, "inner": "S", "outer": "R" }], "conduit": ["none", "none", "both", "both"], "pulse": { "on": 10, "off": 10 }, "speed": 9 },
-        { "id": "right-flow", "colour": "P", "side": -1, "pts": [[22.333333, 110], [22.333333, 38], [32, 38]], "widths": [2, 1], "corners": [{ "R": 2, "inner": "R", "outer": "S" }], "conduit": ["none", "both"], "pulse": { "on": 10, "off": 10 }, "speed": 9 }
+        { "id": "left-flow", "colour": "P", "side": 1, "pts": [[9.666667, 110], [9.666667, 44], [2.5, 44], [2.5, 33], [11.5, 33], [22, 33], [27, 33], [27, 0]], "widths": [2, 1, 2, 1, 1, 1, 2], "corners": [{ "R": 2, "inner": "S", "outer": "R" }, { "R": 2, "inner": "R", "outer": "S" }, { "R": 2, "inner": "R", "outer": "S" }, { "R": 2, "inner": "R", "outer": "S" }, { "R": 2, "inner": "R", "outer": "S" }, { "R": 4, "inner": "S", "outer": "R" }], "conduit": ["none", "both", "both", "both", "none", "both", "both"], "pulse": { "on": 12, "off": 42 }, "speed": 16 },
+        { "id": "right-flow", "colour": "P", "side": -1, "pts": [[22.333333, 110], [22.333333, 43], [32, 43]], "widths": [2, 1], "corners": [{ "R": 2, "inner": "R", "outer": "S" }], "conduit": ["none", "both"], "pulse": { "on": 12, "off": 42 }, "speed": 16 }
       ],
       "items": [
         { "id": "start", "type": "start", "x": 16, "y": 100 },
         { "id": "exit", "type": "checkpoint", "x": 16, "y": 14, "d": 12, "entries": [90] },
         { "id": "end", "type": "end", "x": 16, "y": 14 },
-        { "id": "poster-minus", "type": "poster", "x": 4.5, "y": 86, "size": 7, "charge": "M" },
-        { "id": "poster-plus", "type": "poster", "x": 4.5, "y": 43, "size": 7.5, "charge": "P" },
-        { "id": "voice-minus", "type": "text", "x": 1.5, "y": 93, "text": "RI NO · KA", "size": 1.8, "colour": "M" },
-        { "id": "voice-plus", "type": "text", "x": 1.5, "y": 50.5, "text": "HA SU · RE", "size": 1.8, "colour": "P" },
+        { "id": "poster-minus", "type": "poster", "x": 4.5, "y": 94, "size": 6.5, "charge": "M" },
+        { "id": "poster-plus", "type": "poster", "x": 4.5, "y": 74, "size": 7.5, "charge": "P" },
+        { "id": "voice-minus", "type": "text", "x": 1.5, "y": 101, "text": "RI NO · KA", "size": 1.8, "colour": "M" },
+        { "id": "voice-plus", "type": "text", "x": 1.5, "y": 81.5, "text": "HA SU · RE", "size": 1.8, "colour": "P" },
         { "id": "third", "type": "text", "x": 13.2, "y": 12, "text": "TO MA RE", "size": 2, "colour": "X" }
       ]
     },

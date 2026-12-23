@@ -1,6 +1,6 @@
 /* Quanta — developer mode: see the forces and turn the knobs while you play. Key D, or index.html?dev=1.
- * What it draws comes from the engine's own functions (S.field, S.bond). What it changes lasts while it is open and is kept in this
- * browser for the next time; closing it gives the game back its own values. It is a tool: the visual grammar does not apply to it. */
+ * What it draws comes from the engine's own functions (S.field, S.bond). What it changes stays when you close it, so you can play
+ * without the drawing (a mark in the corner says so), until you pick "The game now" or load the page again. It is a tool: the visual grammar does not apply to it. */
 (function () {
   'use strict';
   const Q = window.Quanta, S = Q.sim, G = window.QuantaGrammar, C = S.C, KEY = 'quanta.dev', K = G.C.COL;
@@ -11,9 +11,9 @@
     ['HOLD', 'The swarm holds together', 0.05, 2, 0.05, 'C'], ['DRAG', 'Drag', 0, 1.5, 0.05, 'C'],
   ];
   const HEADS = { DECAY: 'Charge, for the whole game', on: 'Pulses, for this level', HOLD: 'The swarm, for the whole game' };
-  const PRESETS = [['The game now', null], ['One long wave', { DECAY: 1, CHARGE: 4, RANGE: 22, SOFT: 1.2, on: 10, off: 30, speed: 13 }], ['Short strong wave', { DECAY: 1, CHARGE: 12, RANGE: 22, SOFT: 1.2, on: 6, off: 24, speed: 9 }]];
+  const PRESETS = [['The game now', null], ['Shorter, stronger pulse', { CHARGE: 21, on: 7 }]];
   const SHOW = [['field', 'Pull on you: arrows and shading'], ['wave', 'The wave: pull along the middle'], ['forces', 'Forces on each particle']];
-  let box = null, own = null, now = {}, show = { field: true, wave: true, forces: true }, cells = null, cellsOf = null, timer = 0;
+  let box = null, tag = null, own = null, now = {}, show = { field: true, wave: true, forces: true }, cells = null, cellsOf = null, timer = 0;
   const game = () => window.QuantaGame, pulsed = () => game().flows.filter((f) => f.pulse);
   const el = (tag, props = {}, kids = []) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids); return e; };
 
@@ -30,7 +30,7 @@
   function build() {
     const css = '#dev{position:fixed;right:10px;top:50px;width:268px;max-height:calc(100vh - 70px);overflow-y:auto;box-sizing:border-box;padding:10px 12px;background:#EEE5D3;border:2px solid #16130F;color:#16130F;font:500 12px/1.3 Archivo,system-ui,sans-serif}#dev h4{margin:10px 0 2px;font-size:11px;letter-spacing:.06em;text-transform:uppercase}#dev label{display:block;margin:5px 0}#dev label b{float:right}#dev input[type=range]{width:100%;margin:2px 0;accent-color:#7B2D9B}#dev button,#dev summary{font:inherit;font-weight:700;cursor:pointer}#dev button{background:#EEE5D3;border:1px solid #16130F;padding:4px 7px;margin:2px 4px 2px 0}#dev button.on{background:#16130F;color:#EEE5D3}#dev textarea{width:100%;box-sizing:border-box;font:11px monospace}#dev .m{color:#6F665A}';
     const knob = ([k, label, lo, hi, st]) => { const b = el('b'), i = el('input', { type: 'range', min: lo, max: hi, step: st }); i.dataset.k = k; i.oninput = () => { apply({ [k]: +i.value }); b.textContent = i.value; keep(); }; i.onchange = () => i.blur(); return el('label', {}, [label, b, i]); };
-    const body = [el('div', { className: 'm', textContent: 'D closes this and gives the game its own values back.' }), el('h4', { textContent: 'Start from' }), el('div', {}, PRESETS.map(([n, v]) => el('button', { textContent: n, onclick: (e) => { apply(Object.assign({}, own, v)); sync(); keep(); e.target.blur(); } })))];
+    const body = [el('div', { className: 'm', textContent: 'D hides this; your values stay until you pick "The game now" or load the page again.' }), el('h4', { textContent: 'Start from' }), el('div', {}, PRESETS.map(([n, v]) => el('button', { textContent: n, onclick: (e) => { apply(Object.assign({}, own, v)); sync(); keep(); e.target.blur(); } })))];
     for (const x of KNOBS) { if (HEADS[x[0]]) body.push(el('h4', { textContent: HEADS[x[0]] })); body.push(knob(x)); }
     body.push(el('h4', { textContent: 'Time' }), el('div', { id: 'devtime' }, [['Stop', 0], ['¼', 0.25], ['½', 0.5], ['Normal', 1]].map(([n, v]) => { const b = el('button', { textContent: n, onclick: () => { game().time = v; sync(); b.blur(); } }); b.dataset.v = v; return b; })));
     body.push(el('h4', { textContent: 'Show' }), ...SHOW.map(([k, n]) => { const i = el('input', { type: 'checkbox', checked: show[k], onchange: () => { show[k] = i.checked; i.blur(); keep(); } }); return el('label', {}, [i, ' ' + n]); }), el('div', { id: 'devnow', className: 'm' }));
@@ -69,9 +69,12 @@
     if (show.forces) for (const [col, f] of [[K.ink, (p) => S.field(E, p.x, p.y).map((v) => v * p.q)], [K.system, (p) => S.bond(sim, p)]]) { ctx.strokeStyle = col; ctx.lineWidth = 0.09; ctx.beginPath(); for (const p of sim.parts) if (!p.home) { const [x, y] = f(p), a = Math.hypot(x, y), k = Math.min(2, a / 10) / (a || 1); arrow(ctx, p.x, p.y, x * k, y * k); } ctx.stroke(); }
   }
 
+  // closed, but not the game's own values: say so
+  function mark() { if (KNOBS.every(([k]) => now[k] === own[k])) return; tag = el('button', { textContent: 'Your own values · D', onclick: toggle }); tag.style.cssText = 'position:fixed;right:10px;bottom:10px;padding:3px 7px;background:#EEE5D3;border:1px solid #16130F;color:#16130F;font:700 11px Archivo,system-ui,sans-serif;cursor:pointer'; document.body.append(tag); }
   function toggle() {
-    if (box) { clearInterval(timer); box.remove(); box = null; cellsOf = null; apply(own); game().overlay = null; game().time = 1; return; }
-    own = read(); now = Object.assign({}, own); try { const k = JSON.parse(localStorage.getItem(KEY)); if (k) { Object.assign(show, k.show); apply(k.now); } } catch (e) { /* nothing kept */ }
+    if (box) { clearInterval(timer); box.remove(); box = null; game().overlay = null; game().time = 1; mark(); return; }
+    if (!own) { own = read(); now = Object.assign({}, own); try { const k = JSON.parse(localStorage.getItem(KEY)); if (k) { Object.assign(show, k.show); apply(k.now); } } catch (e) { /* nothing kept */ } }
+    if (tag) { tag.remove(); tag = null; }
     build(); game().overlay = draw; timer = setInterval(report, 200);
   }
   Q.dev = { toggle, PRESETS };

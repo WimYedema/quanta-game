@@ -6,9 +6,15 @@
 
 What happens to the swarm follows from what is around it: charge, mass and walls, under the same few rules everywhere (they are at the top of `sim.js`). There is no code for a situation. A new element adds charge, mass or a wall, or changes one of those; if a level plays badly, change the level, then a constant, never add a case. A test guards this. The swarm and its numbers come from the proof of concept, whose feel is the reference.
 
-Worth knowing when making a level: pulses carry the opposite charge at their own speed if they are long (10g on, 10g off), wide (2g) and not too fast (9 g/s). Shorter or faster ones slip past. The swarm's own charge rides along too, in the gaps, a little slower.
+Worth knowing when making a level (with the charge Wim tuned, and pulses of 12g on, 42g off, 16 g/s, 2g wide, behind the walls):
 
-Tune in developer mode (key D in the game): decay, strength and reach are constants of the whole game (`S.C`), pulses belong to a level (`pulse`, `speed` of a flow). Charge that decays with distance (1) instead of its square (2) makes one long wave of a pulse; the square lets the nearest wall win.
+- **Its own charge surfs a wave:** there is a place some 20 to 25g ahead of the pulse where push and drag balance, and it is stable. Fall back and the push grows.
+- **The opposite charge does not:** behind the pulse the balance is unstable. It catches up with the charge, and beside the charge the pull goes sideways, into the wall. Good for a start from rest or a short pull, not for a long ride.
+- From rest, a wave rolls over its own charge. So: be pulled off, then change and surf.
+- What counts from a distance is the charge of the whole pulse: longer pulses need less strength (or a narrower flow).
+- A crossing in the path of the same pulse is mostly paper. A loop before it delays the pulse until the swarm arrives.
+
+Tune in developer mode (key D in the game): decay, strength and reach are constants of the whole game (`S.C`), pulses belong to a level (`pulse`, `speed` of a flow). A gentle decay and a soft close range make one long wave of a pulse; a steep decay lets the nearest wall win.
 
 **Plays now:** walls of any outline with their connections, mass, pipes, checkpoints (as a chamber and an exit), flows in conduits, open charge with or without pulses, the count of what passes a flow, strays, impacts. Two states: Plus and Minus.
 
