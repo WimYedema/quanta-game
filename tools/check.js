@@ -2,15 +2,14 @@
 /* Runs the checks a change needs and prints only what is wrong: a line per suite, the failures under it.
  *   node tools/check.js            what the changes since main call for
  *   node tools/check.js --all      everything
- *   node tools/check.js sim smoke  these suites (grammar, levels, sim, smoke) */
+ *   node tools/check.js engine     these suites (grammar, engine, smoke) */
 'use strict';
 const { execFileSync, spawn } = require('child_process'), path = require('path'), fs = require('fs'), os = require('os');
 const ROOT = path.join(__dirname, '..'), args = process.argv.slice(2);
 const git = (...a) => { try { return execFileSync('git', a, { cwd: ROOT, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim(); } catch (e) { return ''; } };
 const SUITES = {
   grammar: { cmd: ['node', 'tests/test_grammar.js'], when: /^(src\/grammar\/|tests\/test_grammar)/ },
-  levels: { cmd: ['node', 'tests/test_levels.js'], when: /^(levels\/|src\/|tests\/test_levels)/ },
-  sim: { cmd: ['node', 'tests/test_sim.js'], when: /^(levels\/|src\/[^/]+\.js|src\/grammar\/(geometry|play)\.js|tests\/test_sim|(index|editor)\.html)/ },
+  engine: { cmd: ['node', 'tests/test_engine.js'], when: /^(levels\/|src\/|tests\/test_engine|(index|editor)\.html)/ },
   smoke: { cmd: ['python3', 'tools/editor_smoke.py'], when: /^(levels\/|src\/|tools\/editor_smoke|(index|editor)\.html)/ },
 };
 const base = git('merge-base', 'HEAD', 'origin/main') || 'HEAD', changed = [...new Set((git('diff', '--name-only', base) + '\n' + git('ls-files', '--others', '--exclude-standard')).split('\n').filter(Boolean))];
@@ -35,7 +34,5 @@ const run = (n) => new Promise((done) => {
   // the version goes up with every change that ships
   const ships = changed.some((f) => /^(src|levels)\/|^(index|editor)\.html$/.test(f)), ver = (s) => (/version: '([^']+)'/.exec(s) || [])[1], was = ver(git('show', base + ':src/version.js')), now = ver(fs.readFileSync(path.join(ROOT, 'src/version.js'), 'utf8'));
   if (ships && was && was === now) console.log(`note version  still ${now}: npm run bump -- <new version> before it ships`);
-  // the stored routes belong to the levels as they were when they were made
-  try { require('../src/ghosts.js'); const { stamp } = require('./make_ghosts.js'), old = globalThis.Quanta.ghostLevels || {}, stale = require('../src/run.js').zones.flatMap((z) => z.chambers).filter((l) => old[l.name] !== stamp(l)).map((l) => l.name); if (stale.length) console.log(`note ghosts   ${stale.join(', ')} changed since the routes were made: npm run ghosts`); } catch (e) { /* a level that does not load is reported above */ }
   process.exit(failed ? 1 : 0);
 })();

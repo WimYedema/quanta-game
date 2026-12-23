@@ -5,17 +5,15 @@ description: Change, add, review or finish a level of the game (a file in levels
 
 # Changing a level
 
-A level is `levels/<id>.js`; `levels/index.js` has the order of the run. Fields: `docs/LEVEL_FORMAT.md` (the part you need), and `ITEMS` in `src/builder.js` for a zone's own fields.
+A level is `levels/<id>.json`; `levels/index.json` lists them in the order of play. Fields: `docs/LEVEL_FORMAT.md`. How it looks: skill `visual-design`.
 
-1. Edit the file. One element a line, lengths in g (20 px), y down. Leave out fields that have their default.
-2. A new level: add its id to a zone in `levels/index.js`.
-3. `npm run check -- levels`. If it says the file is not written the way the editor writes it, rewrite it:
-   `node -e "const fs=require('fs'),G=require('./src/grammar/play.js'),f='levels/ID.js';const l=G.play.parse(fs.readFileSync(f,'utf8')),id=l.id;delete l.id;fs.writeFileSync(f,G.play.text(id,l))"`
-4. The level's `play.plan` must win. Find one when it no longer does:
-   `node -e "const L=require('./src/levels.js').zones.flatMap(z=>z.chambers).find(l=>l.id==='ID');console.log(JSON.stringify(require('./src/solver.js').solve(L,{width:60,maxT:90})))"`
-   A plan that wins only by luck fails the tests, which replay it on several seeds. If the solver finds nothing, say so: the level may be too hard. Do not make it easier without asking.
-5. `npm run ghosts`, then `npm run check -- levels sim`.
+1. Edit the file. One element a line, lengths in g, y down; you travel up. A new level: add its id to `levels/index.json`.
+2. `npm run check -- engine` says what is wrong. If the file is not written the way the editor writes it:
+   `node -e "const fs=require('fs'),L=require('./src/levels.js'),f='levels/ID.json';fs.writeFileSync(f,L.text(L.parse(fs.readFileSync(f,'utf8'))))"`
+3. `play.plan` must win on all four seeds. To look for one:
+   `node -e "const fs=require('fs'),L=require('./src/levels.js');require('./src/engine/world.js');const S=require('./src/engine/solver.js'),l=L.parse(fs.readFileSync('levels/ID.json','utf8')),j=S.start(l,Quanta.world(l));while(!j.done)j.step(1e3);console.log(JSON.stringify(j.plan))"`
+   If nothing is found, say so; do not make the level easier without asking.
+4. How forgiving is it? Replay the plan with its last change 0.2 s and 0.5 s earlier and later (`Quanta.sim.replay(world, plan, seed)`: `status`, `home`, `taken`). Early levels should survive 0.5 s, and a mistake should cost a try, not the level.
+5. Look at it: `npm run render -- levels/ID.json`.
 
-**A pull request from the editor** holds only the level file. Finish it on its own branch: steps 2 to 5, then the version (skill `ship`). What the level is like to play is Wim's choice; mention what you notice, change only what is broken.
-
-Some tests in `tests/test_sim.js` are about one level by name ("level River: …"). If a deliberate change breaks what such a test says, change the test and say so in the pull request.
+**A pull request from the editor** holds only the level file. Finish it on its own branch: steps 1 to 5, then skill `ship`. What the level is like to play is Wim's choice; mention what you notice, change only what is broken.

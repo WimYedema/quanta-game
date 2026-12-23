@@ -1,73 +1,26 @@
-/* Quanta — sound. Music with meaning: every state is a note (Plus high, Minus low, Dense a soft thud), resonators keep time with a tick,
- * swiping on their beat climbs a chord, and the world answers with small sounds (radiation clicks, drains gulp, sources bubble).
- * Nothing here decides anything: it plays the events the simulation emits (sim.events). WebAudio only starts after a key or a touch. */
+/* Quanta — sound. The pulses are the beat: a kick for each, a bass note that is what you are (Minus low, Plus high). It plays the
+ * events of the simulation and decides nothing. WebAudio starts with the first tap or key. */
 (function (root) {
   'use strict';
-  let ctx = null, master = null, muted = false, last = {};
+  const Q = root.Quanta = root.Quanta || {}; let ctx = null, out = null, muted = false, beat = -1;
   try { muted = localStorage.getItem('quanta.mute') === '1'; } catch (e) { /* storage unavailable */ }
-
-  function start() {
-    if (ctx) { if (ctx.state === 'suspended') ctx.resume(); return; }
-    const AC = root.AudioContext || root.webkitAudioContext; if (!AC) return;
-    ctx = new AC(); master = ctx.createGain(); master.gain.value = muted ? 0 : 0.22; master.connect(ctx.destination);
-  }
-  function setMuted(m) { muted = m; if (master) master.gain.value = m ? 0 : 0.22; try { localStorage.setItem('quanta.mute', m ? '1' : '0'); } catch (e) { /* ignore */ } }
-
-  // one voice: an oscillator through an envelope (attack a, then decays over d seconds)
-  function tone(freq, d, type, gain, opts) {
-    if (!ctx || muted) return;
-    opts = opts || {};
-    const t = ctx.currentTime + (opts.at || 0), o = ctx.createOscillator(), g = ctx.createGain();
-    o.type = type || 'sine'; o.frequency.setValueAtTime(freq, t);
-    if (opts.to) o.frequency.exponentialRampToValueAtTime(opts.to, t + d);
-    g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(gain || 0.3, t + (opts.a || 0.008)); g.gain.exponentialRampToValueAtTime(0.0001, t + d);
-    o.connect(g); g.connect(master); o.start(t); o.stop(t + d + 0.05);
-  }
-  function noise(d, gain, hp) {
-    if (!ctx || muted) return;
-    const n = Math.max(1, Math.floor(ctx.sampleRate * d)), buf = ctx.createBuffer(1, n, ctx.sampleRate), ch = buf.getChannelData(0);
-    for (let i = 0; i < n; i++) ch[i] = (Math.random() * 2 - 1) * (1 - i / n);
-    const s = ctx.createBufferSource(), f = ctx.createBiquadFilter(), g = ctx.createGain();
-    s.buffer = buf; f.type = 'highpass'; f.frequency.value = hp || 2000; g.gain.value = gain || 0.2;
-    s.connect(f); f.connect(g); g.connect(master); s.start();
-  }
-
-  // A minor pentatonic: the notes of the game
-  const A3 = 220, C4 = 261.63, E4 = 329.63, A4 = 440, C5 = 523.25, E5 = 659.25, G5 = 783.99, A5 = 880, C6 = 1046.5;
-  const STATE_NOTE = { P: E5, M: A3, N: E4, H: G5, I: C5 };
-  const CHORD = [A4, C5, E5, A5, C6, E5 * 2];
-
-  function play(e) {
-    const now = ctx ? ctx.currentTime : 0, key = e.k + (e.k === 'beat' ? e.zone : '');
-    if (last[key] != null && now - last[key] < (e.k === 'hit' || e.k === 'drain' || e.k === 'source' ? 0.04 : 0.01)) return;   // no machine-gun repeats
-    last[key] = now;
-    switch (e.k) {
-      case 'switch':
-        if (e.to === 'D') { tone(110, 0.35, 'sine', 0.35, { to: 70 }); tone(55, 0.3, 'triangle', 0.2); }
-        else if (e.to === 'I') { tone(110, 0.3, 'sine', 0.25, { to: 80 }); tone(C5, 0.35, 'triangle', 0.18); }   // heavy and charged: the thud and a note together
-        else tone(STATE_NOTE[e.to] || A4, 0.32, 'triangle', 0.22);
-        break;
-      case 'beat': if (!e.done) tone(e.inside ? 1760 : 1320, 0.05, 'sine', e.inside ? 0.12 : 0.04); break;
-      case 'reso':
-        if (e.ok) { const n = CHORD[Math.min(CHORD.length - 1, e.streak - 1)]; tone(n, 0.9, 'sine', 0.22, { a: 0.004 }); tone(n * 2, 0.5, 'sine', 0.06); }
-        else if (!e.lapsed) { tone(116, 0.22, 'sawtooth', 0.08); tone(123, 0.22, 'sawtooth', 0.08); }
-        break;
-      case 'open': [A4, C5, E5, A5].forEach((f, i) => tone(f, 0.8, 'triangle', 0.18, { at: i * 0.09 })); break;
-      case 'gate': tone(180, 0.18, 'square', 0.06, { to: 90 }); break;
-      case 'hit': noise(0.025, 0.25, 3000); break;
-      case 'recapture': tone(1320, 0.07, 'sine', 0.08); break;
-      case 'drain': tone(220, 0.14, 'sine', 0.12, { to: 70 }); break;
-      case 'decay': tone(330, 0.25, 'sine', 0.05, { to: 160 }); break;   // a lost particle fades
-      case 'source': tone(500, 0.08, 'sine', 0.08, { to: 950 }); break;
-      case 'plug': tone(150, 0.25, 'sine', 0.25, { to: 60 }); tone(C5, 0.3, 'triangle', 0.1, { at: 0.08 }); break;
-      case 'core': [A4, E5, A5].forEach((f, i) => tone(f, 0.5, 'sine', 0.14, { at: i * 0.06 })); break;
-      case 'lostcore': [A5, E5, A4].forEach((f, i) => tone(f, 0.4, 'triangle', 0.12, { at: i * 0.08 })); break;
-      case 'corehome': tone(C6, 0.3, 'sine', 0.06); break;
-      case 'won': [A4, C5, E5, A5, C6].forEach((f, i) => tone(f, 1.2, 'triangle', 0.16, { at: i * 0.11 })); break;
-      case 'lost': [E4, C4, A3].forEach((f, i) => tone(f, 0.6, 'triangle', 0.14, { at: i * 0.18 })); break;
+  function start() { if (ctx) { ctx.resume(); return; } const A = root.AudioContext || root.webkitAudioContext; if (!A) return; ctx = new A(); const c = ctx.createDynamicsCompressor(); out = ctx.createGain(); out.gain.value = 0.5; out.connect(c); c.connect(ctx.destination); }
+  function tone(f, d, type, g, o = {}) { if (!ctx || muted) return; const t = ctx.currentTime + (o.at || 0), w = ctx.createOscillator(), e = ctx.createGain(); w.type = type; w.frequency.setValueAtTime(f, t); if (o.to) w.frequency.exponentialRampToValueAtTime(o.to, t + d); e.gain.setValueAtTime(0.0001, t); e.gain.exponentialRampToValueAtTime(g, t + (o.a || 0.006)); e.gain.exponentialRampToValueAtTime(0.0001, t + d); w.connect(e); e.connect(out); w.start(t); w.stop(t + d + 0.05); }
+  function noise(d, g, hp) { if (!ctx || muted) return; const n = Math.floor(ctx.sampleRate * d), b = ctx.createBuffer(1, n, ctx.sampleRate), c = b.getChannelData(0); for (let i = 0; i < n; i++) c[i] = (Math.random() * 2 - 1) * (1 - i / n); const s = ctx.createBufferSource(), f = ctx.createBiquadFilter(), e = ctx.createGain(); s.buffer = b; f.type = 'highpass'; f.frequency.value = hp; e.gain.value = g; s.connect(f); f.connect(e); e.connect(out); s.start(); }
+  const UP = [220, 261.63, 329.63, 440, 523.25, 659.25, 783.99, 880];
+  // called every frame: the beat that belongs to the pulses, and what happened
+  function frame(sim, running) {
+    const f = sim.world.flows.find((x) => x.pulse), per = f ? (f.pulse.on + f.pulse.off) / f.speed / 2 : 0.32, n = Math.floor(sim.t / per);
+    if (running && n !== beat) { beat = n; const v = Math.hypot(sim.vx, sim.vy), root_ = sim.q > 0 ? 82.4 : 55; if (n % 2 === 0) { tone(120, 0.16, 'sine', 0.5, { to: 42 }); tone(root_, 0.3, 'triangle', 0.22); } else { noise(0.03, 0.05 + Math.min(0.1, v * 0.006), 7000); if (v > 9) tone(root_ * (n % 4 === 1 ? 2 : 3), 0.14, 'triangle', 0.09); } }
+    for (const e of sim.events) {
+      if (e.k === 'turn') { tone(e.q > 0 ? 659 : 330, 0.22, 'square', 0.07); tone(e.q > 0 ? 330 : 165, 0.3, 'triangle', 0.25, { to: e.q > 0 ? 494 : 110 }); }
+      else if (e.k === 'home') tone(UP[Math.min(7, Math.floor(e.n / 2.4))], 0.35, 'triangle', 0.1);
+      else if (e.k === 'taken') tone(196, 0.25, 'sawtooth', 0.05, { to: 61 });
+      else if (e.k === 'hit') noise(0.02, Math.min(0.12, e.v * 0.008), 2500);
+      else if (e.k === 'won') [220, 329.6, 440, 659.3, 880].forEach((x, i) => tone(x, 1.3, 'triangle', 0.16, { at: i * 0.09 }));
+      else if (e.k === 'lost') [330, 262, 220, 165].forEach((x, i) => tone(x, 0.5, 'triangle', 0.14, { at: i * 0.14 }));
     }
+    sim.events.length = 0;
   }
-  function drain(sim) { const evs = sim.events; if (!evs || !evs.length) return; if (ctx && !muted) for (const e of evs) play(e); evs.length = 0; }
-
-  root.Quanta = Object.assign(root.Quanta || {}, { audio: { start, drain, setMuted, get muted() { return muted; } } });
-})(typeof window !== 'undefined' ? window : globalThis);
+  Q.audio = { start, frame, get muted() { return muted; }, mute(m) { muted = m; try { localStorage.setItem('quanta.mute', m ? '1' : '0'); } catch (e) { /* storage unavailable */ } } };
+})(window);

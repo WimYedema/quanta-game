@@ -1,3 +1,2 @@
-# Generated files: searches (ripgrep, the Grep tool) skip them. They are two thirds of the text in this repository.
+# Generated files: searches (ripgrep, the Grep tool) skip them. They are most of the text in this repository.
 docs/specimen/*.html
-src/ghosts.js

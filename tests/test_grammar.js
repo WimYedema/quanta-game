@@ -93,6 +93,16 @@ console.log('alternating flows');
   }
 }
 
+console.log('pulsed flows, posters and the script');
+{
+  const f = { id: 'f', colour: 'P', side: 1, pts: [[0, 0], [30, 0], [30, 20]], widths: [1, 2], corners: [{ R: 2, inner: 'R', outer: 'S' }], pulse: { on: 6, off: 3 } }, at = (x) => G.pulses(f, x).blocks;
+  ok(at(0).length === 6 && at(0).flat(2).every(Number.isFinite), 'pulses fill a flow, one every on + off'); ok(G.inside([5, 0.5], at(0)[0]) && !G.inside([8, 0.5], at(0)[0]), 'a pulse is as long as it says');
+  ok(at(2).some((P) => G.inside([7.5, 0.5], P)) && Math.max(...at(0)[0].map((p) => p[0])) > 5.9, 'they travel the way the flow is drawn');
+  ok(has({ flows: [Object.assign({}, f, { pulse: { on: 2, off: 3 } })] }, 'pulse') && !has({ flows: [f] }, 'pulse'), 'pulses too short to read are forbidden');
+  const T = (t) => G.script.svg(t, 0, 0, 2, '#000', 'P'); ok(!/NaN/.test(T('KA RE · SU GO PI N')) && T('KA') !== T('GA') && T('KA') !== T('KI'), 'the script: consonant, vowel and voicing each show');
+  ok(!/NaN/.test(G.render.ITEM.poster({ x: 5, y: 5, size: 8, charge: 'M' })), 'a halftone poster draws');
+}
+
 console.log('flows beside walls and grates');
 {
   const fl0 = G.sampleLevel().floors[0], door = fl0.flows.find((f) => f.id === 'door'), n = door.pts.length;

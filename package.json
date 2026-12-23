@@ -1,17 +1,14 @@
 {
   "name": "quanta-game",
-  "version": "0.11.1",
+  "version": "0.12.0",
   "private": true,
-  "description": "A physics puzzle prototype about a swarm of circles moving through a graph of states.",
+  "description": "A browser game about a swarm of charges that cannot steer, only choose a side.",
   "scripts": {
+    "start": "node tools/serve.js",
     "check": "node tools/check.js",
+    "test": "node tools/check.js --all",
     "outline": "node tools/outline.js",
     "bump": "node tools/bump.js",
-    "ghosts": "node tools/make_ghosts.js",
-    "test": "node tests/test_grammar.js && node tests/test_levels.js && node tests/test_sim.js",
-    "test:grammar": "node tests/test_grammar.js",
-    "test:levels": "node tests/test_levels.js",
-    "test:sim": "node tests/test_sim.js",
     "render": "node tools/render_level.js --marks",
     "smoke": "python3 tools/editor_smoke.py",
     "specimen": "node docs/specimen/gen/specimen.js --html docs/specimen && node docs/specimen/gen/voices.js --html docs/specimen"

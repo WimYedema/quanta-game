@@ -1,6 +1,6 @@
 # Ideas for the next stage
 
-Where the game is heading, from the design sessions that produced the visual grammar (December 2026). DESIGN.md describes the proof of concept as it is on the `legacy-poc` branch; this file is the direction for what comes next. Decided items are marked **decided**; the rest are proposals.
+Where the game is heading, from the design sessions that produced the visual grammar (December 2026). The proof of concept and its DESIGN.md are on the `legacy-poc` branch; this file is the direction for what comes next. Decided items are marked **decided**; the rest are proposals.
 
 ## The story frame
 
