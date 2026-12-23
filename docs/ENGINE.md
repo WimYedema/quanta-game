@@ -2,8 +2,8 @@
 
 What the game code needs to play levels built in the grammar. The proof of concept (`src/sim.js`, `src/game.js`, kept as-is on `main` and frozen on the `legacy-poc` branch) uses rectangles, zones and a different level format; this is the list of what changes. Roughly in order.
 
-1. **Walls as polylines with weights and corner treatments.** Collision against the wall outlines from `src/grammar/geometry.js` (`wallShape`), not axis-aligned boxes. Razor walls collide too, with a tunnelling chance for fast, light particles.
-2. **Read `quanta-grammar/1` levels** ([LEVEL_FORMAT.md](LEVEL_FORMAT.md)): floors, vias between them, checkpoints, the start.
+1. **Walls as polylines with weights and corner treatments.** Collision against the wall outlines from `src/grammar/geometry.js` (`wallOutlines`: `wallShape` plus the corners where walls connect), not axis-aligned boxes. Razor walls collide too, with a tunnelling chance for fast, light particles.
+2. **Read `quanta-grammar/1` levels** ([LEVEL_FORMAT.md](LEVEL_FORMAT.md)): floors, vias between them, checkpoints, the start (and `end`, for testing). Until then the editor's route check (`src/grammar/route.js`) tells whether Start reaches End, by space alone.
 3. **Currents** along channels (what carries the swarm): derived from the walls, or authored as their own paths. Not yet in the level format; the editor needs a tool for it.
 4. **Flows as a graph that steps on the beat:** sources → bands → membranes / linings / valves → drains; a change (plug, pinch, flip) travels one grid step per beat. Flows act only where their conduit is open.
 5. **Membranes and linings** push like charge; **valves** pinch under a swarm of their colour within reach; **flips** switch branch; **pockets** hold particles for N beats; **latches** and **razor latches**.

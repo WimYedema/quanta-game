@@ -71,10 +71,11 @@
         for (let k = 0; k <= 12; k++) { const ang = a0 + dl * k / 12; out.push([E[i][0] + rc * Math.cos(ang), E[i][1] + rc * Math.sin(ang)]); }
         return;
       }
-      const inner = Math.sign(turn) === side, dm = (ds[i - 1] + ds[i]) / 2;
+      const inner = Math.sign(turn) === side, dm = (ds[i - 1] + ds[i]) / 2, half = Math.tan(Math.abs(turn) / 2);
       let round = L === 'R', r = inner ? c.R - dm : c.R + dm;
       if (round && r <= 0.02) round = false;     // a round that collapses becomes a slant: never a square corner
-      const t = round ? r * Math.tan(Math.abs(turn) / 2) : C.CH * Math.tan(Math.abs(turn) / 2);
+      let t = round ? r * half : C.CH * half;
+      if (c.max != null && t > c.max) { t = c.max; if (round) r = t / half; }   // a connection with little room: a smaller corner
       const A = sub(E[i], mul(a, t)), B = add(E[i], mul(b, t));
       if (round) {
         const nrm = mul(rnorm(a), Math.sign(turn)), Cc = add(A, mul(nrm, r)), a0 = Math.atan2(A[1] - Cc[1], A[0] - Cc[0]), n = Math.max(4, Math.round(Math.abs(turn) * r * 4));
@@ -110,6 +111,127 @@
     return ring(edge(V, cs, side, 0, (c) => c.face || 'R'), edge(V, cs, side, w, (c) => c.back || 'S'));
   };
   G.wallFace = (wall) => edge(wall.pts, wall.corners || [], wall.side || 1, 0, (c) => c.face || 'R');
+
+  /* Connections: where walls meet without being one wall. Worked out from where the points lie, so nothing is stored but an
+   * optional treatment (wall.joinStart / wall.joinEnd: { R, face, back }). Returns a list of
+   *  { kind: 'corner', at, a: { w, end }, b: { w, end }, corner, tf, tb }: two ends meet at 45° or 90° with their backs on the
+   *      same side. They are drawn as one corner (face and back differ, as inside a wall); tf, tb: the most room it may take.
+   *  { kind: 'step', at, a, b, shape }: two ends in line with different weights; the back steps by a 45° slant.
+   *  { kind: 'plain', at, a, b, why }: two ends that cannot share a corner.
+   *  { kind: 'tee', at, a, b: { w, seg }, shapes }: an end on another wall's side; one inside corner is round, the other slanted.
+   * `end` is 0 (start) or 1. Where three or more ends meet, the walls stay as they are. */
+  const wallEnd = (w, e) => w.pts[e ? w.pts.length - 1 : 0], wallNext = (w, e) => w.pts[e ? w.pts.length - 2 : 1];
+  const cornerLeg = (turn, c) => Math.max((c && c.R) || 0, C.CH) * Math.tan(Math.abs(turn) / 2);
+  G.wallEnd = wallEnd; G.cornerLeg = cornerLeg;
+  G.reverseWall = (w) => Object.assign({}, w, { pts: w.pts.slice().reverse(), corners: (w.corners || []).slice().reverse(), side: -(w.side || 1), joinStart: w.joinEnd, joinEnd: w.joinStart });
+  G.connections = (floor) => {
+    const walls = (floor.walls || []).filter((w) => w.pts && w.pts.length > 1 && w.pts.every((p, i) => !i || len(sub(p, w.pts[i - 1])) > 1e-6)), ends = [], out = [], same = (p, q) => len(sub(p, q)) < 1e-6;
+    for (const w of walls) for (const end of [0, 1]) ends.push({ w, end, p: wallEnd(w, end) });
+    ends.forEach((e) => {
+      const here = ends.filter((x) => same(x.p, e.p));
+      if (here.length === 2 && here[0] === e && here[1].w !== e.w) out.push(meet(here[0], here[1]));
+      if (here.length === 1) { const t = tee(e); if (t) out.push(t); }
+    });
+    // room: a corner may use what its two stretches have left after the corner (or connection) at their other end
+    for (const c of out) if (c.kind === 'corner') {
+      const room = (d) => Math.min(...[c.a, c.b].map(({ w, end }) => {
+        const n = w.pts.length, ds = w.pts.slice(1).map(() => (w.side || 1) * (d ? G.wallWeight(w.weight) : 0)), E = offset(w.pts, ds), k = end ? n - 1 : 0, j = end ? n - 2 : 1;
+        const L = len(sub(E[k], E[j])) + (d ? c.grow(w) : 0);
+        if (n > 2) {                                             // the leg that corner takes on this very edge
+          const cr = (w.corners || [])[j - 1] || { R: 4 }, turn = turnAt(w.pts, j), dm = d ? G.wallWeight(w.weight) : 0, r = cr.R + (Math.sign(turn) === (w.side || 1) ? -dm : dm);
+          return L - (((d ? cr.back || 'S' : cr.face || 'R') === 'R' && r > 0.02 ? r : C.CH) * Math.tan(Math.abs(turn) / 2));
+        }
+        return out.some((o) => o !== c && o.kind === 'corner' && [o.a, o.b].some((x) => x.w === w)) ? L / 2 : L;
+      }));
+      c.tf = Math.max(0, room(0)); c.tb = Math.max(0, room(1));
+    }
+    return out;
+
+    function meet(a, b) {
+      const into = (e) => unit(sub(wallNext(e.w, e.end), e.p)), ua = mul(into(a), -1), ub = into(b), turn = Math.atan2(cross(ua, ub), dot(ua, ub)), deg = Math.round(Math.abs(turn) * 180 / Math.PI);
+      const sa = (a.w.side || 1) * (a.end ? 1 : -1), sb = (b.w.side || 1) * (b.end ? -1 : 1), wa = G.wallWeight(a.w.weight), wb = G.wallWeight(b.w.weight);
+      const base = { at: a.p, a: { w: a.w, end: a.end }, b: { w: b.w, end: b.end }, turn, deg };
+      if (sa !== sb) return Object.assign(base, { kind: 'plain', why: 'their backs are on opposite sides' });
+      if (deg === 0) {
+        const o = Object.assign(base, { kind: 'step', shape: null });
+        if (Math.abs(wa - wb) > 1e-6 && Math.min(wa, wb) > C.WEIGHTS.razor + 1e-6) {   // beside a razor stretch the end stays clean
+          const n = mul(rnorm(ua), sa), lo = Math.min(wa, wb), hi = Math.max(wa, wb), u = wa < wb ? mul(ua, -1) : ub;
+          o.shape = [add(a.p, mul(n, lo)), add(a.p, mul(n, hi)), add(add(a.p, mul(u, hi - lo)), mul(n, lo))];
+        }
+        return o;
+      }
+      if (deg !== 45 && deg !== 90) return Object.assign(base, { kind: 'plain', why: 'they meet at a sharp angle' });
+      const own = (e) => (e.end ? e.w.joinEnd : e.w.joinStart), corner = Object.assign({ R: 2, face: 'R', back: 'S' }, own(b), own(a));
+      // how much longer (+) or shorter (-) each back runs because it meets the other back rather than ending square
+      const inner = Math.sign(turn) === sa ? -1 : 1, sn = Math.abs(Math.sin(turn)), cs = Math.cos(turn), grow = (w) => { const [me, ot] = w === a.w ? [wa, wb] : [wb, wa]; return inner * (ot - me * cs) / sn; };
+      return Object.assign(base, { kind: 'corner', corner, grow });
+    }
+    function tee(e) {
+      const u = unit(sub(e.p, wallNext(e.w, e.end))), wt = G.wallWeight(e.w.weight);
+      for (const w of walls) {
+        if (w === e.w) continue;
+        const wB = G.wallWeight(w.weight), sB = w.side || 1;
+        for (let i = 1; i < w.pts.length; i++) {
+          const a = w.pts[i - 1], b = w.pts[i], d = unit(sub(b, a)), L = len(sub(b, a)), n = mul(rnorm(d), sB), rel = sub(e.p, a), along = dot(rel, d), depth = dot(rel, n);
+          if (along < 1e-6 || along > L - 1e-6 || depth < -1e-6 || depth > wB + 1e-6 || Math.abs(cross(u, d)) < 1e-6) continue;
+          const o = { kind: 'tee', at: e.p, a: { w: e.w, end: e.end }, b: { w, seg: i - 1, depth }, shapes: [] };
+          if (wt <= C.WEIGHTS.razor + 1e-6 || wB <= C.WEIGHTS.razor + 1e-6) return o;
+          // the side of the other wall it arrives at: the face (0) or the back (its weight)
+          const surf = dot(u, n) > 0 ? 0 : wB, seg = e.end ? e.w.pts.length - 2 : 0, dirA = unit(sub(e.w.pts[seg + 1], e.w.pts[seg])), back = mul(rnorm(dirA), e.w.side || 1);
+          const lenA = len(sub(e.p, wallNext(e.w, e.end))), other = e.w.pts.length > 2 ? cornerLeg(turnAt(e.w.pts, e.end ? e.w.pts.length - 2 : 1), (e.w.corners || [])[e.end ? e.w.pts.length - 3 : 0]) : 0;
+          const legAt = (k) => (k > 0 && k < w.pts.length - 1 ? cornerLeg(turnAt(w.pts, k), (w.corners || [])[k - 1]) : 0), lo = legAt(i - 1), hi = L - legAt(i);
+          for (const [off, letter] of [[0, 'R'], [wt, 'S']]) {
+            const q = add(e.p, mul(back, off)), s = (surf - dot(sub(q, a), n)) / dot(u, n), X = add(q, mul(u, s));   // where this edge reaches that side
+            const sign = Math.sign(dot(off ? back : mul(back, -1), d)), v = mul(d, sign), xa = dot(sub(X, a), d);          // away from the arriving wall, along the other
+            const cosT = dot(mul(u, -1), v), th = Math.acos(Math.max(-1, Math.min(1, cosT))), room = Math.min(sign > 0 ? hi - xa : xa - lo, lenA - other - 0.25);
+            const t = Math.min(C.CH, C.CH / Math.tan(th / 2), room); if (t < 0.3) continue;
+            const A = add(X, mul(u, -t)), B = add(X, mul(v, t)), m0 = unit(add(mul(u, -1), v)), P = [sub(X, mul(m0, 0.1)), add(A, mul(back, off ? -0.06 : 0.06)), A];   // reaching a little into both walls
+            if (letter === 'R') {                                   // an arc touching both edges
+              const r = t * Math.tan(th / 2), m = unit(add(mul(u, -1), v)), O = add(X, mul(m, r / Math.sin(th / 2))), a0 = Math.atan2(A[1] - O[1], A[0] - O[0]); let da = Math.atan2(B[1] - O[1], B[0] - O[0]) - a0;
+              while (da > Math.PI) da -= 2 * Math.PI; while (da < -Math.PI) da += 2 * Math.PI;
+              for (let k = 1; k < 12; k++) P.push([O[0] + r * Math.cos(a0 + da * k / 12), O[1] + r * Math.sin(a0 + da * k / 12)]);
+            }
+            P.push(B, add(B, mul(u, 0.06))); o.shapes.push(P);
+          }
+          return o;
+        }
+      }
+      return null;
+    }
+  };
+
+  /* The floor's walls as drawn, connections included: a Map from wall to its list of outlines. Two walls that share a corner
+   * each get half of it, cut through the middle; the pieces at steps and tees go with one of the walls. */
+  G.wallOutlines = (floor) => {
+    const cons = G.connections(floor), out = new Map();
+    for (const w of floor.walls || []) {
+      if (!w.pts || w.pts.length < 2) continue;
+      const at = [0, 1].map((end) => cons.find((c) => c.kind === 'corner' && [c.a, c.b].some((x) => x.w === w && x.end === end)));
+      const shapes = [];
+      if (!at[0] && !at[1]) shapes.push(G.wallShape(w));
+      else {
+        const side = w.side || 1, wt = G.wallWeight(w.weight), V = w.pts.slice(), cs = V.slice(2).map((_, i) => (w.corners || [])[i] || { R: 4 }), ds = V.slice(1).map(() => wt);
+        const nb = (c) => (c.a.w === w ? c.b : c.a), far = (c) => wallNext(nb(c).w, nb(c).end), cw = (c) => G.wallWeight(nb(c).w.weight);
+        if (at[0]) { V.unshift(far(at[0])); ds.unshift(cw(at[0])); cs.unshift(at[0]); }
+        if (at[1]) { V.push(far(at[1])); ds.push(cw(at[1])); cs.push(at[1]); }
+        const line = (key, room, d, dflt) => {
+          const E = edge(V, cs.map((c) => (c.kind ? Object.assign({}, c.corner, { max: c[room] }) : c)), side, d, (c) => (c.max != null && c.max < 0.05 ? 'N' : c[key] || dflt)), st = E.straight;
+          const mid = (i, j) => { const Q = E.slice(i, j + 1); return Q.length < 2 ? E[i] : plAt(Q, plLen(Q) / 2); };
+          let i0 = 0, i1 = E.length - 1, m0 = null, m1 = null;
+          if (at[0]) { m0 = mid(st[0][1], st[1][0]); const Q = E.slice(st[0][1], st[1][0] + 1), h = plLen(Q) / 2; i0 = st[0][1]; let acc = 0; for (let k = 1; k < Q.length; k++) { acc += len(sub(Q[k], Q[k - 1])); if (acc > h + 1e-9) { i0 = st[0][1] + k; break; } } }
+          if (at[1]) { const n = st.length; m1 = mid(st[n - 2][1], st[n - 1][0]); const Q = E.slice(st[n - 2][1], st[n - 1][0] + 1), h = plLen(Q) / 2; let acc = 0; i1 = st[n - 2][1]; for (let k = 1; k < Q.length; k++) { acc += len(sub(Q[k], Q[k - 1])); if (acc < h - 1e-9) i1 = st[n - 2][1] + k; } }
+          return [...(m0 ? [m0] : []), ...E.slice(i0, i1 + 1), ...(m1 ? [m1] : [])];
+        };
+        const A = line('face', 'tf', 0, 'R'), B = line('back', 'tb', ds, 'S');
+        shapes.push(ring(A, B));
+        // a sliver over each cut, so no paper shines through where the two halves touch
+        for (const [e, p, q] of [[0, A[0], B[0]], [1, A[A.length - 1], B[B.length - 1]]]) if (at[e]) { const u = unit(sub(q, p)), n = mul(rnorm(u), 0.06), a = add(p, mul(u, 0.06)), b = sub(q, mul(u, 0.06)); shapes.push([add(a, n), add(b, n), sub(b, n), sub(a, n)]); }
+      }
+      for (const c of cons) if (c.a.w === w) { if (c.shape) shapes.push(c.shape); if (c.shapes) shapes.push(...c.shapes); }
+      out.set(w, shapes);
+    }
+    return out;
+  };
 
   // a flow: band, plus conduit skins on runs of segments where they are wanted
   G.flowWidths = (flow) => flow.pts.slice(1).map((_, i) => (flow.widths && flow.widths[i] != null ? flow.widths[i] : 1));

@@ -4,7 +4,7 @@ A browser game (no build step, plain JS, no dependencies) moving from a proof of
 
 - **Direction:** `docs/IDEAS.md` (the game), `docs/VISUAL_GRAMMAR.md` (the look, as rules), `docs/ENGINE.md` (what the engine needs next, in order), `docs/LEVEL_FORMAT.md` (the editor's JSON).
 - **The proof of concept** (`index.html`, `src/sim.js`, `src/game.js`, `src/levels.js`, `src/chambers.js`, `src/run.js`, `src/builder.js`, `src/solver.js`) still plays from `main`; the untouched PoC, with its old editor, is on the `legacy-poc` branch. `DESIGN.md` describes the PoC.
-- **The visual grammar** lives in `src/grammar/` and is the source of truth for the look: `geometry.js` (shapes, grid units), `render.js` (SVG), `rules.js` (the checker), `sample.js` (a full level), `editor.js` + `editor.html`. Every file is a browser script that also loads in node (`window.QuantaGrammar` / `module.exports`).
+- **The visual grammar** lives in `src/grammar/` and is the source of truth for the look: `geometry.js` (shapes, grid units), `render.js` (SVG), `rules.js` (the checker), `edit.js` (editing operations, no DOM), `route.js` (Start → End check), `sample.js` (a full level), `editor.js` + `editor.html`. Every file is a browser script that also loads in node (`window.QuantaGrammar` / `module.exports`).
 
 ## Commands
 
@@ -12,7 +12,7 @@ A browser game (no build step, plain JS, no dependencies) moving from a proof of
 npm run test:grammar   # fast; run after any change in src/grammar
 npm test               # everything; the simulation tests take a few minutes (bots, a solver)
 npm run render         # sample level → /tmp/quanta-level.svg and .png, plus the rule findings; pass a .json level to render that
-npm run smoke          # editor.html in headless Chrome (Python Playwright): loads, draws, places; screenshots /tmp/editor-*.png
+npm run smoke          # editor.html in headless Chrome (Python Playwright): loads, draws, places, drags, connects; screenshots /tmp/editor-*.png
 npm run specimen       # rebuild docs/specimen/*.html from docs/specimen/gen/*.js
 ```
 

@@ -22,6 +22,7 @@ What the editor (`editor.html`) saves and exports. JSON, all lengths in grid uni
 - `weight`: `razor` | `thin` | `std` | `heavy` (0.1, ⅓, 1, 2 g).
 - `side`: where the back goes, `1` = right of the direction of travel, `-1` = left (y points down).
 - `corners`: one per interior point. `R` radius (2, 4, 8). `face` and `back`: `R` round, `S` slant, `C` cove; they must differ.
+- `joinStart`, `joinEnd` (optional): the corner (`R`, `face`, `back`) where this end meets the end of another wall. Connections themselves are not stored: walls are connected when their points touch (an end on an end, or on another wall's side).
 - `chamber` (optional): walls with the same group close one chamber; widths up to 12g are allowed between them.
 
 ## Flows
@@ -45,6 +46,7 @@ Every item has `id`, `type`, and (except `mass`) `x`, `y`.
 | type | fields |
 |---|---|
 | `start` | the swarm's start |
+| `end` | the level's end, for testing only: the editor checks that `start` can reach it. Not part of the visual grammar; one per level |
 | `mass` | `pts`: a black polygon |
 | `pipe` | `d`: 2 or 4 |
 | `drain`, `source` | `d`: 3 or 4, `colour` |

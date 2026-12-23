@@ -1,7 +1,7 @@
 /* The visual grammar: geometry and the rule checker. Each forbidden cell of the specimen (docs/specimen) is a case here.
  * Run: node tests/test_grammar.js */
 'use strict';
-const G = require('../src/grammar/geometry.js'); require('../src/grammar/rules.js'); require('../src/grammar/render.js'); require('../src/grammar/sample.js');
+const G = require('../src/grammar/geometry.js'); require('../src/grammar/rules.js'); require('../src/grammar/render.js'); require('../src/grammar/sample.js'); require('../src/grammar/edit.js'); require('../src/grammar/route.js');
 
 const C = G.C;
 let failed = 0;
@@ -113,6 +113,55 @@ console.log('flows beside walls and grates');
   ok(s && Math.abs(seg.a[0] + s.shift - door.pts[n - 1][0]) < 1e-9, 'a stretch ⅙g too close snaps out to the gap');
   ok(G.flowSnapEnd(seg, seg.b, guides) === 22.5, 'its end snaps flush with the grate\'s end');
   ok(G.flowSnapAcross({ a: [0, 0], b: [4, 4], side: 1, w: 1 }, guides) === null, 'a diagonal stretch does not snap');
+}
+
+console.log('connections between walls');
+{
+  const kinds = (walls) => G.connections({ walls }).map((c) => c.kind).join();
+  const a = W('a', [[0, 0], [10, 0]]), b = W('b', [[10, 0], [10, 10]]), one = G.wallShape(W('ab', [[0, 0], [10, 0], [10, 10]]));
+  const area = (P) => Math.abs(P.reduce((s, p, i) => s + G.v.cross(p, P[(i + 1) % P.length]), 0)) / 2;
+  const two = G.wallOutlines({ walls: [a, b] }), halves = [two.get(a)[0], two.get(b)[0]];
+  ok(kinds([a, b]) === 'corner' && Math.abs(area(halves[0]) + area(halves[1]) - area(one)) < 1e-6, 'two walls that share an end look exactly like one wall with a corner');
+  ok(!halves.some((P) => G.inside([9.9, 0.05], P)), 'the face is round there, not square');
+  ok(kinds([a, W('b', [[10, 0], [10, 10]], { side: -1 })]) === 'plain', 'backs on opposite sides: no shared corner');
+  ok(kinds([a, W('b', [[10, 0], [20, 0]], { weight: 'heavy' })]) === 'step' && G.connections({ walls: [a, W('b', [[10, 0], [20, 0]], { weight: 'heavy' })] })[0].shape.length === 3, 'a change of weight in line steps by a slant');
+  const t = G.connections({ walls: [W('l', [[0, 10], [20, 10]]), W('s', [[8, 0], [8, 10]])] });
+  ok(t.length === 1 && t[0].kind === 'tee' && t[0].shapes.length === 2 && t[0].shapes[0].length > 8 && t[0].shapes[1].length < 8, 'a wall ending on another: one inside corner round, one slanted');
+  ok(kinds([a, b, W('c', [[10, 0], [20, 0]])]) === '', 'where three ends meet nothing is added');
+  ok([...G.wallOutlines(G.sampleLevel().floors[0]).values()].flat(2).every((p) => p.every(Number.isFinite)), 'the sample\'s connections are finite');
+}
+
+console.log('editing');
+{
+  const E = G.edit, eq = (a, b) => JSON.stringify(a) === JSON.stringify(b), Z = [[0, 0], [10, 0], [10, 10], [20, 10]], cs = [fr(), fr()];
+  ok(eq(E.dragStretch(Z, cs, 1, -3.2, 0.5).pts, [[0, 0], [13, 0], [13, 10], [20, 10]]), 'a part moves across itself, its neighbours stretch');
+  ok(eq(E.dragStretch(Z, cs, 1, -30, 0.5).pts, [[0, 0], [18, 0], [18, 10], [20, 10]]), 'it stops where a neighbour would lose room for its corner');
+  const diag = E.dragStretch([[0, 0], [10, 0], [15, 5], [25, 5]], cs, 1, 2.2, 0.5).pts;
+  ok(diag.flat().every((x) => Number.isInteger(x * 2)) && E.ok45(diag[1], diag[2]), 'a diagonal part keeps its angle and the half grid');
+  ok(eq(E.placeEnd(Z, cs, 1, [22, 13]), [[0, 0], [10, 0], [10, 13], [22, 13]]), 'an end goes to a point, moving its last part along');
+  ok(E.placeEnd([[0, 0], [10, 0]], [], 1, [12, 3]) === null, 'a single straight wall does not tilt to get there');
+  ok(eq(E.removePoint([[0, 0], [10, 0], [10, 10]], 1).pts, [[0, 0], [10, 10]]) && E.removePoint([[0, 0], [10, 0], [10, 6]], 1) === null, 'a corner goes only if what is left keeps to 45°');
+  const j = E.joinWalls(W('a', [[10, 0], [0, 0]], { side: -1 }), 0, W('b', [[10, 0], [10, 10]]), 0);
+  ok(j.wall && eq(j.wall.pts, [[0, 0], [10, 0], [10, 10]]) && j.wall.corners.length === 1, 'joining turns a wall round if needed');
+  ok(!!E.joinWalls(W('a', [[0, 0], [10, 0]]), 1, W('b', [[10, 0], [10, 10]], { weight: 'heavy' }), 0).why, 'walls of different weights do not join');
+  // both ends of a wall sit on walls; one of those moves
+  const f0 = { walls: [W('l', [[0, 0], [0, 20]]), W('r', [[12, 0], [12, 20]]), W('m', [[0, 10], [12, 10]])], items: [] }, f1 = JSON.parse(JSON.stringify(f0));
+  f1.walls[1].pts = [[15, 0], [15, 20]]; E.follow(f1, f0, 'r');
+  ok(eq(f1.walls[2].pts, [[0, 10], [15, 10]]) && eq(f1.walls[0].pts, f0.walls[0].pts), 'a wall between two others follows the one that moves');
+}
+
+console.log('the route check');
+{
+  const at = (type, x, y, o) => Object.assign({ id: type, type, x, y }, o), wall = (o = {}) => W('x', [[0, 10], [20, 10]], o);
+  const L = (walls, items, more = []) => ({ box: [0, 0, 20, 20], floors: [{ id: 'F1', walls, flows: [], items }, ...more] }), se = [at('start', 10, 4), at('end', 10, 16)];
+  ok(G.route.check(L([wall()], [se[0]])) === null, 'without an End there is nothing to check');
+  ok(!G.route.check(L([wall()], [se[1]])).ok, 'an End without a Start is reported');
+  const shut = G.route.check(L([wall()], se)); ok(!shut.ok && shut.blocks.length === 1 && shut.blocks[0].ref === 'x', 'a closed wall blocks, and is named');
+  ok(G.route.check(L([W('x', [[0, 10], [8, 10]]), W('y', [[11, 10], [20, 10]])], se)).ok, 'a 3g gap lets you through');
+  ok(!G.route.check(L([W('x', [[0, 10], [9.5, 10]]), W('y', [[10, 10], [20, 10]])], se)).ok, 'a ½g crack does not');
+  const rz = G.route.check(L([wall({ weight: 'razor' })], se)); ok(rz.ok && rz.razor, 'a razor wall counts as a way by tunnelling, and says so');
+  const f2 = { id: 'F2', walls: [], flows: [], items: [at('via', 15, 16, { to: 'F1' })] }, via = G.route.check(L([wall()], [...se, at('via', 5, 4, { to: 'F2' })], [f2]));
+  ok(via.ok && via.legs.map((l) => l.floor).join() === '0,1,0', 'vias lead round by another floor');
 }
 
 console.log('elements');
