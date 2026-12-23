@@ -14,6 +14,7 @@ Read the row for your task, not the whole repository. `npm run outline -- <file>
 | Drawing walls, flows, items | `src/grammar/geometry.js`, `render.js`; the script: `script.js`; a rule: `rules.js` | `grammar`, `npm run render` |
 | How it plays | `src/engine/sim.js` (the rules, its constants on top), `world.js` (a level → solids, charges) | `engine` |
 | The game on screen: input, camera, words | `src/game.js`; sound: `audio.js` | `smoke` |
+| How the forces look, tuning them while playing | `src/dev.js` (developer mode, key D); Wim sends its copied values | `smoke` |
 | Editor: drawing, dragging, snapping | `src/grammar/edit.js` (operations, no DOM), `editor.js` | `grammar smoke` |
 | Editor: levels, settings, proposing | `src/grammar/editor_game.js`; the files: `src/levels.js` | `smoke` |
 | Does Start reach End; is a level winnable | `src/grammar/route.js`; `src/engine/solver.js` | `grammar`; `engine` |

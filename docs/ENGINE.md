@@ -8,6 +8,8 @@ What happens to the swarm follows from what is around it: charge, mass and walls
 
 Worth knowing when making a level: pulses carry the opposite charge at their own speed if they are long (10g on, 10g off), wide (2g) and not too fast (9 g/s). Shorter or faster ones slip past. The swarm's own charge rides along too, in the gaps, a little slower.
 
+Tune in developer mode (key D in the game): decay, strength and reach are constants of the whole game (`S.C`), pulses belong to a level (`pulse`, `speed` of a flow). Charge that decays with distance (1) instead of its square (2) makes one long wave of a pulse; the square lets the nearest wall win.
+
 **Plays now:** walls of any outline with their connections, mass, pipes, checkpoints (as a chamber and an exit), flows in conduits, open charge with or without pulses, the count of what passes a flow, strays, impacts. Two states: Plus and Minus.
 
 **Not yet**, roughly in the order the levels will want them:

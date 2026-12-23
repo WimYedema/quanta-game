@@ -7,7 +7,7 @@
   const FONT = (w, s, x = 125) => { ctx.font = `${w} ${s}px Archivo, system-ui, sans-serif`; if ('fontStretch' in ctx) ctx.fontStretch = x > 112 ? 'expanded' : 'normal'; };
   const COL = (q) => (q > 0 ? K.P : K.M), line = (P) => { ctx.beginPath(); P.forEach((p, i) => (i ? ctx.lineTo(p[0], p[1]) : ctx.moveTo(p[0], p[1]))); };
   let W = 0, H = 0, D = 1, s = 12, cam = 0, still = null, stillFor = '', sim, world, level, bands = [], levels = [], at = 0;
-  let mode = 'title', ghosts = [], said = [], ring = 0, since = 0, newer = null;
+  let mode = 'title', time = 1, overlay = null, ghosts = [], said = [], ring = 0, since = 0, newer = null;
 
   // ------------------------------------------------------------------ the level
   function open(i) {
@@ -33,9 +33,9 @@
   }
   cv.addEventListener('pointerdown', (e) => { e.preventDefault(); if (newer && mode === 'title' && e.clientY > H - 60) { ask.set('fresh', Date.now()); location.search = ask; return; } if (e.clientX > W - 56 && e.clientY < 56) { Q.audio.mute(!Q.audio.muted); return; } press(); });
   addEventListener('keydown', (e) => {
-    if (e.ctrlKey || e.metaKey || e.altKey || e.repeat) return; const k = e.key.toLowerCase();
+    if (e.ctrlKey || e.metaKey || e.altKey || e.repeat || /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName)) return; const k = e.key.toLowerCase();
     if (k === ' ' || k === 'enter') { e.preventDefault(); press(); } else if ((k === 'arrowup' || k === 'w' || k === 'arrowdown' || k === 's') && mode === 'play') { e.preventDefault(); if (S.turn(sim, k === 'arrowup' || k === 'w' ? 1 : -1)) ring = 1; }
-    else if (k === 'r') { begin(); mode = 'play'; } else if (k === 'm') Q.audio.mute(!Q.audio.muted);
+    else if (k === 'r') { begin(); mode = 'play'; } else if (k === 'd') Q.dev.toggle(); else if (k === 'm') Q.audio.mute(!Q.audio.muted);
     else if (k === 'escape') { if (ask.has('play')) location.href = 'editor.html'; else { mode = 'title'; begin(); } }
   });
   addEventListener('resize', resize);
@@ -51,11 +51,11 @@
     const dt = Math.min(0.05, (now - last) / 1000 || 0); last = now; since += dt;
     if (mode === 'play') {
       const q0 = new Map(sim.parts.map((p) => [p.id, p.q]));
-      S.step(sim, dt);
+      S.step(sim, dt * time);
       for (const p of sim.parts) if (q0.get(p.id) !== p.q) p.turned = 0.24;                       // the old colour slides out from behind
       for (const e of sim.events) if (['lost', 'taken', 'broken'].includes(e.k)) ghosts.push({ x: e.x, y: e.y, q: e.q, t: 0, taken: e.k === 'taken' });
       if (sim.status !== 'play') { mode = 'done'; since = 0; keep(); }
-    } else if (mode === 'title') sim.t += dt; else if (sim.status === 'won') { sim.status = 'play'; sim.enough = Infinity; S.step(sim, dt); sim.status = 'won'; }
+    } else if (mode === 'title') sim.t += dt * time; else if (sim.status === 'won') { sim.status = 'play'; sim.enough = Infinity; S.step(sim, dt); sim.status = 'won'; }
     Q.audio.frame(sim, mode === 'play');
     for (const p of sim.parts) if (p.turned > 0) p.turned -= dt; for (const g of ghosts) g.t += dt; ghosts = ghosts.filter((g) => g.t < 0.9); ring = Math.max(0, ring - dt * 2.4);
     cam += (goalY() - cam) * Math.min(1, dt * 4.5); draw(); requestAnimationFrame(frame);
@@ -71,7 +71,7 @@
     ctx.fillStyle = K.paper; ctx.fillRect(x0, y0, x1 - x0, y1 - y0); if (still) ctx.drawImage(still, x0, y0, x1 - x0, y1 - y0);
     ctx.save(); ctx.beginPath(); ctx.rect(x0, y0, x1 - x0, y1 - y0); ctx.clip();
     for (const { f, clip } of bands) if (f.pulse && !f.dead) { ctx.save(); ctx.clip(clip); ctx.fillStyle = COL(f.colour === 'M' ? -1 : 1); for (const P of G.pulses(f, (f.speed || 14) * sim.t).blocks) { if (Math.max(...P.map((p) => p[1])) < cam - 2 || Math.min(...P.map((p) => p[1])) > cam + viewH() + 2) continue; line(P); ctx.fill(); } ctx.restore(); }
-    drawTallies(); drawSwarm(); ctx.restore();
+    if (overlay) overlay(ctx, { top: cam, bottom: cam + viewH(), px: 1 / s }); drawTallies(); drawSwarm(); ctx.restore();
     ctx.strokeStyle = K.ink; ctx.lineWidth = 2 / s; ctx.strokeRect(x0, y0, x1 - x0, y1 - y0);
     ctx.setTransform(D, 0, 0, D, 0, 0); drawWords(ox);
   }
@@ -131,9 +131,10 @@
     else levels = await Q.levels.load();
     if (!levels.length) throw new Error('there is no level to play');
   } catch (e) { const el = document.getElementById('oops'); el.hidden = false; el.textContent = location.protocol === 'file:' ? 'The game reads its levels from files, so it needs a web server: run "npm start" and open the address it gives.' : 'The game could not start: ' + e.message; return; }
-  window.QuantaGame = { get sim() { return sim; }, get mode() { return mode; }, press };       // for the headless checks
+  window.QuantaGame = { get sim() { return sim; }, get mode() { return mode; }, get world() { return world; }, get flows() { return bands.map((b) => b.f); }, get time() { return time; }, set time(v) { time = v; }, set overlay(f) { overlay = f; }, press };       // for developer mode and the headless checks
   open(Math.max(0, levels.findIndex((l) => l.id === ask.get('level')))); resize(); if (ask.has('play')) mode = 'play'; cam = goalY();
   if (document.fonts && document.fonts.load) document.fonts.load('800 20px Archivo').catch(() => {});
   if (location.protocol !== 'file:') fetch('src/version.js?t=' + Date.now(), { cache: 'no-store' }).then((r) => r.text()).then((t) => { const m = /version: '([^']+)'/.exec(t); newer = m && m[1] !== Q.version ? m[1] : null; }).catch(() => {});
+  if (ask.has('dev')) Q.dev.toggle();
   requestAnimationFrame(frame);
 })();

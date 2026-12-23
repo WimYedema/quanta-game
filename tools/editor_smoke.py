@@ -118,6 +118,13 @@ def main():
         base = f'http://127.0.0.1:{port}/index.html'; pg.goto(base); pg.wait_for_function('window.QuantaGame'); pg.wait_for_timeout(500); pg.screenshot(path=args.out + '-title.png'); pg.keyboard.press(' ')
         pg.wait_for_function('QuantaGame.sim.t > 6', timeout=30000); pg.screenshot(path=args.out + '-ride.png'); pg.keyboard.press(' '); pg.wait_for_function('QuantaGame.sim.cy < 38', timeout=30000); pg.screenshot(path=args.out + '-game.png')
         pg.wait_for_function("QuantaGame.mode === 'done'", timeout=30000); check('changing before the crossing wins', pg.evaluate('QuantaGame.sim.status') == 'won', pg.evaluate('[QuantaGame.sim.home, QuantaGame.sim.taken]'))
+        # developer mode: the knobs work while you play, and closing it gives the game its values back
+        val = lambda: pg.evaluate("[Quanta.sim.C.DECAY, Quanta.sim.C.CHARGE, QuantaGame.flows[0].pulse.off, QuantaGame.world.flows[0].pulse.off, QuantaGame.world.flows[0].speed]"); was = val()
+        pg.keyboard.press('r'); pg.keyboard.press('d'); pg.locator('#dev button', has_text='One long wave').click(); check('a preset changes the game while it runs', val() == [1, 4, 30, 30, 13], val())
+        pg.locator('#dev input[data-k=DECAY]').evaluate("(i) => { i.value = 1.5; i.dispatchEvent(new Event('input')); }"); check('so does a slider', val()[0] == 1.5, val()); pg.locator('#dev button', has_text='One long wave').click()
+        q0 = pg.evaluate('QuantaGame.sim.q'); pg.keyboard.press(' '); check('Space still changes sides', pg.evaluate('QuantaGame.sim.q') == -q0); pg.keyboard.press(' ')
+        pg.locator('#dev button', has_text='Stop').click(); t0 = pg.evaluate('QuantaGame.sim.t'); pg.wait_for_timeout(200); check('time stops', pg.evaluate('QuantaGame.sim.t') == t0); pg.locator('#dev button', has_text='Normal').click()
+        pg.wait_for_timeout(2500); pg.screenshot(path=args.out + '-dev.png'); pg.keyboard.press('d'); check('closing it gives the values back', val() == was and pg.evaluate('QuantaGame.time') == 1 and not pg.locator('#dev').count(), val())
         pg.evaluate("async () => { const l = (await Quanta.levels.load())[0].level; l.name = 'Mine'; localStorage.setItem('quanta.grammar.level', JSON.stringify(l)); }"); pg.goto(base + '?play=1'); pg.wait_for_timeout(1500); check('the level from the editor plays', pg.evaluate("QuantaGame.mode === 'play' && QuantaGame.sim.t > 0.5"))
         b.close()
     httpd.shutdown()
