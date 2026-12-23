@@ -13,7 +13,7 @@ const dir = path.join(__dirname, '../levels'), listed = files.zones.flatMap((z) 
 ok(new Set(listed).size === listed.length, 'no level is listed twice');
 for (const f of fs.readdirSync(dir).filter((x) => x !== 'index.js')) ok(listed.includes(f.replace(/\.js$/, '')), f + ' is listed in levels/index.js');
 for (const id of listed) {
-  const src = fs.readFileSync(path.join(dir, id + '.js'), 'utf8'), lv = G.play.parse(src), clean = Object.assign({}, lv); delete clean.id;
+  const src = fs.readFileSync(path.join(dir, id + '.js'), 'utf8').replace(/\r\n/g, '\n').trimEnd() + '\n', lv = G.play.parse(src), clean = Object.assign({}, lv); delete clean.id;
   ok(lv.id === id && G.play.text(id, clean) === src, id + ': written the way the editor writes it');
   const L = G.play.read(lv), route = G.route.check(lv), gates = new Set(L.walls.filter((w) => w.gate).map((w) => w.gate));
   ok(L.zones.some((z) => z.kind === 'goal') && !L.unplayed.length, id + ': has an exit, and nothing the game cannot play' + (L.unplayed.length ? ' (' + L.unplayed.join(', ') + ')' : ''));

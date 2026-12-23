@@ -1,9 +1,13 @@
 {
   "name": "quanta-game",
-  "version": "0.8.0",
+  "version": "0.11.1",
   "private": true,
   "description": "A physics puzzle prototype about a swarm of circles moving through a graph of states.",
   "scripts": {
+    "check": "node tools/check.js",
+    "outline": "node tools/outline.js",
+    "bump": "node tools/bump.js",
+    "ghosts": "node tools/make_ghosts.js",
     "test": "node tests/test_grammar.js && node tests/test_levels.js && node tests/test_sim.js",
     "test:grammar": "node tests/test_grammar.js",
     "test:levels": "node tests/test_levels.js",
