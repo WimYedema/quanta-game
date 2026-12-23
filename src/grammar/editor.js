@@ -13,7 +13,7 @@
   let tool = 'select', sel = null, draft = null, hover = null, drag = null, showBelow = true;
   let view = { x: -2, y: -2, s: 12 };           // top-left in g, pixels per g
   const undo = [];
-  let findings = [], route = null, routeTimer = null, note = '';   // note: a passing message in the hint box
+  let findings = [], route = null, routeTimer = null, note = '';   // note: a passing message at the bottom of the drawing area
   let target = null;                            // the connection point being snapped to: { p, kind }
 
   function load() { try { const j = JSON.parse(localStorage.getItem(KEY)); return j && j.format === 'quanta-grammar/1' ? j : null; } catch (e) { return null; } }
@@ -237,7 +237,7 @@
     if (hover && tool !== 'select' && tool !== 'hand') t += `<circle cx="${dot[0]}" cy="${dot[1]}" r="${3 / view.s}" fill="${C.COL.system}"/>`;
     svg.innerHTML = t;
     if (!drag) { renderFindings(); renderProps(); renderFloors(); }
-    hintEl.textContent = note || HINTS[tool] || 'Click to place. Elements snap to the half grid.'; hintEl.classList.toggle('note', !!note);
+    hintEl.textContent = HINTS[tool] || 'Click to place. Elements snap to the half grid.'; $('helptitle').textContent = TOOLS.find((q) => q && q[0] === tool)[1]; $('note').textContent = note;
     svg.style.cursor = drag && drag.pan ? 'grabbing' : tool === 'hand' || space ? 'grab' : tool !== 'select' ? 'crosshair' : (drag && drag.cursor) || (over && over.cursor) || 'default';
     statusEl.textContent = `${floor().id} · ${tool}${hover ? ` · ${+hover[0].toFixed(2)}, ${+hover[1].toFixed(2)} g` : ''} · zoom ${view.s.toFixed(0)} px/g`;
   }
@@ -616,6 +616,7 @@
     if (ev.key === 'Escape') { target = null; note = ''; if (draft) { draft = null; render(); } else { sel = null; render(); } return; }
     if (ev.key === 'Enter') { finishDraft(); return; }
     if (ev.key === 'Delete' || ev.key === 'Backspace') { if (draft) { draft.next = null; if (!draft.base || draft.pts.length > draft.base) draft.pts.pop(); if (!draft.pts.length) draft = null; render(); } else del(); ev.preventDefault(); return; }
+    if (ev.key === '?') { toggleHelp(); return; }
     const t = KEYS[ev.key.toLowerCase()]; if (t) setTool(t);
   });
   window.addEventListener('keyup', (ev) => { if (ev.key === ' ') space = false; });
@@ -624,6 +625,11 @@
   function doUndo() { const s = undo.pop(); if (!s) return; level = JSON.parse(s); fi = Math.min(fi, level.floors.length - 1); sel = null; draft = null; changed(); }
 
   // ------------------------------------------------------------------ header buttons
+  // the help on the current tool: closed until asked for, and it stays the way you leave it
+  function showHelp(on) { $('help').hidden = !on; $('helpbtn').setAttribute('aria-expanded', String(on)); try { localStorage.setItem('quanta.editor.help', on ? '1' : ''); } catch (e) { /* storage unavailable */ } }
+  const toggleHelp = () => showHelp($('help').hidden);
+  $('helpbtn').onclick = toggleHelp; $('helpclose').onclick = toggleHelp;
+  try { if (localStorage.getItem('quanta.editor.help')) showHelp(true); } catch (e) { /* storage unavailable */ }
   $('undo').onclick = doUndo;
   $('name').addEventListener('change', (e) => { commit(); level.name = e.target.value; changed(); });
   $('new').onclick = () => { if (!confirm('Start a new, empty level? (Export first to keep this one.)')) return; commit(); level = { format: 'quanta-grammar/1', name: 'New level', box: [0, 0, 32.5, 70], floors: [{ id: 'F1', walls: [], flows: [], items: [] }] }; fi = 0; sel = null; changed(); };

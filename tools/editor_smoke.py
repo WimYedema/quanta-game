@@ -37,6 +37,8 @@ def interactions(pg, at, check, out):
     n = lambda: pg.evaluate('QuantaEditor.level.floors[0].walls.length')
     U = [[4, 6], [14, 6], [14, 18], [26, 18]]
 
+    shown = lambda: pg.locator('#help').is_visible()
+    a = shown(); pg.locator('#helpbtn').click(); b = shown(); pg.locator('#helpclose').click(); check('the help stays out of the way until asked for', (a, b, shown()) == (False, True, False), (a, b, shown()))
     load([wall('a', U)]); drag((13.5, 12), (18.5, 14)); check('a vertical part moves left-right only', W() == [[4, 6], [19, 6], [19, 18], [26, 18]], W())
     pg.keyboard.press('Control+z'); check('one undo takes the drag back', W() == U, W())
     drag((8, 6.4), (11, 9.4)); check('a horizontal part moves up-down only', W() == [[4, 9], [14, 9], [14, 18], [26, 18]], W())
