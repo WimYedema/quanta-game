@@ -203,7 +203,7 @@
   /* The floor's walls as drawn, connections included: a Map from wall to its list of outlines. Two walls that share a corner
    * each get half of it, cut through the middle; the pieces at steps and tees go with one of the walls. */
   G.wallOutlines = (floor) => {
-    const cons = G.connections(floor), out = new Map();
+    const cons = floor.plain ? [] : G.connections(floor), out = new Map();   // plain: walls end square, as in the proof of concept
     for (const w of floor.walls || []) {
       if (!w.pts || w.pts.length < 2) continue;
       const at = [0, 1].map((end) => cons.find((c) => c.kind === 'corner' && [c.a, c.b].some((x) => x.w === w && x.end === end)));

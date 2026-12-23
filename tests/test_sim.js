@@ -719,7 +719,7 @@ console.log('charged plates, the sieve, plugs, wide chambers');
 // ------------------------------------------------------------------ the run
 console.log('the run: chambers in a row');
 {
-  const RUN = require('../src/run.js'), G = require('../src/ghost.js'), chambers = require('../src/chambers.js');
+  const RUN = require('../src/run.js'), G = require('../src/ghost.js'), chambers = RUN.zones[1].chambers;
   ok(RUN.zones.length >= 2 && RUN.zones[1].chambers.length === chambers.length, 'the run has Calibration and the Circuit');
   for (const z of RUN.zones) for (const L of z.chambers) {
     const w = [1, 2, 3].filter((sd) => G.check(L, L.hintPlan || [], sd, 90).status === 'won').length;

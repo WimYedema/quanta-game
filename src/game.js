@@ -6,6 +6,9 @@
   const builtinCount = levels.length;
   // levels made in the editor (stored in this browser) follow the built-in ones
   try { for (const sp of JSON.parse(localStorage.getItem('quanta.custom') || '[]')) { try { levels.push(Q.builder.compile(sp)); } catch (e) { /* skip a broken level */ } } } catch (e) { /* storage unavailable */ }
+  // ?play: the level that is open in the editor, as it is now (the editor leaves it in this browser)
+  const PLAY = new URLSearchParams(location.search).has('play');
+  if (PLAY) { try { const L = window.QuantaGrammar.play.read(JSON.parse(localStorage.getItem('quanta.grammar.level'))); L.name = L.name || 'Your level'; levels.push(L); } catch (e) { alert('The level from the editor cannot be played: ' + e.message); } }
   const canvas = document.getElementById('c'), ctx = canvas.getContext('2d');
   const ui = document.getElementById('ui');
 
@@ -42,7 +45,7 @@
     const hasStreams = sim.zones.some((z) => z.kind === 'stream');
     ghost = Q.flow && Q.flowRoutes && Q.flowRoutes[sim.level.name] ? (hasStreams ? Q.flow.tracers : Q.flow.create)(sim.level, Q.flowRoutes[sim.level.name], { seed: (Math.random() * 1e9) | 0 }) : null;
     updateScale(); cam.x = sim.level.size.w / 2; cam.y = sim.cy - 120; uiKey = ''; preview = null; slow = 0; sim.best = readBest(levelIndex);
-    try { history.replaceState(null, '', '?level=' + (levelIndex + 1)); } catch (e) { /* file:// */ }
+    try { history.replaceState(null, '', PLAY && levelIndex === levels.length - 1 ? '?play=1' : '?level=' + (levelIndex + 1)); } catch (e) { /* file:// */ }
   }
   // ------------------------------------------------------------------ the run: chambers joined end to end (?run, or no ?level)
   // You carry your particles and state from chamber to chamber. Once the read-out has enough of you, stragglers may still come in: tap (or Enter/Space)
@@ -66,7 +69,6 @@
   function startRun(zi, ci) { run = { zi: 0, ci: 0, done: null, chambers: 0, t0: performance.now() }; startChamber(zi || 0, ci || 0, 22, null); }   // the first chamber starts in its own state
 
   // ---- the menu: where to start. It opens when the game opens, on Esc, or by tapping the title (top left)
-  const ZONE_BLURB = { 'Calibration': 'the eight training levels, with the Conductor', 'The Circuit': 'charged plates, a throw, a sieve, a chute' };
   let menu = null;
   const VERSION = (Q.version || '?') + (Q.versionDate ? ' · ' + Q.versionDate : '');
   function reached() { try { return parseInt(localStorage.getItem('quanta.zone') || '0', 10) || 0; } catch (e) { return 0; } }
@@ -80,7 +82,7 @@
   function reloadFresh() { const q = new URLSearchParams(location.search); q.set('fresh', String(Date.now())); location.replace(location.pathname + '?' + q.toString()); }
   function openMenu() {
     checkedAt = -1e9; checkUpdate();   // opening the menu always asks
-    const items = (RUN ? RUN.zones : []).map((z, zi) => ({ title: (zi + 1) + ' · ' + z.name, sub: (ZONE_BLURB[z.name] || '') + ' · ' + z.chambers.filter((c) => !c.hidden).length + ' chambers', tag: zi > reached() ? 'new' : '', go: () => startRun(zi, 0) }));
+    const items = (RUN ? RUN.zones : []).map((z, zi) => ({ title: (zi + 1) + ' · ' + z.name, sub: (z.blurb || '') + ' · ' + z.chambers.filter((c) => !c.hidden).length + ' chambers', tag: zi > reached() ? 'new' : '', go: () => startRun(zi, 0) }));
     const nc = levels.length - builtinCount;
     items.push({ title: 'Single levels', sub: builtinCount + ' levels' + (nc ? ' + ' + nc + ' of your own from the editor' : '') + ', one at a time', tag: '', go: () => { run = null; startLevel(0); } });
     menu = { items, rects: [] }; swipe.on = false; swipe.id = null;
@@ -195,9 +197,10 @@
   }
   function retryCheckpoint() { startChamber(run.zi, run.ci, run.entry.mass, run.entry.state); }   // try this chamber again, with what you came in with
   const q = new URLSearchParams(location.search);
-  if (RUN && RUN.zones.length && !q.get('level')) { const asked = q.get('run'); const rv = (asked || '1.1').split('.'); startRun(Math.max(0, Math.min(RUN.zones.length - 1, (parseInt(rv[0], 10) || 1) - 1)), 0); if (rv[1]) startChamber(run.zi, Math.max(0, Math.min(RUN.zones[run.zi].chambers.length - 1, (parseInt(rv[1], 10) || 1) - 1)), 22, null); }
+  if (PLAY && levels.length > builtinCount) startLevel(levels.length - 1);
+  else if (RUN && RUN.zones.length && !q.get('level')) { const asked = q.get('run'); const rv = (asked || '1.1').split('.'); startRun(Math.max(0, Math.min(RUN.zones.length - 1, (parseInt(rv[0], 10) || 1) - 1)), 0); if (rv[1]) startChamber(run.zi, Math.max(0, Math.min(RUN.zones[run.zi].chambers.length - 1, (parseInt(rv[1], 10) || 1) - 1)), 22, null); }
   else startLevel(Math.max(0, (parseInt(q.get('level') || '1', 10) || 1) - 1));
-  if (RUN && RUN.zones.length && !q.get('level') && !q.get('run')) openMenu();   // nothing asked for: let them choose
+  if (RUN && RUN.zones.length && !q.get('level') && !q.get('run') && !PLAY) openMenu();   // nothing asked for: let them choose
   resize();
 
   // ------------------------------------------------------------------ input
@@ -296,6 +299,7 @@
     ctx.strokeStyle = 'rgba(160,140,200,0.22)'; ctx.setLineDash([4, 8]); ctx.strokeRect(z.x, z.y, z.w, z.h); ctx.setLineDash([]);
   }
 
+  function wallPath(w) { ctx.beginPath(); w.poly.forEach((p, i) => (i ? ctx.lineTo(p[0], p[1]) : ctx.moveTo(p[0], p[1]))); ctx.closePath(); }
   // a current drags everything the same way (heavy particles resist it): pale streaks, and it disappears while its gate is in the other position
   function currentOn(z) { if (!z.gate) return true; const w = sim.walls.find((x) => x.gate === z.gate); const open = !!(w && w.open); return z.when === 'open' ? open : !open; }
   function drawCurrent(z, t) {
@@ -558,6 +562,7 @@
         const f = w.filter, blk = f.mode === 'block';
         const col = { plus: '#ff6a55', minus: '#4aa3ff', charged: '#e8eefc', heavy: '#b48cff', tiny: '#ffb347', fits: '#9ec5ff' }[f.kind] || '#fff';
         const word = { plus: '+', minus: '−', charged: 'CHARGED', heavy: 'HEAVY', tiny: 'TINY', fits: 'SMALL' }[f.kind];
+        if (w.poly) { ctx.fillStyle = rgba(col, 0.2 + 0.35 * (w.flash || 0)); ctx.strokeStyle = rgba(col, 0.9); ctx.setLineDash(blk ? [] : [6, 5]); wallPath(w); ctx.fill(); ctx.stroke(); ctx.setLineDash([]); continue; }
         const shimmer = 0.5 + 0.5 * Math.sin(t * 3 + w.y * 0.02), fl = w.flash || 0;
         ctx.fillStyle = rgba(col, (blk ? 0.10 : 0.16) + 0.10 * shimmer + 0.35 * fl); ctx.fillRect(w.x, w.y, w.w, w.h);
         ctx.save(); ctx.beginPath(); ctx.rect(w.x, w.y, w.w, w.h); ctx.clip(); ctx.strokeStyle = rgba(col, 0.5 + 0.4 * fl); ctx.beginPath();
@@ -573,6 +578,10 @@
         ctx.fillStyle = 'rgba(150,230,255,' + (0.18 + 0.3 * k) + ')'; ctx.fillRect(w.x, w.y, w.w, w.h);
         ctx.strokeStyle = 'rgba(190,240,255,' + (0.4 + 0.5 * k) + ')'; ctx.strokeRect(w.x, w.y, w.w, w.h);
       } else {
+        if (w.poly) {                                          // a wall with an outline of its own; a charged one gets its colour on the rim
+          ctx.fillStyle = '#161c2b'; ctx.strokeStyle = w.plate ? (S.plateSign(sim, w) > 0 ? '#ff6a55' : '#4aa3ff') : '#2f3b58'; ctx.lineWidth = w.plate ? 3 : 1;
+          wallPath(w); ctx.fill(); ctx.stroke(); ctx.lineWidth = 1; continue;
+        }
         ctx.fillStyle = '#161c2b'; ctx.fillRect(w.x, w.y, w.w, w.h);
         if (w.q) {                                           // a charged wall: tinted, with a glow and a mark, red repels Plus, blue repels Minus
           const c = w.q > 0 ? '255,106,85' : '74,163,255', a = Math.min(1, Math.abs(w.q) / 3);

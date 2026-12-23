@@ -19,7 +19,7 @@
       const y0 = Math.max(0, Math.floor((w.y - pad) / CELL)), y1 = Math.min(gh - 1, Math.floor((w.y + w.h + pad) / CELL));
       for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) {
         const cx = x * CELL + CELL / 2, cy = y * CELL + CELL / 2;
-        if (cx > w.x - pad && cx < w.x + w.w + pad && cy > w.y - pad && cy < w.y + w.h + pad) arr[y * gw + x] = 1;
+        if (w.poly ? S.inWall(w, cx, cy, pad) : cx > w.x - pad && cx < w.x + w.w + pad && cy > w.y - pad && cy < w.y + w.h + pad) arr[y * gw + x] = 1;
       }
     };
     for (const w of level.walls) {

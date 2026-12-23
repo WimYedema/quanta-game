@@ -333,7 +333,7 @@ Open: more combined states (a heavy Minus; a light neutral that could be the "sp
 
 ## The run: chambers in a row (Smash Hit style)
 
-- With no `?level=` the game starts **the run**: zones of chambers (`src/run.js`). Zone 1 is *Calibration* (the training levels plus Conductor lines); zone 2 is *the Circuit* (`src/chambers.js`). `?run=2.3` starts at zone 2, chamber 3.
+- With no `?level=` the game starts **the run**: zones of chambers (`levels/index.js`, `src/run.js`). Zone 1 is *Calibration* (the training levels plus Conductor lines); zone 2 is *the Circuit* (`src/chambers.js`). `?run=2.3` starts at zone 2, chamber 3.
 - **You keep what you finish with.** A chamber starts with the mass and the state you left the last one with (`createSim(level, seed, {mass, state, hold})`). Its need scales with what you bring: `max(4, round(mass × needMass / startMass))`.
 - **The read-out stays open.** Once enough is in, the chamber is *ready*: a panel counts who is in and who is still on the way. Tap (or Enter / Space) to go on, or wait for stragglers; it goes on by itself when everyone is in, when only strays remain (after 4 s), or after 12 s. `closePort` picks the exit that took the most mass.
 - **Branches.** An exit can name the chamber it leads to (`to`) and has a name of its own (`label`). A chamber marked `hidden` is skipped by the normal order: only an exit that names it leads there.

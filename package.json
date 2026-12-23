@@ -4,8 +4,9 @@
   "private": true,
   "description": "A physics puzzle prototype about a swarm of circles moving through a graph of states.",
   "scripts": {
-    "test": "node tests/test_grammar.js && node tests/test_sim.js",
+    "test": "node tests/test_grammar.js && node tests/test_levels.js && node tests/test_sim.js",
     "test:grammar": "node tests/test_grammar.js",
+    "test:levels": "node tests/test_levels.js",
     "test:sim": "node tests/test_sim.js",
     "render": "node tools/render_level.js --marks",
     "smoke": "python3 tools/editor_smoke.py",

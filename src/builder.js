@@ -156,7 +156,7 @@
   function plate(v) { const c = v.charge === 'plus' ? 1 : v.charge === 'minus' ? -1 : 0; if (!c) return {}; const o = { plate: c, mu: 0.05 }; const fl = Number(v.flips); if (Number.isFinite(fl) && fl > 0) o.beat = Math.max(0.5, fl); return o; }
   function compile(spec) {
     const num = (v, d) => (Number.isFinite(+v) ? +v : d);
-    const H = Math.max(900, Math.min(8000, num(spec.length, 2000))), W = Math.max(480, Math.min(4000, num(spec.width, 640)));   // a chamber can be wide: the camera scrolls both ways
+    const H = Math.max(num(spec.minLength, 900), Math.min(8000, num(spec.length, 2000))), W = Math.max(480, Math.min(4000, num(spec.width, 640)));   // a chamber can be wide: the camera scrolls both ways
     const walls = box(W, H), zones = [], objs = [];
     let hasExit = false;
     for (const it of spec.items || []) {
@@ -250,6 +250,6 @@
     };
   }
 
-  const api = { W, box, row, movingRow, goalTop, compile, parsePts, rounded, GATE_COLORS, ITEMS, SETTINGS, FILTER_OPTIONS, defaults, newSpec, STATES_ALL };
+  const api = { W, box, row, movingRow, goalTop, plate, compile, parsePts, rounded, GATE_COLORS, ITEMS, SETTINGS, FILTER_OPTIONS, defaults, newSpec, STATES_ALL };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.Quanta = Object.assign(root.Quanta || {}, { builder: api });
 })(typeof window !== 'undefined' ? window : globalThis);

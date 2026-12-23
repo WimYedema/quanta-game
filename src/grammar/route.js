@@ -1,7 +1,8 @@
 /* Quanta — the route check: can something get from the level's Start to its End? For testing levels while the engine cannot
  * play them yet. It looks at space only: a 1g disc (a Dense nucleus) must fit. Charge, currents, observers and things that
- * can be pushed are ignored, and open flows (membranes) let it through. Vias connect the same spot on two floors, both ways.
- * G.route.check(level) returns null without an End, else { ok, msg, legs: [{ floor, pts }], blocks: [{ floor, at, ref, razor }] }. */
+ * can be pushed are ignored, and open flows and doors (membranes) let it through, and gates count as open. Vias connect the same spot on two floors, both ways.
+ * Without an End marker the level's exit is the end.
+ * G.route.check(level) returns null without either, else { ok, msg, legs: [{ floor, pts }], blocks: [{ floor, at, ref, razor }] }. */
 (function (root) {
   'use strict';
   const G = root.QuantaGrammar || (typeof require !== 'undefined' ? require('./geometry.js') : null);
@@ -35,8 +36,8 @@
   }
 
   function check(level) {
-    const floors = level.floors || [], box = level.box || [0, 0, 32.5, 70], find = (type) => { for (let f = 0; f < floors.length; f++) for (const it of floors[f].items || []) if (it.type === type) return { f, it }; return null; };
-    const S = find('start'), T = find('end'); if (!T) return null;
+    const floors = level.floors || [], box = level.box || [0, 0, 32.5, 70], find = (type, is) => { for (let f = 0; f < floors.length; f++) for (const it of floors[f].items || []) if (it.type === type && (!is || is(it))) return { f, it }; return null; };
+    const exit = () => { const e = find('zone', (it) => it.as === 'exit' && !it.to) || find('zone', (it) => it.as === 'exit'); return e && { f: e.f, it: { x: e.it.x + e.it.w / 2, y: e.it.y + e.it.h / 2 } }; }, S = find('start'), T = find('end') || exit(); if (!T) return null;
     const bad = (msg, blocks = []) => ({ ok: false, msg, legs: [], blocks });
     if (!S) return bad('There is an End but no Start: place a Start');
     const maps = floors.map((f) => raster(f, box)), N = maps[0].cell.length, nx = maps[0].nx, ny = maps[0].ny;
