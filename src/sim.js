@@ -598,7 +598,7 @@
       const sg = plateSign(sim, w), R = CFG.PLATE_R;
       const push = (b) => {
         if (b.q === 0) return;
-        const qx = clamp(b.x, w.x, w.x + w.w), qy = clamp(b.y, w.y, w.y + w.h), dx = b.x - qx, dy = b.y - qy, d = Math.hypot(dx, dy);
+        const [qx, qy] = nearest(w, b.x, b.y), dx = b.x - qx, dy = b.y - qy, d = Math.hypot(dx, dy);
         if (d >= R || d < 1e-6) return;
         const a = CFG.PLATE_K * sg * (1 - d / R) * (b.q / b.m);
         b.ax += a * dx / d; b.ay += a * dy / d;
@@ -730,7 +730,32 @@
     sim.walls = sim.walls.filter((w) => !w.dead);
   }
 
+  // the nearest point of a wall to (x, y). Most walls are rectangles; one with `poly` has any outline (x, y, w, h are then its bounds)
+  function nearest(w, x, y) {
+    if (!w.poly) return [clamp(x, w.x, w.x + w.w), clamp(y, w.y, w.y + w.h)];
+    if (insidePoly(w.poly, x, y)) return [x, y];
+    return edgePoint(w.poly, x, y);
+  }
+  function edgePoint(P, x, y) {
+    let best = null, bd = Infinity;
+    for (let i = 0, j = P.length - 1; i < P.length; j = i++) {
+      const ax = P[j][0], ay = P[j][1], dx = P[i][0] - ax, dy = P[i][1] - ay, L2 = dx * dx + dy * dy, t = L2 ? clamp(((x - ax) * dx + (y - ay) * dy) / L2, 0, 1) : 0;
+      const qx = ax + dx * t, qy = ay + dy * t, d = (x - qx) * (x - qx) + (y - qy) * (y - qy); if (d < bd) { bd = d; best = [qx, qy]; }
+    }
+    return best;
+  }
+  function insidePoly(P, x, y) { let c = false; for (let i = 0, j = P.length - 1; i < P.length; j = i++) { const a = P[i], b = P[j]; if ((a[1] > y) !== (b[1] > y) && x < (b[0] - a[0]) * (y - a[1]) / (b[1] - a[1]) + a[0]) c = !c; } return c; }
+  // is (x, y) within pad of a wall?
+  function inWall(w, x, y, pad) { pad = pad || 0; if (x < w.x - pad || x > w.x + w.w + pad || y < w.y - pad || y > w.y + w.h + pad) return false; if (!w.poly) return true; const q = nearest(w, x, y); return Math.hypot(x - q[0], y - q[1]) <= pad; }
+
   function wallHit(x, y, r, w) {
+    if (w.poly) {
+      if (x < w.x - r || x > w.x + w.w + r || y < w.y - r || y > w.y + w.h + r) return null;
+      const q = edgePoint(w.poly, x, y), dx = x - q[0], dy = y - q[1], d = Math.hypot(dx, dy), inside = insidePoly(w.poly, x, y);
+      if (!inside && d >= r) return null;
+      if (d < 1e-6) return { nx: 0, ny: -1, pen: r };
+      return inside ? { nx: -dx / d, ny: -dy / d, pen: r + d } : { nx: dx / d, ny: dy / d, pen: r - d };
+    }
     const qx = clamp(x, w.x, w.x + w.w), qy = clamp(y, w.y, w.y + w.h);
     const dx = x - qx, dy = y - qy, d2 = dx * dx + dy * dy;
     if (d2 >= r * r) return null;
@@ -1223,6 +1248,6 @@
     return pts;
   }
 
-  const api = { closePort, plateSign, grantedStates, grantable, drainEats, streamVelocity, nearestOnStream, activeStreams, cloneSim, predict, CFG, STATES, createSim, step, transition, eject, availableEdges, edgeKeys, LAYOUT, rad, addObj, applyState, regroup, passes, describeFilter };
+  const api = { inWall, wallHit, closePort, plateSign, grantedStates, grantable, drainEats, streamVelocity, nearestOnStream, activeStreams, cloneSim, predict, CFG, STATES, createSim, step, transition, eject, availableEdges, edgeKeys, LAYOUT, rad, addObj, applyState, regroup, passes, describeFilter };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.Quanta = Object.assign(root.Quanta || {}, { sim: api });
 })(typeof window !== 'undefined' ? window : globalThis);

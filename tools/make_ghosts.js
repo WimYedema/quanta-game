@@ -1,8 +1,8 @@
-// Regenerates src/ghosts.js. For each built-in level and each chamber of the run (src/chambers.js): the solver's plan for the level as it starts (the tests replay it), and for every gate configuration
+// Regenerates src/ghosts.js. For each built-in level and each chamber of the run (levels/index.js): the solver's plan for the level as it starts (the tests replay it), and for every gate configuration
 // a route (centroid path and state, every 0.2 s) for the flow to follow. Run with: node tools/make_ghosts.js   (a minute or two)
 const fs = require('fs'), path = require('path');
 const S = require('../src/sim.js'), levels = require('../src/levels.js'), Solver = require('../src/solver.js'), Ghost = require('../src/ghost.js');
-const chambers = require('../src/chambers.js');
+const chambers = require('../src/run.js').zones.slice(1).flatMap((z) => z.chambers);
 const plans = {}, flows = {};
 for (const L of levels.filter((l) => !l.custom).concat(chambers)) {
   const ids = [...new Set(L.walls.filter((w) => w.gate).map((w) => w.gate))].sort(), start = {};

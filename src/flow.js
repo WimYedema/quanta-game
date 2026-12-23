@@ -4,6 +4,7 @@
    an open one lets them through, and when the gates change new marks take the route made for the new configuration. */
 (function (root) {
   'use strict';
+  const S = typeof module !== 'undefined' && module.exports ? require('./sim.js') : root.Quanta.sim;
   function mulberry(seed) { return function () { seed = (seed + 0x6D2B79F5) >>> 0; let t = seed; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }
   const inRect = (w, x, y) => x >= w.x && x <= w.x + w.w && y >= w.y && y <= w.y + w.h;
 
@@ -115,7 +116,7 @@
         let vx = 0, vy = 0; if (v) { vx = v.vx * m.rate; vy = v.vy * m.rate; m.still = 0; } else m.still += dt;
         const sp = Math.hypot(vx, vy) || 1, wob = m.amp * Math.cos(m.ph + m.age * 2.1) * 2.1;        // a slow sideways wave
         const nx = m.x + (vx - vy / sp * wob) * dt, ny = m.y + (vy + vx / sp * wob) * dt;
-        const blocked = sim.walls.some((w) => !w.dead && !w.open && w.kind !== 'membrane' && nx > w.x && nx < w.x + w.w && ny > w.y && ny < w.y + w.h);
+        const blocked = sim.walls.some((w) => !w.dead && !w.open && w.kind !== 'membrane' && nx > w.x && nx < w.x + w.w && ny > w.y && ny < w.y + w.h && (!w.poly || S.inWall(w, nx, ny)));
         if (blocked) { m.still += dt; } else { m.x = nx; m.y = ny; }
         m.hc += dt; if (m.hc > 0.1) { m.hc = 0; m.hist.push({ x: m.x, y: m.y, st: near(rt, m.x, m.y) }); if (m.hist.length > 12) m.hist.shift(); }
         if (goals.some((z) => m.x > z.x && m.x < z.x + z.w && m.y > z.y && m.y < z.y + z.h)) { m.mode = 'done'; f.won++; }

@@ -1,10 +1,10 @@
 # Engine requirements
 
-What the game code needs to play levels built in the grammar. The proof of concept (`src/sim.js`, `src/game.js`, kept as-is on `main` and frozen on the `legacy-poc` branch) uses rectangles, zones and a different level format; this is the list of what changes. Roughly in order.
+What the game code needs to play levels built in the grammar. The engine (`src/sim.js`, `src/game.js`) began as the proof of concept, which is frozen on the `legacy-poc` branch; this is the list of what changes. Roughly in order.
 
-1. **Walls as polylines with weights and corner treatments.** Collision against the wall outlines from `src/grammar/geometry.js` (`wallOutlines`: `wallShape` plus the corners where walls connect), not axis-aligned boxes. Razor walls collide too, with a tunnelling chance for fast, light particles.
-2. **Read `quanta-grammar/1` levels** ([LEVEL_FORMAT.md](LEVEL_FORMAT.md)): floors, vias between them, checkpoints, the start (and `end`, for testing). Until then the editor's route check (`src/grammar/route.js`) tells whether Start reaches End, by space alone.
-3. **Currents** along channels (what carries the swarm): derived from the walls, or authored as their own paths. Not yet in the level format; the editor needs a tool for it.
+1. **Walls as polylines with weights and corner treatments.** *Done* (0.10): `src/grammar/play.js` gives the engine the outlines from `wallOutlines`, and `sim.js` collides with any outline (`poly`). Still to do: razor walls let fast, light particles tunnel through.
+2. **Read `quanta-grammar/1` levels** ([LEVEL_FORMAT.md](LEVEL_FORMAT.md)). *Done* for one floor: the levels of the game are files in `levels/`. Still to do: floors and the vias between them, checkpoints that do more than stand there. `unplayed` on a level lists what the engine leaves out.
+3. **Currents** *Done*: authored as paths (`floors[].currents`).
 4. **Flows as a graph that steps on the beat:** sources → bands → membranes / linings / valves → drains; a change (plug, pinch, flip) travels one grid step per beat. Flows act only where their conduit is open.
 5. **Membranes and linings** push like charge; **valves** pinch under a swarm of their colour within reach; **flips** switch branch; **pockets** hold particles for N beats; **latches** and **razor latches**.
 6. **Grates and pipes:** drains swallow (into the band), sources release particles that hang on them when hit; pipes are round obstacles; sieves are rows of pipes and count.

@@ -25,6 +25,7 @@
   function check(level) {
     const out = [];
     for (const fl of level.floors || []) {
+      if (fl.plain) continue;                                    // a floor that does not follow the grammar (yet)
       const walls = fl.walls || [], flows = fl.flows || [], items = fl.items || [];
 
       for (const w of walls) {

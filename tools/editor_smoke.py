@@ -103,6 +103,15 @@ def main():
         info = pg.evaluate('(() => { const f = QuantaEditor.level.floors[0]; const fl = f.flows[f.flows.length - 1]; return { walls: f.walls.length, flows: f.flows.length, items: f.items.length, widths: fl.widths, findings: document.querySelectorAll("#findings .f").length }; })()')
         pg.screenshot(path=args.out + '-drawn.png')
         interactions(pg, at, check, args.out)
+        # the game: a level of the run, and the level that is open in the editor
+        base = f'http://127.0.0.1:{port}/index.html'
+        pg.goto(base + '?run=2.1'); pg.wait_for_timeout(1500); pg.screenshot(path=args.out + '-game.png')
+        check('the game loads its level files', pg.evaluate('Quanta.run.zones.map((z) => z.chambers.length).join()') == '8,5')
+        pg.evaluate("""() => { const l = JSON.parse(JSON.stringify(QuantaLevels.files.river)), f = l.floors[0]; l.name = 'Mine'; delete f.plain;
+            f.walls = [{ id: 'x', pts: [[4, 100], [12, 108], [12, 116]], weight: 'heavy', side: 1, corners: [{ R: 4, face: 'R', back: 'S' }] }];
+            localStorage.setItem('quanta.grammar.level', JSON.stringify(l)); }""")
+        pg.goto(base + '?play=1'); pg.wait_for_timeout(2500); pg.screenshot(path=args.out + '-play.png')
+        check('the game plays the level from the editor', pg.evaluate("Quanta.levels[Quanta.levels.length - 1].name + ' ' + location.search") == 'Mine ?play=1')
         b.close()
     httpd.shutdown()
     print('walls', n0, '->', n1, '| after drawing:', info)
