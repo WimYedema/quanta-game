@@ -66,6 +66,20 @@ def interactions(pg, at, check, out):
     load([wall('a', [[14, 2], [14, 30]], weight='heavy')]); pg.keyboard.press('g'); click(13, 12); g = pg.evaluate('QuantaEditor.level.floors[0].items[0]'); check('a grate takes the wall\'s direction and weight', (g['dir'], g['x'], g['y'], g['depth']) == ('v', 12, 10, 2), g)
     pg.keyboard.press('v'); drag((13, 24), (17, 24)); g = pg.evaluate('QuantaEditor.level.floors[0].items[0]'); check('and moves with it', g['x'] == 16 and W()[0] == [18, 2], g)
     load([wall('a', [[4, 18.5], [10, 18.5]])], [], [{'id': 'c', 'type': 'checkpoint', 'x': 22, 'y': 20, 'd': 12, 'entries': [180]}]); click(7, 18.8); pg.wait_for_timeout(450); drag((10, 18.5), (15.6, 18.8)); check('an end snaps to a checkpoint opening', W()[-1] == [16, 18.5], W())
+    # the game's levels: open one, change it, and get a file to propose
+    pg.keyboard.press('v'); pg.on('dialog', lambda d: d.accept())
+    pg.click('#open'); pg.locator('dialog button', has_text='River').click(); pg.wait_for_timeout(400)
+    F = lambda: pg.evaluate('QuantaEditor.level.floors[0]')
+    check('a level of the game opens', pg.evaluate('QuantaEditor.level.id') == 'river' and len(F()['currents']) == 3)
+    pg.click('#propose'); check('unchanged, there is nothing to propose', 'nothing to propose' in pg.locator('dialog').inner_text()); pg.click('dialog .x')
+    ex = next(i for i in F()['items'] if i.get('as') == 'exit'); drag((ex['x'] + 3, ex['y'] + 2), (ex['x'] + 5, ex['y'] + 3))
+    ex2 = next(i for i in F()['items'] if i.get('as') == 'exit'); check('a zone moves', (ex2['x'], ex2['y']) == (ex['x'] + 2, ex['y'] + 1), ex2)
+    drag((ex2['x'] + ex2['w'], ex2['y'] + ex2['h']), (ex2['x'] + ex2['w'] - 2, ex2['y'] + ex2['h'] - 1)); ex3 = next(i for i in F()['items'] if i.get('as') == 'exit'); check('and takes another size at a corner', (ex3['x'], ex3['w'], ex3['h']) == (ex2['x'], ex2['w'] - 2, ex2['h'] - 1), ex3)
+    pg.keyboard.press('z'); pg.locator('aside button', has_text='Magnet').click(); drag((2, 60), (8, 65)); pg.wait_for_timeout(200); m = F()['items'][-1]; check('the zone tool drags out a zone', (m['as'], m['x'], m['y'], m['w'], m['h']) == ('magnet', 2, 60, 6, 5), m)
+    pg.keyboard.press('Control+z'); pg.keyboard.press('c'); click(3, 80); click(5, 72); click(3, 64); pg.keyboard.press('Enter'); check('the current tool draws at any angle', F()['currents'][-1]['pts'] == [[3, 80], [5, 72], [3, 64]], F()['currents'][-1]); pg.keyboard.press('Delete')
+    pg.wait_for_timeout(300); pg.click('#propose'); t = pg.locator('dialog').inner_text(); href = pg.locator('dialog a.btn').get_attribute('href'); check('a change points at the level\'s file on GitHub', 'way to win works' in t and href.endswith('/edit/main/levels/river.js'), t + href); pg.screenshot(path=out + '-propose.png'); pg.click('dialog .x')
+    pg.click('#open'); pg.locator('dialog button', has_text='New, empty').click(); pg.keyboard.press('b'); click(16, 60); pg.keyboard.press('n'); click(16, 10); pg.wait_for_timeout(300); pg.click('#propose'); href = pg.locator('dialog a.btn').first.get_attribute('href')
+    check('a new level comes filled in', '/new/main?filename=levels%2Fnew-level.js&value=QuantaLevels.add' in href, href[:200]); pg.click('dialog .x'); pg.keyboard.press('v')
     # Start to End
     room = [wall('l', [[4, 4], [4, 36]]), wall('r', [[10, 36], [10, 4]]), wall('x', [[4, 20], [10, 20]])]
     ends = [{'id': 's', 'type': 'start', 'x': 7, 'y': 8}]

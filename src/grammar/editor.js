@@ -8,6 +8,7 @@
   const svg = $('cv'), props = $('props'), findingsEl = $('findings'), statusEl = $('status'), hintEl = $('hint');
 
   // ------------------------------------------------------------------ state
+  let game = null;                              // the part about the game: editor_game.js
   let level = load() || G.sampleLevel();
   let fi = 0;                                   // floor index
   let tool = 'select', sel = null, draft = null, hover = null, drag = null, showBelow = true;
@@ -28,7 +29,7 @@
   // ------------------------------------------------------------------ tools
   const TOOLS = [
     ['select', 'Select', 'V'], ['hand', 'Pan', 'H'], null,
-    ['wall', 'Wall', 'W'], ['flow', 'Flow', 'F'], ['mass', 'Mass', 'M'], null,
+    ['wall', 'Wall', 'W'], ['flow', 'Flow', 'F'], ['mass', 'Mass', 'M'], ['current', 'Water', 'C'], ['zone', 'Zone', 'Z'], null,
     ['pipe', 'Pipe', 'P'], ['drain', 'Drain', 'D'], ['source', 'Source', 'S'], ['via', 'Via', 'I'], ['grate', 'Grate', 'G'], null,
     ['observer', 'Eye', 'O'], ['emitter', 'Third', 'E'], ['checkpoint', 'Check', 'K'], null,
     ['stone', 'Stone', 'T'], ['cargo', 'Cargo', 'A'], ['core', 'Core', 'R'], ['start', 'Start', 'B'], ['end', 'End', 'N'], ['text', 'Text', 'X'],
@@ -41,6 +42,8 @@
     grate: 'Click on a straight stretch of wall: the grate takes its direction and weight (hold Alt to place freely).',
     observer: 'Click on the face of a wall: the eye looks away from it (hold Alt to place freely).',
     end: 'Where the level ends, for testing: the side panel then says whether Start reaches it. One per level.',
+    current: 'Click the course of the water, in the direction it runs; any angle will do. Enter or double-click finishes. Width, speed and who it prefers are in the panel.',
+    zone: 'Pick a kind in the panel, then drag a rectangle: fields, drains, sources, gates, switches, exits and the rest of what the game knows.',
     mass: 'Click the corners of a black mass. Enter finishes.',
   };
   const ITEM_DEFAULTS = {
@@ -56,7 +59,7 @@
       b.className = tool === t[0] ? 'on' : ''; b.onclick = () => setTool(t[0]); nav.append(b);
     }
   }
-  function setTool(t) { tool = t; draft = null; target = null; note = ''; if (sel) sel.vertex = null; buildTools(); render(); }
+  function setTool(t) { tool = t; draft = null; target = null; note = ''; if (t === 'zone') sel = null; if (sel) sel.vertex = null; buildTools(); render(); }
   const say = (m) => { note = m; };
 
   // ------------------------------------------------------------------ coordinates and snapping
@@ -176,6 +179,7 @@
   function hit(p) {
     const fl = floor(), tol = Math.max(0.5, Math.min(1, 7 / view.s)), outlines = G.wallOutlines(fl);
     for (const it of (fl.items || []).slice().reverse()) {
+      if (it.type === 'zone') continue;
       if (it.type === 'mass') { if (it.pts && G.inside(p, it.pts)) return { kind: 'item', id: it.id }; continue; }
       const r = it.type === 'checkpoint' ? (it.d || 12) / 2 + 2 : it.type === 'grate' ? 0 : it.type === 'end' ? 2 : 1.2;
       if (it.type === 'grate') { const L = it.len || 4, h = it.depth || 1, v = it.dir === 'v'; const x0 = v ? it.x : it.x, y0 = v ? it.y : it.y - h, w = v ? h : L, hh = v ? L : h; if (p[0] >= x0 - 0.3 && p[0] <= x0 + w + 0.3 && p[1] >= y0 - 0.3 && p[1] <= y0 + hh + 0.3) return { kind: 'item', id: it.id }; continue; }
@@ -184,8 +188,13 @@
     }
     for (const f of (fl.flows || []).slice().reverse()) if (f.pts.length > 1 && (G.inside(p, G.flowShape(f)) || G.distToPolyline(p, f.pts) < tol)) return { kind: 'flow', id: f.id };
     for (const w of (fl.walls || []).slice().reverse()) if (w.pts.length > 1 && (outlines.get(w).some((P) => G.inside(p, P)) || G.distToPolyline(p, w.pts) < tol)) return { kind: 'wall', id: w.id };
+    for (const c of (fl.currents || []).slice().reverse()) if (c.pts.length > 1 && G.distToPolyline(p, c.pts) < tol) return { kind: 'current', id: c.id };
+    const z = fl.items.filter((q) => q.type === 'zone' && p[0] >= q.x - 0.2 && p[0] <= q.x + q.w + 0.2 && p[1] >= q.y - 0.2 && p[1] <= q.y + q.h + 0.2).sort((a, b) => a.w * a.h - b.w * b.h)[0];   // the smallest of those that overlap
+    if (z) return { kind: 'item', id: z.id };
     return null;
   }
+  const zoneCorners = (z) => [[z.x, z.y], [z.x + z.w, z.y], [z.x + z.w, z.y + z.h], [z.x, z.y + z.h]];
+  const isLine = (q) => q.kind === 'wall' || q.kind === 'flow';      // edited part by part; a current or mass moves as a whole
   // the stretch of a polyline nearest to p
   function stretchAt(pts, p) { let b = 0, bd = Infinity; for (let i = 0; i < pts.length - 1; i++) { const d = G.distToPolyline(p, [pts[i], pts[i + 1]]); if (d < bd - 1e-9) { bd = d; b = i; } } return b; }
   // the cross handle that moves a whole wall or flow: off the middle of its longest stretch, on the open side
@@ -194,7 +203,7 @@
     const a = o.pts[k], b = o.pts[k + 1], n = G.v.mul(G.v.rnorm(G.v.unit(G.v.sub(b, a))), -(o.side || 1));
     return G.v.add(G.v.mul(G.v.add(a, b), 0.5), G.v.mul(n, 20 / view.s));
   }
-  const findObj = (s) => { if (!s) return null; const fl = floor(); return (s.kind === 'wall' ? fl.walls : s.kind === 'flow' ? fl.flows : fl.items).find((o) => o.id === s.id) || null; };
+  const findObj = (s) => { if (!s) return null; const fl = floor(); return (s.kind === 'wall' ? fl.walls : s.kind === 'flow' ? fl.flows : s.kind === 'current' ? fl.currents || [] : fl.items).find((o) => o.id === s.id) || null; };
 
   // ------------------------------------------------------------------ drawing
   function render() {
@@ -204,9 +213,11 @@
     const box = level.box || [0, 0, 32.5, 70];
     let t = G.render.floorSvg(floor(), { box, below: showBelow ? level.floors[fi + 1] : null, sel: sel && sel.id, marks: findings });
     t += `<rect x="${box[0]}" y="${box[1]}" width="${box[2] - box[0]}" height="${box[3] - box[1]}" fill="none" stroke="${C.COL.ink}" stroke-width="${2 / view.s}"/>`;
+    t += game.svg();
     const o = findObj(sel);
+    if (o && o.type === 'zone') for (const [x, y] of zoneCorners(o)) t += `<rect x="${x - 4.5 / view.s}" y="${y - 4.5 / view.s}" width="${9 / view.s}" height="${9 / view.s}" fill="${C.COL.paper}" stroke="${C.COL.system}" stroke-width="${1.5 / view.s}"/>`;
     if (o && o.pts) {                                            // handles on the selected polyline
-      const px = 1 / view.s, open = sel.kind !== 'item', V = C.COL.system;
+      const px = 1 / view.s, open = isLine(sel), V = C.COL.system;
       t += `<path d="${G.render.line(o.pts)}" fill="none" stroke="${V}" stroke-width="${1.5 * px}" stroke-dasharray="${4 * px} ${3 * px}"/>`;
       const part = drag && drag.seg != null ? drag.seg : !drag && over && over.seg != null ? over.seg : null;      // the part a drag would move
       if (open && part != null && o.pts[part + 1]) t += `<path d="${G.render.line([o.pts[part], o.pts[part + 1]])}" fill="none" stroke="${V}" stroke-width="${4 * px}" opacity="0.75"/>`;
@@ -224,6 +235,7 @@
       if (pts.length > 1) {
         if (draft.kind === 'wall') { const w = draftWall(pts); if (w.pts.length > 1) t += `<g opacity="0.55">${G.wallOutlines({ walls: floor().walls.filter((x) => x.id !== w.id).concat([w]) }).get(w).map((P) => `<path d="${G.render.path(P)}" fill="${C.COL.ink}"/>`).join('')}</g>`; }
         if (draft.kind === 'flow') { const f = Object.assign({}, draft.obj, { pts, widths: autoWidths(pts), corners: cornersFor('flow', pts, draft.obj.corners), id: 'draft' }); t += `<path d="${G.render.path(G.flowShape(f))}" fill="${f.colour === 'M' ? C.COL.M : C.COL.P}" opacity="0.55"/>`; }
+        if (draft.kind === 'current') t += game.currentSvg(Object.assign({}, draft.obj, { pts }), 0.12, 1 / view.s);
         if (draft.kind === 'mass') t += `<path d="${G.render.path(pts)}" fill="${C.COL.ink}" opacity="0.4"/>`;
       }
       t += `<path d="${G.render.line(pts)}" fill="none" stroke="${C.COL.system}" stroke-width="${1.5 / view.s}"/>`;
@@ -257,7 +269,7 @@
     for (const b of route.blocks) line('f ' + (b.razor ? 'warn' : 'error'), `${level.floors[b.floor].id}: ${b.ref ? (b.razor ? 'razor wall ' : 'blocked by ') + b.ref : 'here'}`, () => { fi = b.floor; sel = selFor(b.ref); centre(b.at); render(); });
     line('ok', 'Looks at space only: 1g wide, ignoring charge, currents and observers.');
   }
-  const selFor = (id) => { const k = ['walls', 'flows', 'items'].find((q) => floor()[q].some((x) => x.id === id)); return k ? { kind: { walls: 'wall', flows: 'flow', items: 'item' }[k], id } : null; };
+  const selFor = (id) => { const k = ['walls', 'flows', 'items', 'currents'].find((q) => (floor()[q] || []).some((x) => x.id === id)); return k ? { kind: { walls: 'wall', flows: 'flow', items: 'item', currents: 'current' }[k], id } : null; };
 
   function renderFloors() {
     const el = $('floors'); el.innerHTML = '';
@@ -271,6 +283,7 @@
   function renderFindings() {
     renderRoute();
     findingsEl.innerHTML = '';
+    if (floor().plain) { findingsEl.innerHTML = '<div class="ok">Not checked: this floor does not follow the visual grammar (see the level panel).</div>'; return; }
     if (!findings.length) { findingsEl.innerHTML = '<div class="ok">No findings on this floor: it follows the grammar.</div>'; return; }
     for (const f of findings) {
       const b = document.createElement('button'); b.className = 'f ' + f.level; b.textContent = f.msg;
@@ -310,19 +323,21 @@
   function renderProps() {
     props.innerHTML = '';
     const o = findObj(sel);
+    if (!o && tool === 'zone') { game.kindProps(props); return; }
     if (!o) {
       props.append(el('h3', { textContent: 'Level' }));
       const box = level.box || (level.box = [0, 0, 32.5, 70]);
       props.append(fieldNum({ get w() { return box[2]; }, set w(v) { box[2] = v; } }, 'w', 'Width (g)', 32.5), fieldNum({ get h() { return box[3]; }, set h(v) { box[3] = v; } }, 'h', 'Height (g)', 70));
       props.append(el('label', {}, ['Show the floor below', el('input', { type: 'checkbox', checked: showBelow, on: { change: (e) => { showBelow = e.target.checked; render(); } } })]));
       props.append(el('div', { className: 'row' }, [el('button', { textContent: 'Delete this floor', on: { click: () => { if (level.floors.length < 2) return; if (!confirm('Delete floor ' + floor().id + '?')) return; commit(); level.floors.splice(fi, 1); fi = Math.max(0, fi - 1); changed(); } } })]));
-      props.append(el('p', { className: 'muted', textContent: 'Select a wall, flow or element to edit it. Every rule of the specimen (docs/specimen) is checked below as you build.' }));
+      game.levelProps(props);
       return;
     }
-    const head = { wall: 'Wall', flow: 'Flow' }[sel.kind] || o.type;
+    const head = { wall: 'Wall', flow: 'Flow', current: 'Current' }[sel.kind] || (o.type === 'zone' ? o.as : o.type);
     props.append(el('h3', { textContent: head + ' · ' + o.id }));
     if (sel.kind === 'wall') {
-      props.append(fieldSel(o, 'weight', 'Weight', [['razor', 'razor (tunnelling)'], ['thin', 'thin'], ['std', 'standard'], ['heavy', 'heavy']], 'std'));
+      props.append(fieldSel(o, 'weight', 'Weight', [['razor', 'razor (tunnelling)'], ['thin', 'thin'], ['std', 'standard'], ['heavy', 'heavy'], ...(typeof o.weight === 'number' ? [[o.weight, `${o.weight}g`]] : [])], 'std'));
+      game.chargeProps(props, o);
       props.append(el('div', { className: 'row' }, [el('button', { textContent: 'Back to the other side', on: { click: () => { commit(); o.side = -(o.side || 1); changed(); } } }), el('button', { textContent: 'Reverse', on: { click: () => { commit(); o.pts.reverse(); Object.assign(o, { corners: (o.corners || []).reverse(), side: -(o.side || 1) }); [o.joinStart, o.joinEnd] = [o.joinEnd, o.joinStart]; for (const j of ['joinStart', 'joinEnd']) if (!o[j]) delete o[j]; changed(); } } })]));
       props.append(fieldText(o, 'chamber', 'Chamber group'));
       (o.corners || []).forEach((c, i) => {
@@ -347,11 +362,11 @@
         if (c) { const pair = { v: (c.inner || 'R') + (c.outer || 'S') }; box.append(fieldSel(pair, 'v', 'Bend after', PAIRS_FLOW, 'RS', (v) => { c.inner = v[0]; c.outer = v[1]; })); box.append(fieldSel(c, 'R', 'Radius', [[2, '2g'], [4, '4g'], [8, '8g']], 2)); }
         props.append(box);
       });
-    } else {
+    } else if (!game.props(props, o, sel.kind)) {
       const t = o.type;
+      if (t === 'mass') game.chargeProps(props, o);
       if (['pipe', 'drain', 'source'].includes(t)) props.append(fieldSel(o, 'd', 'Diameter', t === 'pipe' ? [[2, '2g'], [4, '4g']] : [[3, '3g'], [4, '4g']], t === 'pipe' ? 2 : 3));
       if (['drain', 'source', 'grate'].includes(t)) props.append(fieldSel(o, 'colour', 'Charge', [['P', 'Plus'], ['M', 'Minus']], 'M'));
-      if (t === 'cargo') props.append(fieldSel(o, 'charge', 'Charge', [['P', 'Plus'], ['M', 'Minus']], 'P'));
       if (t === 'via') { props.append(fieldText(o, 'to', 'To floor')); props.append(fieldBool(o, 'hidden', 'Unmarked (an escape)')); }
       if (t === 'grate') { props.append(fieldSel(o, 'dir', 'Runs', [['h', 'horizontally'], ['v', 'vertically']], 'h')); props.append(fieldNum(o, 'len', 'Length (g)', 4, 1)); props.append(fieldNum(o, 'depth', 'Depth (wall weight)', 1, 1)); props.append(fieldSel(o, 'lean', 'Teeth lean', [[1, '/ drain: into the wall'], [-1, '\\ source: out of the wall']], 1)); }
       if (t === 'observer') { props.append(fieldNum(o, 'dir', 'Looks (°, 90 = down)', 90, 15)); props.append(fieldNum(o, 'sweep', 'Sweep (°)', 120, 15)); props.append(fieldNum(o, 'reach', 'Ray length (g)', 6, 0.5)); }
@@ -383,6 +398,7 @@
       sel = { kind: 'wall', id: draft.extend }; draft = null; target = null; changed(); return;
     }
     target = null;
+    if (draft.kind === 'current' && pts.length >= 2) { commit(); (floor().currents || (floor().currents = [])).push(Object.assign(draft.obj, { pts })); sel = { kind: 'current', id: draft.obj.id }; draft = null; changed(); return; }
     if (draft.kind === 'mass' ? pts.length >= 3 : pts.length >= 2) {
       commit();
       const fl = floor();
@@ -409,9 +425,10 @@
     o.pts.splice(i + 1, 0, p);
   }
   function del() {
-    if (sel && sel.vertex != null) { const o = findObj(sel); if (o && o.pts && sel.kind !== 'item') { delPoint(o, sel.vertex); return; } }
+    if (sel && sel.vertex != null) { const o = findObj(sel); if (o && isLine(sel)) { delPoint(o, sel.vertex); return; }
+      if (o && sel.kind === 'current' && o.pts.length > 2) { commit(); o.pts.splice(sel.vertex, 1); sel.vertex = null; changed(); return; } }
     const o = findObj(sel); if (!o) return; commit();
-    const fl = floor(); for (const k of ['walls', 'flows', 'items']) fl[k] = fl[k].filter((x) => x !== o);
+    const fl = floor(); for (const k of ['walls', 'flows', 'items', 'currents']) if (fl[k]) fl[k] = fl[k].filter((x) => x !== o);
     sel = null; changed();
   }
 
@@ -444,9 +461,11 @@
       const g = grab(p, ev.pointerType === 'touch' ? 18 : 10), before = JSON.stringify(level), f0 = JSON.parse(before).floors[fi];
       const dbl = lastTap && ev.timeStamp - lastTap.t < 400 && Math.hypot(ev.clientX - lastTap.x, ev.clientY - lastTap.y) < 8; lastTap = { t: ev.timeStamp, x: ev.clientX, y: ev.clientY };
       note = '';
-      if (g && g.vertex != null) { sel.vertex = g.vertex; drag = { vertex: g.vertex, obj: g.obj }; }
+      if (g && g.corner != null) drag = { corner: g.corner, obj: g.obj };
+      else if (g && g.vertex != null) { sel.vertex = g.vertex; drag = { vertex: g.vertex, obj: g.obj }; }
       else if (g) {
-        const kept = sel && sel.id === g.sel.id; sel = g.sel; const pl = sel.kind !== 'item';
+        const kept = sel && sel.id === g.sel.id; sel = g.sel; const pl = isLine(sel);
+        if (dbl && kept && sel.kind === 'current') { commit(); const i = stretchAt(g.obj.pts, p); g.obj.pts.splice(i + 1, 0, snapTo(p, 0.5)); sel.vertex = i + 1; changed(); lastTap = null; return; }
         if (dbl && kept && pl && g.seg != null) {                    // double-click: a new point
           const at = E.pointOn(g.obj.pts, p, sel.kind === 'flow' ? 1 / 3 : 0.5);
           if (at && Math.min(...g.obj.pts.map((q) => Math.hypot(q[0] - at.p[0], q[1] - at.p[1]))) > 0.4) { commit(); addPoint(sel.kind, g.obj, at.seg, at.p); sel.vertex = at.seg + 1; changed(); say('Point added. Drag the part on either side of it to make a jog, or drag the point itself.'); render(); lastTap = null; return; }
@@ -456,16 +475,20 @@
       Object.assign(drag, { from: p, orig: JSON.parse(JSON.stringify(drag.obj)), before, f0, cursor: g.cursor });
       render(); return;
     }
-    if (tool === 'wall' || tool === 'flow' || tool === 'mass') {
+    if (tool === 'wall' || tool === 'flow' || tool === 'mass' || tool === 'current') {
       if (tool === 'wall') { wallClick(p, ev.detail >= 2); return; }
       const q = tool === 'flow' ? 1 / 3 : 0.5;
-      let pt = draft && draft.pts.length && tool !== 'mass' ? constrain(draft.pts[draft.pts.length - 1], p, q) : snapTo(p, q);
-      if (!draft) draft = { kind: tool, pts: [], obj: tool === 'flow' ? { id: uid('f'), colour: 'P', side: 1 } : { id: uid('m') } };
+      let pt = draft && draft.pts.length && tool === 'flow' ? constrain(draft.pts[draft.pts.length - 1], p, q) : snapTo(p, q);
+      if (!draft) draft = { kind: tool, pts: [], obj: tool === 'flow' ? { id: uid('f'), colour: 'P', side: 1 } : tool === 'current' ? { id: uid('current'), width: 9, speed: 8, round: 7 } : { id: uid('m') } };
       const last = draft.pts[draft.pts.length - 1];
       if (last && Math.hypot(last[0] - pt[0], last[1] - pt[1]) < 1e-6) { if (ev.detail >= 2) finishDraft(); return; }
       if (draft.kind === 'flow') draft.pts = flowSnapDraft(draft.pts.concat([pt]), draft.obj.side || 1); else draft.pts.push(pt);
       if (ev.detail >= 2) finishDraft(); else render();
       return;
+    }
+    if (tool === 'zone') {                                      // drag out a zone; a click alone gives one of a usual size
+      const before = JSON.stringify(level), q = snapTo(p, 0.5), z = game.newZone(uid(game.kind), q[0], q[1]); floor().items.push(z); sel = { kind: 'item', id: z.id };
+      drag = { corner: 2, obj: z, from: p, orig: Object.assign({}, z, { w: 0, h: 0 }), before, f0: JSON.parse(JSON.stringify(floor())) }; render(); return;
     }
     if (ITEM_DEFAULTS[tool]) {                                  // place an element
       commit(); const it = Object.assign({ id: uid(tool), type: tool, x: 0, y: 0 }, JSON.parse(JSON.stringify(ITEM_DEFAULTS[tool]))), at = placeItem(it, p); delete at.on; Object.assign(it, at);
@@ -493,15 +516,16 @@
    * { sel, obj, seg } with seg the part of a wall or flow. reach: px */
   function grab(p, reach) {
     const o = findObj(sel), r = reach / view.s;
+    if (o && o.type === 'zone') { const i = zoneCorners(o).findIndex((q) => Math.hypot(q[0] - p[0], q[1] - p[1]) < r); if (i >= 0) return { corner: i, obj: o, cursor: i % 2 ? 'nesw-resize' : 'nwse-resize' }; }
     if (o && o.pts) {
       let i = -1, bd = r; o.pts.forEach((q, k) => { const d = Math.hypot(q[0] - p[0], q[1] - p[1]); if (d < bd) { bd = d; i = k; } });
       if (i >= 0) return { vertex: i, obj: o, cursor: 'move' };
-      if (sel.kind !== 'item') { const m = moveHandle(o); if (Math.hypot(m[0] - p[0], m[1] - p[1]) < Math.max(r, 11 / view.s)) return { sel, obj: o, cursor: 'move' }; }
+      if (isLine(sel)) { const m = moveHandle(o); if (Math.hypot(m[0] - p[0], m[1] - p[1]) < Math.max(r, 11 / view.s)) return { sel, obj: o, cursor: 'move' }; }
     }
     // the selected wall or flow keeps hold where it overlaps another
-    const mine = o && o.pts && sel.kind !== 'item' && (G.distToPolyline(p, o.pts) < Math.min(r, 0.7) || G.inside(p, sel.kind === 'wall' ? G.wallShape(o) : G.flowShape(o))), h = mine ? { kind: sel.kind, id: sel.id } : hit(p), ob = findObj(h);
+    const mine = o && isLine(sel) && (G.distToPolyline(p, o.pts) < Math.min(r, 0.7) || G.inside(p, sel.kind === 'wall' ? G.wallShape(o) : G.flowShape(o))), h = mine ? { kind: sel.kind, id: sel.id } : hit(p), ob = findObj(h);
     if (!ob) return null;
-    if (h.kind === 'item') return { sel: h, obj: ob, cursor: 'move' };
+    if (!isLine(h)) return { sel: h, obj: ob, cursor: 'move' };
     const seg = stretchAt(ob.pts, p), d = G.v.unit(G.v.sub(ob.pts[seg + 1], ob.pts[seg]));
     return { sel: h, obj: ob, seg, cursor: Math.abs(d[0]) < 1e-3 ? 'ew-resize' : Math.abs(d[1]) < 1e-3 ? 'ns-resize' : d[0] * d[1] > 0 ? 'nesw-resize' : 'nwse-resize' };
   }
@@ -523,7 +547,7 @@
   }
   function dragPoint(p) {
     const o = rewind(), O = drag.orig, i = drag.vertex, kind = sel.kind, n = O.pts.length, end = i === 0 ? 0 : i === n - 1 ? 1 : null; drag.obj = o; target = null;
-    if (kind === 'item') { o.pts[i] = snapTo(p, 0.5); return; }
+    if (kind === 'item' || kind === 'current') { o.pts[i] = snapTo(p, 0.5); return; }
     if (kind === 'wall' && end != null && !noSnap) {
       const nb = O.pts[end ? n - 2 : 1], hitP = near(p, E.wallPoints(floor(), { id: o.id }), tolG());
       if (hitP) { const c = hitP.c, P = E.placeEnd(O.pts, O.corners, end, c.p) || (E.ok45(nb, c.p) ? O.pts.map((q, k) => (k === i ? c.p.slice() : q)) : null); if (P && turnsOk(P)) { o.pts = P; target = c; } }
@@ -543,6 +567,11 @@
   }
   const turnsOk = (P) => P.every((_, k) => k === 0 || k === P.length - 1 || Math.abs(G.turnAt(P, k)) < Math.PI / 2 + 0.01);
   const touches2 = (w, q) => [0, 1].some((e) => { const x = G.wallEnd(w, e); return Math.hypot(x[0] - q[0], x[1] - q[1]) < 1e-6; });
+  // a corner of a zone: the opposite corner stays
+  function dragCorner(p) {
+    const o = rewind(), z = drag.orig, i = drag.corner, a = zoneCorners(z)[(i + 2) % 4], q = snapTo(p, 0.5), sx = i === 1 || i === 2 ? 1 : -1, sy = i > 1 ? 1 : -1; drag.obj = o;
+    const w = Math.max(0.5, (q[0] - a[0]) * sx), h = Math.max(0.5, (q[1] - a[1]) * sy); Object.assign(o, { x: sx > 0 ? a[0] : a[0] - w, y: sy > 0 ? a[1] : a[1] - h, w, h });
+  }
   function dragWhole(p) {
     const o = rewind(), src = drag.orig, d = snapTo(G.v.sub(p, drag.from), 0.5); drag.move = drag.obj = o;
     if (src.pts) { o.pts = src.pts.map((pt) => r6([pt[0] + d[0], pt[1] + d[1]])); if (sel.kind === 'flow') flowSnapMove(o); }
@@ -566,13 +595,13 @@
     if (drag) {
       if (!drag.live && Math.hypot(p[0] - drag.from[0], p[1] - drag.from[1]) * view.s < 4) return;      // a click, not a drag
       drag.live = true; lastTap = null;
-      if (drag.vertex != null) dragPoint(p); else if (drag.seg != null) dragPart(p); else dragWhole(p);
+      if (drag.corner != null) dragCorner(p); else if (drag.vertex != null) dragPoint(p); else if (drag.seg != null) dragPart(p); else dragWhole(p);
       save(); render(); return;
     }
     target = null; hoverRaw = p;
     if (tool === 'select') { const g = grab(p, 10); over = g && { cursor: g.cursor, seg: g.vertex == null && g.sel && sel && g.sel.id === sel.id ? g.seg : null }; }
     if (tool === 'wall') { const n = nextWallPoint(p); hover = n.pts[n.pts.length - 1]; target = n.target; if (draft) draft.next = n.pts; render(); return; }
-    if (tool === 'wall' || tool === 'flow' || tool === 'mass') { const q = tool === 'flow' ? 1 / 3 : 0.5; hover = draft && draft.pts.length && tool !== 'mass' ? constrain(draft.pts[draft.pts.length - 1], p, q) : snapTo(p, q); }
+    if (tool === 'wall' || tool === 'flow' || tool === 'mass' || tool === 'current') { const q = tool === 'flow' ? 1 / 3 : 0.5; hover = draft && draft.pts.length && tool === 'flow' ? constrain(draft.pts[draft.pts.length - 1], p, q) : snapTo(p, q); }
     else hover = snapTo(p, 0.5);
     render();
   });
@@ -632,22 +661,27 @@
   try { if (localStorage.getItem('quanta.editor.help')) showHelp(true); } catch (e) { /* storage unavailable */ }
   $('undo').onclick = doUndo;
   $('name').addEventListener('change', (e) => { commit(); level.name = e.target.value; changed(); });
-  $('new').onclick = () => { if (!confirm('Start a new, empty level? (Export first to keep this one.)')) return; commit(); level = { format: 'quanta-grammar/1', name: 'New level', box: [0, 0, 32.5, 70], floors: [{ id: 'F1', walls: [], flows: [], items: [] }] }; fi = 0; sel = null; changed(); };
-  $('sample').onclick = () => { if (!confirm('Load the sample level? (Export first to keep this one.)')) return; commit(); level = G.sampleLevel(); fi = 0; sel = null; changed(); };
+  const emptyLevel = () => ({ format: 'quanta-grammar/1', name: 'New level', box: [0, 0, 32.5, 70], floors: [{ id: 'F1', walls: [], flows: [], items: [] }] });
+  $('open').onclick = () => game.openDialog([['New, empty', emptyLevel], ['The composed screen', G.sampleLevel], ['A file…', () => { $('file').click(); }]]);
+  $('play').onclick = () => { save(); window.open('index.html?play=1', 'quanta-play'); };
+  $('propose').onclick = () => game.propose();
   $('export').onclick = () => {
     const blob = new Blob([JSON.stringify(level, null, 1)], { type: 'application/json' }), a = document.createElement('a');
     a.href = URL.createObjectURL(blob); a.download = (level.name || 'level').replace(/[^A-Za-z0-9 _.-]/g, '').trim().replace(/\s+/g, '-') + '.json'; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 2000);
   };
-  $('import').onclick = () => $('file').click();
   $('file').addEventListener('change', async (e) => {
     const f = e.target.files[0]; if (!f) return;
-    try { const j = JSON.parse(await f.text()); if (j.format !== 'quanta-grammar/1') throw new Error('not a quanta-grammar/1 level'); commit(); level = j; fi = 0; sel = null; changed(); }
+    try { const j = G.play.parse(await f.text()); if ($('dlg').open) $('dlg').close(); openLevel(j); }
     catch (err) { alert('Could not import: ' + err.message); }
     e.target.value = '';
   });
 
+  function openLevel(l) { commit(); level = l; fi = 0; sel = null; draft = null; route = null; setTool('select'); changed(); fit(); }
+  function fit() { const r = svg.getBoundingClientRect(), box = level.box || [0, 0, 32.5, 70]; view.s = Math.max(4, Math.min(40, r.width / (box[2] - box[0] + 4), r.height / (box[3] - box[1] + 4))); view.x = Math.min(box[0] - 2, (box[0] + box[2]) / 2 - r.width / view.s / 2); view.y = box[1] - 2; render(); }
+  game = G.editorGame({ level: () => level, floor, view: () => view, sel: () => sel, open: openLevel, commit, changed, render, el, num: fieldNum, select: fieldSel, text: fieldText, bool: fieldBool });
+
   // expose for headless checks
   window.QuantaEditor = { get level() { return level; }, set level(l) { level = l; fi = 0; sel = null; draft = null; undo.length = 0; changed(); }, get route() { return route; }, get sel() { return sel; }, set sel(v) { sel = v; render(); }, moveHandle: () => moveHandle(findObj(sel)), setTool, render };
   buildTools(); setTool('select'); checkRoute();
-  requestAnimationFrame(() => { const r = svg.getBoundingClientRect(), box = level.box || [0, 0, 32.5, 70]; view.s = Math.max(4, Math.min(r.width / (box[2] - box[0] + 4), r.height / (box[3] - box[1] + 4))); view.x = Math.min(box[0] - 2, (box[0] + box[2]) / 2 - r.width / view.s / 2); view.y = box[1] - 2; render(); });
+  requestAnimationFrame(fit);
 })();

@@ -17,6 +17,5 @@ What the game code needs to play levels built in the grammar. The engine (`src/s
 
 ## The editor next
 
-- A currents tool, valves (cusps) and flip nodes as first-class items, membranes as a flow mode, pockets.
+- Valves (cusps) and flip nodes as first-class items, membranes as a flow mode, pockets.
 - Multi-select, copy/paste, snapping a flow to a wall's back.
-- Play-test from the editor once the engine reads the format.

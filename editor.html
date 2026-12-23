@@ -20,12 +20,13 @@
   #floors button.on { background: var(--ink); color: var(--paper); }
   .spacer { flex: 1; }
   #tools { border-right: 2px solid var(--ink); display: flex; flex-direction: column; gap: 2px; padding: 6px 4px; overflow-y: auto; }
-  #tools button { width: 100%; height: 34px; flex-shrink: 0; padding: 0; font-size: 10px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; display: flex; flex-direction: column; align-items: center; justify-content: center; line-height: 1.1; }
+  #tools button { width: 100%; height: 34px; flex-shrink: 0; padding: 0; font-size: 10px; font-weight: 700; letter-spacing: .02em; text-transform: uppercase; display: flex; flex-direction: column; align-items: center; justify-content: center; line-height: 1.1; }
   #tools button kbd { font: 600 9px Archivo, sans-serif; color: var(--muted); }
   #tools button.on { background: var(--ink); color: var(--paper); }
   #tools button.on kbd { color: #BDB3A0; }
   #tools hr { width: 100%; border: 0; border-top: 1px solid var(--line); margin: 2px 0; }
   #stage { position: relative; overflow: hidden; background: #DDD2BC; }
+  #stage { user-select: none; -webkit-user-select: none; }
   #stage svg { width: 100%; height: 100%; display: block; touch-action: none; }
   #status { position: absolute; left: 10px; bottom: 8px; font-size: 11px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); background: rgba(238,229,211,.9); padding: 3px 7px; }
   #help { position: absolute; left: 10px; top: 8px; width: 270px; font-size: 12px; background: var(--paper); border: 1px solid var(--ink); padding: 8px 10px; }
@@ -52,6 +53,18 @@
   g.sel { filter: drop-shadow(0 0 0.25px #7B2D9B) drop-shadow(0 0 0.25px #7B2D9B); }
   #route div.f { border: 1px solid var(--ink); }
   button:disabled { color: var(--muted); border-color: var(--line); cursor: default; }
+  .row button.on { background: var(--ink); color: var(--paper); }
+  textarea { width: 100%; font: inherit; background: var(--paper); border: 1px solid var(--ink); padding: 4px 5px; border-radius: 0; resize: vertical; }
+  label.tall { display: block; margin: 8px 0; }
+  label.tick { justify-content: flex-start; gap: 3px; margin: 0 8px 0 0; }
+  #findings { padding-bottom: 12px; }
+  dialog { width: min(560px, 92vw); max-height: 86vh; overflow-y: auto; border: 2px solid var(--ink); background: var(--paper); color: var(--ink); padding: 16px 18px; }
+  dialog::backdrop { background: rgba(22,19,15,.45); }
+  dialog .x { float: right; border: 0; font-size: 18px; padding: 0 6px; }
+  dialog li { margin: 10px 0; }
+  dialog .f { border-left: 4px solid var(--line); padding: 4px 8px; margin: 4px 0; } dialog .f.error { border-left-color: var(--err); } dialog .f.warn { border-left-color: var(--warn); }
+  a.btn { display: inline-block; border: 1px solid var(--ink); padding: 4px 9px; color: var(--ink); text-decoration: none; } a.btn:hover { background: var(--panel); }
+  button:focus-visible, a.btn:focus-visible { outline: 2px solid var(--system); outline-offset: 1px; }
   #file { display: none; }
 </style>
 </head>
@@ -64,10 +77,10 @@
     <span class="spacer"></span>
     <button id="helpbtn" title="What this tool does (?)" aria-expanded="false" aria-controls="help">Help</button>
     <button id="undo" title="Undo (Ctrl-Z)">Undo</button>
-    <button id="new">New</button>
-    <button id="sample">Sample</button>
-    <button id="import">Import</button>
-    <button id="export">Export</button>
+    <button id="open" title="The levels of the game, a new one, or a file">Open</button>
+    <button id="play" title="Play this level as it is now">Play</button>
+    <button id="export" title="Save this level as a file">Export</button>
+    <button id="propose" title="Make a pull request with this level">Propose change</button>
     <input id="file" type="file" accept=".json,application/json">
   </header>
   <nav id="tools" aria-label="Tools"></nav>
@@ -85,13 +98,21 @@
     <div id="findings"></div>
   </aside>
 </div>
-<script src="src/version.js?v=0.10.0"></script>
-<script src="src/grammar/geometry.js?v=0.10.0"></script>
-<script src="src/grammar/render.js?v=0.10.0"></script>
-<script src="src/grammar/rules.js?v=0.10.0"></script>
-<script src="src/grammar/edit.js?v=0.10.0"></script>
-<script src="src/grammar/route.js?v=0.10.0"></script>
-<script src="src/grammar/sample.js?v=0.10.0"></script>
-<script src="src/grammar/editor.js?v=0.10.0"></script>
+<dialog id="dlg"></dialog>
+<script src="src/version.js?v=0.11.0"></script>
+<script src="src/sim.js?v=0.11.0"></script>
+<script src="src/builder.js?v=0.11.0"></script>
+<script src="src/ghost.js?v=0.11.0"></script>
+<script src="src/solver.js?v=0.11.0"></script>
+<script src="src/grammar/geometry.js?v=0.11.0"></script>
+<script src="src/grammar/render.js?v=0.11.0"></script>
+<script src="src/grammar/rules.js?v=0.11.0"></script>
+<script src="src/grammar/edit.js?v=0.11.0"></script>
+<script src="src/grammar/route.js?v=0.11.0"></script>
+<script src="src/grammar/sample.js?v=0.11.0"></script>
+<script src="src/grammar/play.js?v=0.11.0"></script>
+<script src="levels/index.js?v=0.11.0"></script>
+<script src="src/grammar/editor_game.js?v=0.11.0"></script>
+<script src="src/grammar/editor.js?v=0.11.0"></script>
 </body>
 </html>
