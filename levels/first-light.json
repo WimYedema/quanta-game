@@ -28,7 +28,7 @@
         { "id": "exit", "type": "checkpoint", "x": 16, "y": 14, "d": 12, "entries": [90], "entry": 6, "count": true },
         { "id": "end", "type": "end", "x": 16, "y": 14 },
         { "id": "minus", "type": "text", "x": 1.3, "y": 108.2, "text": "MA I NA SU", "size": 5.7, "colour": "M", "caption": "MINUS", "down": true, "bold": true, "banner": "colour" },
-        { "id": "switch", "type": "text", "x": 13.4, "y": 78, "text": "SU I TI", "size": 3.8, "colour": "M", "caption": "SWITCH", "down": true, "bold": true },
+        { "id": "switch", "type": "text", "x": 13.4, "y": 44, "text": "SU I TI", "size": 3.8, "colour": "M", "caption": "SWITCH", "down": true, "bold": true },
         { "id": "plus", "type": "text", "x": 24.3, "y": 55.6, "text": "PU RA SU", "size": 5.7, "colour": "P", "caption": "PLUS", "down": true, "bold": true, "banner": "colour" },
         { "id": "third", "type": "text", "x": 13.2, "y": 12.6, "text": "TO MA RE", "size": 2, "colour": "X", "caption": "STOP" },
         { "id": "ground", "type": "mass", "pts": [[22.8, 134], [22.8, 109.2], [32, 100], [32, 134]] },
