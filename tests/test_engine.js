@@ -20,6 +20,18 @@ for (const id of ids) {
   if (id === ids[0]) for (const d of [-1, 1, 2]) ok(Solver.wins(w, plan.map(([t, q]) => [t + d, q])) === 4, `${id}: the first level forgives a change ${Math.abs(d)} s ${d < 0 ? 'earlier' : 'later'}`);
 }
 
+console.log('from one level to the next');
+{
+  const load = (id) => Q.world(L.parse(read(`levels/${id}.json`))), W = ids.map(load);
+  W.slice(1).forEach((w, i) => {
+    const g = W[i].goal; ok(w.from && g.chamber && w.play.needMass <= W[i].play.needMass, `${ids[i + 1]}: starts in the chamber ${ids[i]} ends in, and can be won by whoever gets there`);
+    const s = S.replay(W[i], W[i].play.plan, 1), P = s.parts.filter((p) => p.home).slice(0, W[i].play.needMass).map((p) => ({ x: p.x - g.x + w.from.x, y: p.y - g.y + w.from.y, m: p.m }));
+    const n = S.create(w, 1, P); ok(n.parts.length === P.length && n.parts.every((p, k) => p.x === P[k].x && p.y === P[k].y && !p.home), 'those who arrived carry on, from where they lay');
+    let won = 0; for (const seed of [1, 2, 3, 4]) { const t = S.create(w, seed, P); let k = 0; while (t.status === 'play' && t.t < 60) { while (k < w.play.plan.length && t.t >= w.play.plan[k][0]) S.turn(t, w.play.plan[k++][1] === 'P' ? 1 : -1); S.step(t, 1 / 60); } won += t.status === 'won'; }
+    ok(won === 4, `${ids[i + 1]}: its plan also wins with the fewest who can arrive (${P.length}; ${won} of 4)`);
+  });
+}
+
 console.log('open conduits');
 {
   const f = (c) => Q.world({ box: [0, 0, 32, 40], floors: [{ id: 'F1', walls: [], items: [], flows: [{ id: 'f', colour: 'P', side: 1, pts: [[5, 40], [5, 0]], widths: [2], corners: [], conduit: [c] }] }] }).charges.length;
