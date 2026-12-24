@@ -12,7 +12,7 @@ Worth knowing when making a level (with the charge Wim tuned, and pulses of 12g 
 - **The opposite charge does not:** behind the pulse the balance is unstable. It catches up with the charge, and beside the charge the pull goes sideways, into the wall. Good for a start from rest or a short pull, not for a long ride.
 - From rest, a wave rolls over its own charge. So: be pulled off, then change and surf.
 - What counts from a distance is the charge of the whole pulse: longer pulses need less strength (or a narrower flow).
-- A crossing in the path of the same pulse is mostly paper. A loop before it delays the pulse until the swarm arrives.
+- A crossing in the path of the same pulse is mostly paper, so the opposite charge can slip through a gap. A crossing that must stop it is a steady flow of its own, with the waves turned away some 9g before it: its own charge still has the speed to get through.
 
 Tune in developer mode (key D in the game): decay, strength and reach are constants of the whole game (`S.C`), pulses belong to a level (`pulse`, `speed` of a flow). A gentle decay and a soft close range make one long wave of a pulse; a steep decay lets the nearest wall win.
 

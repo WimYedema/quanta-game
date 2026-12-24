@@ -16,7 +16,8 @@ for (const id of ids) {
   ok(!w.unplayed.length, id + ': has nothing the game cannot play' + (w.unplayed.length ? ` (${w.unplayed.join(', ')})` : ''));
   ok(route && route.ok, id + ': ' + (route ? route.msg : 'it has no End'));
   ok(Solver.wins(w, plan) === 4, id + ': its plan wins every time');
-  ok([1, 2, 3].every((k) => S.replay(w, [], k, 60).status !== 'won'), id + ': doing nothing does not win');
+  ok([1, 2, 3, 4, 5, 6].every((k) => S.replay(w, [], k, 60).status === 'lost'), id + ': doing nothing loses, every time');
+  if (id === ids[0]) for (const d of [-1, 1, 2]) ok(Solver.wins(w, plan.map(([t, q]) => [t + d, q])) === 4, `${id}: the first level forgives a change ${Math.abs(d)} s ${d < 0 ? 'earlier' : 'later'}`);
 }
 
 console.log('the rules of play');
