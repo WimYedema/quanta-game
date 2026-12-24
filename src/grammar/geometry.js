@@ -272,6 +272,11 @@
    * each cut runs square across the band from there. Returns { ticks: [[onLine, onBack]], blocks: [{ k, shape }] } with k the
    * block's index (even = the flow's base colour). */
   Object.assign(G, { plLen, plAt, plProj, plCut });
+  // a current: its middle line with round corners, and how wide it is at p (one width, or one per segment)
+  G.currentLine = (c) => edge(c.pts, c.corners || c.pts.slice(2).map(() => ({ R: 8 })), 1, 0, () => 'R');
+  G.currentWidth = (c, p) => { const ws = c.widths || [6]; let best = 0, bd = Infinity; for (let i = 1; i < c.pts.length; i++) { const a = c.pts[i - 1], q = plAt([a, c.pts[i]], plProj([a, c.pts[i]], p)), d = len(sub(p, q)); if (d < bd - 1e-9) { bd = d; best = i - 1; } } return ws[Math.min(best, ws.length - 1)]; };
+  // a line across it, at s along it: from, to. It stops short of the walls
+  G.currentBar = (c, line, s) => { const p = plAt(line, s), e = 0.05, L = plLen(line), n = rnorm(unit(sub(plAt(line, Math.min(L, s + e)), plAt(line, Math.max(0, s - e))))), h = G.currentWidth(c, p) / 2 - 0.9; return [add(p, mul(n, h)), add(p, mul(n, -h))]; };
   G.flowBlocks = (flow, per = 12) => {
     const V = flow.pts, cs = flow.corners || [], side = flow.side || 1, ws = G.flowWidths(flow);
     const A = edge(V, cs, side, 0, (c) => c.inner || 'R'), B = edge(V, cs, side, ws, (c) => c.outer || 'S');

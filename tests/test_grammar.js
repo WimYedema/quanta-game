@@ -208,6 +208,7 @@ console.log('the route check');
 console.log('elements');
 ok(has({ walls: [W('a', [[0, 0], [20, 0]])], items: [{ id: 'p', type: 'pipe', x: 5, y: 1.5, d: 2 }] }, 'pipe-wall'), 'a pipe touching a wall is forbidden');
 ok(!has({ walls: [W('a', [[0, 0], [20, 0]])], items: [{ id: 'p', type: 'pipe', x: 5, y: 3, d: 2 }] }, 'pipe-wall'), 'a pipe with its paper ring is fine');
+ok(has({ walls: [W('a', [[0, 0], [20, 0]])], currents: [{ id: 'c', pts: [[10, 10], [10, -10]] }] }, 'current-wall') && !has({ walls: [W('a', [[0, 0], [20, 0]])], currents: [{ id: 'c', pts: [[0, 5], [20, 5]] }] }, 'current-wall'), 'a current runs beside a wall, never through one');
 ok(has({ items: [0, 1, 2, 3].map((i) => ({ id: 'i' + i, type: 'stone', x: 5 + i * 0.3, y: 5 })) }, 'anchor'), 'four elements on one anchor point are forbidden');
 ok(!has({ items: [0, 1, 2].map((i) => ({ id: 'i' + i, type: 'stone', x: 5 + i * 0.3, y: 5 })) }, 'anchor'), 'three are fine');
 

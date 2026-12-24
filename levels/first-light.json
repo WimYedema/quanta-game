@@ -23,6 +23,9 @@
         { "id": "right-flow", "colour": "P", "side": -1, "pts": [[22.333333, 134], [22.333333, 42], [32, 42]], "widths": [2, 1], "corners": [{ "R": 2, "inner": "R", "outer": "S" }], "conduit": ["inner-open", "both"], "pulse": { "on": 12, "off": 42 }, "speed": 16 },
         { "id": "crossing", "colour": "P", "side": 1, "pts": [[0, 33], [11.5, 33], [22, 33], [27, 33], [27, 8], [32, 8]], "widths": [1, 1, 1, 2, 1], "corners": [{ "R": 2, "inner": "R", "outer": "S" }, { "R": 2, "inner": "R", "outer": "S" }, { "R": 4, "inner": "S", "outer": "R" }, { "R": 2, "inner": "S", "outer": "R" }], "conduit": ["both", "none", "both", "both", "both"], "speed": 16 }
       ],
+      "currents": [
+        { "id": "current", "pts": [[16, 126], [16, 17]], "widths": [6] }
+      ],
       "items": [
         { "id": "start", "type": "start", "x": 16, "y": 124 },
         { "id": "exit", "type": "checkpoint", "x": 16, "y": 14, "d": 12, "entries": [90], "entry": 6, "count": true },

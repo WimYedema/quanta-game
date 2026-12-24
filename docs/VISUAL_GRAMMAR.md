@@ -72,7 +72,7 @@ Style: print, not glow. Flat ink on paper, two charge colours, information overl
 
 ## The current
 
-- The current (what carries the swarm) is drawn as **scanlines**: one thin straight ink line across the tunnel, stopping short of both walls, moving with the current. Two or three on screen at most. A scanline may carry a count (beats to the next tick, sweep, door) — only real counts.
+- The current (what carries the swarm) is drawn as **scanlines**: one thin straight ink line across the tunnel, stopping short of both walls. On every beat it starts quickly, stops a little softer and waits for the next: the current kicks, hardest just in front of a line, like waves on a shore. A chamber has none. Two or three on screen at most. The line of a current keeps clear of walls and mass **(checked)**. A scanline may carry a count (beats to the next tick, sweep, door) — only real counts.
 - Speed is how fast the lines travel, never how they look. Still water has no line.
 - Rejected: barcodes of curved lines, moiré, ribbons (too busy).
 

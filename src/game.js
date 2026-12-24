@@ -69,7 +69,7 @@
   const scale = () => s * cam.z, viewH = () => H / scale(), viewTop = () => cam.y - viewH() / 2, mix = (a, b, u) => a + (b - a) * u, soft = (u) => u * u * (3 - 2 * u), DIVE = 1.7;
   const shots = () => (level.play && level.play.shots) || [];
   // in a level wider than the lane the camera looks where the swarm goes, or at the exit once somebody is there
-  const ahead = () => (world.goal && sim.home ? world.goal.x : sim.cx + Math.max(-5, Math.min(5, sim.vx * 0.3)));
+  const ahead = () => (world.goal && sim.home ? world.goal.x : sim.cx + Math.max(-5, Math.min(5, (sim.vx - sim.rx) * 0.3)));
   function shotAt(y) {                                           // between two shots: halfway by the swarm's height, without a jolt at either
     const b = level.box, L = shots(), mid = b[2] - b[0] > LANE + 1 ? ahead() : (b[0] + b[2]) / 2, of = (k) => ({ x: k.x == null ? mid : k.x, z: k.zoom || 1 }); if (!L.length) return { x: mid, z: 1 };
     const i = L.findIndex((k) => k.y < y); if (i === 0) return of(L[0]); if (i < 0) return of(L[L.length - 1]);
@@ -78,7 +78,7 @@
   const inside = (c, a, b, half) => (b - a <= 2 * half ? (a + b) / 2 : Math.max(a + half, Math.min(b - half, c)));
   function aim() {
     const [x0, y0, x1, y1] = level.box, g = world.goal, home = g && sim.home, k = shotAt(home ? g.y : sim.cy), hh = H / (2 * s * k.z), hw = W / (2 * s * k.z);
-    const y = home ? g.y + hh * 0.16 : sim.cy - hh * 0.32 - Math.max(-8, Math.min(6, -sim.vy * 0.3));
+    const y = home ? g.y + hh * 0.16 : sim.cy - hh * 0.32 - Math.max(-8, Math.min(6, (sim.ry - sim.vy) * 0.3));
     return { x: inside(k.x, x0 - 0.25, x1 + 0.25, hw), y: inside(y, y0 - 1, (before ? before.box[3] + before.dy : y1) + 1, hh), z: k.z };
   }
   // the title's layout in pixels: the level as a poster, a column of words beside it
@@ -88,7 +88,7 @@
   }
   const wide = () => { const t = title(), [x0, y0, , y1] = level.box; return { x: x0 + (W / 2 - t.left) / t.k, y: (y0 + y1) / 2, z: t.k / s }; };
   function dive() {
-    const t = sim.t, f = bands.map((b) => b.f).find((x) => x.pulse), per = f ? (f.pulse.on + f.pulse.off) / (f.speed || 14) : DIVE;
+    const t = sim.t, f = bands.map((b) => b.f).find((x) => x.pulse), per = f ? (f.pulse.on + f.pulse.off) / ((f.speed || 14) * S.pace()) : DIVE;
     begin(); if (matchMedia('(prefers-reduced-motion: reduce)').matches) { mode = 'play'; Object.assign(cam, aim()); return; }
     // the clock counts down to the start and the waves go on from where they are on the title, a little faster at first
     mode = 'dive'; from = { x: cam.x, y: cam.y, z: cam.z, u: 0, lead: DIVE + (((-t - DIVE) % per) + per) % per }; sim.t = -from.lead;
@@ -125,17 +125,23 @@
     ctx.fillStyle = K.paper; ctx.fillRect(x0, y0, x1 - x0, y1 - y0); if (still) ctx.drawImage(still, x0, y0, x1 - x0, y1 - y0);
     ctx.save(); ctx.beginPath(); ctx.rect(x0, y0, x1 - x0, y1 - y0); ctx.clip();
     for (const { f, clip, band } of bands) if (!f.dead) {
-      const { blocks, dots } = f.pulse ? G.pulses(f, (f.speed || 14) * sim.t, band) : { blocks: [], dots: G.holes(f, G.C.HOLE.SPEED * sim.t, band) };
+      const { blocks, dots } = f.pulse ? G.pulses(f, (f.speed || 14) * Q.sim.pace() * sim.t, band) : { blocks: [], dots: G.holes(f, G.C.HOLE.SPEED * sim.t, band) };
       ctx.save(); ctx.clip(clip); ctx.fillStyle = f.pulse ? COL(f.colour === 'M' ? -1 : 1) : K.paper;
       for (const P of blocks) { if (Math.max(...P.map((p) => p[1])) < top || Math.min(...P.map((p) => p[1])) > end) continue; line(P); ctx.fill(); }
       ctx.beginPath(); for (const [x, y, r] of dots) if (y > top && y < end) { ctx.moveTo(x + r, y); ctx.arc(x, y, r, 0, 7); } ctx.fill(); ctx.restore();
     }
-    if (overlay) overlay(ctx, { top: viewTop(), bottom: viewTop() + viewH(), px: 1 / S }); drawCaptions(); drawDoor(); drawCount(); drawTallies(); drawSwarm(); ctx.restore();
+    drawCurrents(); if (overlay) overlay(ctx, { top: viewTop(), bottom: viewTop() + viewH(), px: 1 / S }); drawCaptions(); drawDoor(); drawCount(); drawTallies(); drawSwarm(); ctx.restore();
     const shown = soft(Math.min(1, Math.max(0, sim.t / 0.9))), roof = before ? mix(before.box[1] + before.dy, y0, shown) : y0, side = before ? mix(Math.min(x1, before.box[2] + before.dx), x1, shown) : x1, foot = before ? before.box[3] + before.dy : y1;      // the level unrolls upwards, and to the right if it is wider, from where the last one ended
     if (roof > y0) { ctx.fillStyle = DESK; ctx.fillRect(x0 - 1, y0 - 1, x1 - x0 + 2, roof - y0 + 1); }
     if (side < x1) { ctx.fillStyle = DESK; ctx.fillRect(side, y0 - 1, x1 - side + 1, foot - y0 + 2); }
     ctx.strokeStyle = K.ink; ctx.lineWidth = 2 / S; ctx.strokeRect(x0, roof, side - x0, foot - roof);
     ctx.setTransform(D, 0, 0, D, 0, 0); drawWords(ox);
+  }
+  // the current: thin lines across the tunnel that start on the beat, quickly, and stop a little softer. A chamber has none
+  function drawCurrents() {
+    const { STEP, GAP } = S.C, at = S.lines(sim.t), v = (at - S.lines(sim.t - 0.02)) / 0.02, rooms = floor().items.filter((i) => i.type === 'checkpoint'); ctx.strokeStyle = K.ink; ctx.lineWidth = 0.14 + 0.16 * Math.min(1, v * S.beat() / STEP / 3); ctx.beginPath();
+    for (const c of floor().currents || []) { const L = G.currentLine(c), end = G.plLen(L); for (let s = ((at % GAP) + GAP) % GAP; s < end; s += GAP) { const p = G.plAt(L, s); if (rooms.some((r) => Math.hypot(p[0] - r.x, p[1] - r.y) < (r.d || 12) / 2 + 1)) continue; const [a, b] = G.currentBar(c, L, s); ctx.moveTo(a[0], a[1]); ctx.lineTo(b[0], b[1]); } }
+    ctx.stroke();
   }
   // what the glyphs on the ground say, small and in ink under them
   function drawCaptions() { ctx.textAlign = 'left'; for (const it of floor().items) if (it.type === 'text' && it.caption) { const c = G.script.caption(it); FONT(700, c.size); ctx.fillStyle = G.render.captionColour(it); ctx.save(); if (it.turn) { ctx.translate(it.x, it.y); ctx.rotate(it.turn * Math.PI / 180); ctx.translate(-it.x, -it.y); } ctx.fillText(it.caption, c.x, c.y); ctx.restore(); } }

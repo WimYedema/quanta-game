@@ -1,4 +1,4 @@
-/* Quanta — sound. The pulses are the beat: a kick for each, a bass note that is what you are (Minus low, Plus high). It plays the
+/* Quanta — sound. A bass drum on every beat, the one the current kicks on, and a bass note that is what you are (Minus low, Plus high). It plays the
  * events of the simulation and decides nothing. WebAudio starts with the first tap or key. */
 (function (root) {
   'use strict';
@@ -8,10 +8,10 @@
   function tone(f, d, type, g, o = {}) { if (!ctx || muted) return; const t = ctx.currentTime + (o.at || 0), w = ctx.createOscillator(), e = ctx.createGain(); w.type = type; w.frequency.setValueAtTime(f, t); if (o.to) w.frequency.exponentialRampToValueAtTime(o.to, t + d); e.gain.setValueAtTime(0.0001, t); e.gain.exponentialRampToValueAtTime(g, t + (o.a || 0.006)); e.gain.exponentialRampToValueAtTime(0.0001, t + d); w.connect(e); e.connect(out); w.start(t); w.stop(t + d + 0.05); }
   function noise(d, g, hp) { if (!ctx || muted) return; const n = Math.floor(ctx.sampleRate * d), b = ctx.createBuffer(1, n, ctx.sampleRate), c = b.getChannelData(0); for (let i = 0; i < n; i++) c[i] = (Math.random() * 2 - 1) * (1 - i / n); const s = ctx.createBufferSource(), f = ctx.createBiquadFilter(), e = ctx.createGain(); s.buffer = b; f.type = 'highpass'; f.frequency.value = hp; e.gain.value = g; s.connect(f); f.connect(e); e.connect(out); s.start(); }
   const UP = [220, 261.63, 329.63, 440, 523.25, 659.25, 783.99, 880];
-  // called every frame: the beat that belongs to the pulses, and what happened
+  // called every frame: the beat (sim.C.TEMPO), and what happened
   function frame(sim, running) {
-    const f = sim.world.flows.find((x) => x.pulse), all = f ? (f.pulse.on + f.pulse.off) / f.speed : 0.64, per = all / 2 / Math.max(1, Math.round(all / 0.62)), n = Math.floor(sim.t / per);
-    if (running && n !== beat) { beat = n; const v = Math.hypot(sim.vx, sim.vy), root_ = sim.q > 0 ? 82.4 : 55; if (n % 2 === 0) { tone(120, 0.16, 'sine', 0.5, { to: 42 }); tone(root_, 0.3, 'triangle', 0.22); } else { noise(0.03, 0.05 + Math.min(0.1, v * 0.006), 7000); if (v > 9) tone(root_ * (n % 4 === 1 ? 2 : 3), 0.14, 'triangle', 0.09); } }
+    const per = Q.sim.beat() / 2, n = Math.floor(sim.t / per);
+    if (running && n !== beat) { beat = n; const v = Math.hypot(sim.vx, sim.vy), root_ = sim.q > 0 ? 82.4 : 55; if (n % 2 === 0) { tone(150, 0.2, 'sine', 0.9, { to: 40 }); noise(0.012, 0.12, 1500); tone(root_, 0.3, 'triangle', 0.22); } else { noise(0.03, 0.05 + Math.min(0.1, v * 0.006), 7000); if (v > 9) tone(root_ * (n % 4 === 1 ? 2 : 3), 0.14, 'triangle', 0.09); } }
     for (const e of sim.events) {
       if (e.k === 'turn') { tone(e.q > 0 ? 659 : 330, 0.22, 'square', 0.07); tone(e.q > 0 ? 330 : 165, 0.3, 'triangle', 0.25, { to: e.q > 0 ? 494 : 110 }); }
       else if (e.k === 'home') tone(UP[Math.min(7, Math.floor(e.n / 2.4))], 0.35, 'triangle', 0.1);

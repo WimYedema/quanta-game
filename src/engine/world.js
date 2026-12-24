@@ -1,7 +1,8 @@
 /* Quanta — from a level (docs/LEVEL_FORMAT.md) to what the engine works with. Everything stays in grid units.
- *   Q.world(level) → { box, start, from: the chamber it lies in, goal: { x, y, r }, solids: [{ P, bb, id }], charges, flows, play, unplayed }
+ *   Q.world(level) → { box, start, from: the chamber it lies in, goal: { x, y, r }, solids: [{ P, bb, id }], charges, currents, flows, play, unplayed }
  * charges: every straight piece of flow whose conduit is open (on one side or both), as a line of charge: { flow, a, u, n, w, len, s0 } (it runs from a
  * along u for len, w wide). Which way it runs, or whether a wall is near, is nobody's business here: the rules treat them alike.
+ * currents: the middle line of each current, its corners round, in straight pieces: { line, pieces: [{ a, u, len, s0, half, first, last }] } (s0: how far along).
  * `unplayed`: elements in the level that the engine does not know yet. */
 (function (root) {
   'use strict';
@@ -26,6 +27,11 @@
         charges.push({ flow, a: add(a, mul(n, w / 2)), u, n, w, len: L, s0: G.plProj(A, mul(add(a, b), 0.5)) - L / 2 });
       });
     }
+    const currents = (fl.currents || []).filter((c) => c.pts.length > 1).map((c) => {
+      const line = G.currentLine(c), pieces = []; let s0 = 0;
+      for (let i = 1; i < line.length; i++) { const a = line[i - 1], d = sub(line[i], a), l = len(d); if (l < 1e-6) continue; pieces.push({ a, u: unit(d), len: l, s0, half: G.currentWidth(c, add(a, mul(d, 0.5))) / 2 + 0.2 }); s0 += l; }
+      pieces[0].first = pieces[pieces.length - 1].last = true; return { line, pieces };
+    });
     let start = null, goal = null;
     for (const it of items) {
       if (it.type === 'mass') { if (it.pts.length > 2) solid(it.pts, it.id); }
@@ -41,7 +47,7 @@
     const from = start && items.find((c) => c.type === 'checkpoint' && Math.hypot(c.x - start[0], c.y - start[1]) < (c.d || 12) / 2) || null;      // it starts where the level before ended
     const box = level.box || [0, 0, 32.5, 70];
     const play = Object.assign({ states: ['P', 'M'], startState: 'M', startMass: 18, needMass: 9 }, level.play);
-    return { box, start: start || [(box[0] + box[2]) / 2, box[3] - 6], from, goal, solids, charges, flows, play, unplayed: [...unplayed] };
+    return { box, start: start || [(box[0] + box[2]) / 2, box[3] - 6], from, goal, solids, charges, currents, flows, play, unplayed: [...unplayed] };
   };
   // a checkpoint's wall: the ring between its openings, in pieces
   function ring(it) {
