@@ -108,6 +108,12 @@ console.log('pulsed flows, posters and the script');
     ok(near(D(8), 0, 1, 19.2, 20.01).every((p) => p[2] === 0.4) && near(D(8), 0, 1, 19.2, 20.01).length >= 2, 'the edge of the charge is a row of whole dots');
     const thin = { id: 't', colour: 'P', side: 1, pts: [[0, 0], [30, 0]], widths: [0.5], pulse: { on: 12, off: 30 } }; ok(D(8, thin).length === 1 && D(8, thin)[0].join() === '20,0.25,0.25', 'a ½g band has a round head and a flat tail');
   }
+  { // holes in a steady flow
+    const places = (fl) => new Map(G.pulseBand(fl).dots.map((d) => [d.p[0] + ',' + d.p[1], d])), run = (fl) => { const P = places(fl); let most = 0, still = true, smooth = true, seen = 0, was = new Map(); for (let x = 0; x < 300; x += 0.1) { const m = new Map(G.holes(fl, x).map((h) => [h[0] + ',' + h[1], h[2]])); for (const [k, r] of m) { if (!P.has(k)) still = false; most = Math.max(most, r); if (x && Math.abs(r - (was.get(k) || 0)) > 0.03) smooth = false; } seen += m.size ? 1 : 0; was = m; } return { most, still, smooth, seen: seen / 3000 }; };
+    const s = Object.assign({}, f, { pulse: undefined }), a = run(s); ok(a.still && a.smooth && a.most <= 0.2 && a.most > 0.19, 'holes stay in place, open and close smoothly, and never merge'); ok(a.seen > 0.7, 'a steady flow is seldom without them');
+    const thin = { id: 't', colour: 'P', side: 1, pts: [[0, 0], [60, 0]], widths: [0.5] }; let edge = true, n = 0; for (let x = 0; x < 60; x++) for (const h of G.holes(thin, x)) { n++; if (Math.abs(h[1]) > 1e-6 && Math.abs(h[1] - 0.5) > 1e-6) edge = false; } ok(n && edge, 'on a ½g band they are half circles, on its edges');
+    const svg = (o, at) => G.render.floorSvg({ walls: [], items: [], flows: [Object.assign({}, s, o)] }, { grid: false, pulses: at }); ok(/fhf/.test(svg({}, 12)) && !/fhf/.test(svg({ dead: true }, 12)) && !/fhf/.test(svg({}, null)), 'a dead flow has none');
+  }
   ok(has({ flows: [Object.assign({}, f, { pulse: { on: 2, off: 3 } })] }, 'pulse') && !has({ flows: [f] }, 'pulse'), 'pulses too short to read are forbidden');
   const T = (t) => G.script.svg(t, 0, 0, 2, '#000', 'P'); ok(!/NaN/.test(T('KA RE · SU GO PI N')) && T('KA') !== T('GA') && T('KA') !== T('KI'), 'the script: consonant, vowel and voicing each show');
   ok(!/NaN/.test(G.render.ITEM.poster({ x: 5, y: 5, size: 8, charge: 'M' })), 'a halftone poster draws');
