@@ -19,6 +19,7 @@
     WEIGHTS: { razor: 0.1, thin: 1 / 3, std: 1, heavy: 2 },
     RADII: [2, 4, 8],            // allowed arc radii
     FLOW_WIDTHS: [0.5, 1, 2],    // allowed flow widths
+    DOT: { STEP: 0.5, R: 0.4, MIN: 0.75 },   // the dots of a pulse's head and tail: apart, full size, and the narrowest band that has them
     CHANNEL: { min: 3, max: 8, chamber: 12 },
     RAZOR_MAX: 4,                // longest razor stretch
     PER_ANCHOR: 3,               // elements on one anchor point
@@ -276,23 +277,50 @@
     return { ticks: cuts.map((s, i) => [plAt(A, s), plAt(B, bs[i])]), blocks };
   };
 
-  /* Pulsed charge: blocks of `on` g with `off` g of nothing between them, travelling the way the flow was drawn. `at`: how far
-   * they have come. Returns { edges: the band's two edges, blocks: outlines, each led by a 45° slant that points ahead }. */
-  G.pulses = (flow, at = 0) => {
-    const V = flow.pts, cs = flow.corners || [], side = flow.side || 1, ws = G.flowWidths(flow), { on, off } = flow.pulse, per = on + off;
-    const A = edge(V, cs, side, 0, (c) => c.inner || 'R'), B = edge(V, cs, side, ws, (c) => c.outer || 'S'), LA = plLen(A), LB = plLen(B), blocks = [];
-    const across = squareAcross(A, B, side, 2 * Math.max(...ws) + 1), mark = (E) => E.straight.map(([a, b]) => [plLen(E.slice(0, a + 1)), plLen(E.slice(0, b + 1))]);
-    const mk = mark(A), bends = mk.slice(1).map((m, i) => [mk[i][1], m[0]]);
-    const width = (s) => { let i = 0; const m = mark(A); while (i < m.length - 1 && s > (m[i][1] + m[i + 1][0]) / 2) i++; return ws[i]; };
-    for (let s = (((at % per) + per) % per) - per; s < LA + per; s += per) {
-      // the slant only where the band is straight: in a bend a pulse is cut square
-      const a0 = s, a1 = s + on, k = (x) => { const y = Math.max(0, Math.min(LA, x)), h = width(y) / 2; return bends.some(([p, q]) => y > p - 0.1 && y - h < q + 0.1) ? 0 : h; }, cut = (E, L, p, q) => (Math.min(L, q) - Math.max(0, p) > 1e-6 ? plCut(E, Math.max(0, p), Math.min(L, q)) : null);
-      const P = cut(A, LA, a0 - k(a0), a1 - k(a1)), Q = cut(B, LB, across(a0) - k(a0) + Math.min(0, a0), across(a1) - k(a1) + Math.max(0, a1 - LA)); if (!P || !Q) continue;
-      const mid = (x) => { if (!k(x)) return null; const y = Math.max(0, Math.min(LA, x)), p = plAt(A, y), q = plAt(B, across(y)); return mul(add(p, q), 0.5); };
-      const tip = a1 <= LA ? [mid(a1)].filter(Boolean) : [], tail = a0 >= 0 ? [mid(a0)].filter(Boolean) : [];
-      blocks.push([...P, ...tip, ...Q.reverse(), ...tail]);
+  /* A band laid out for pulses: how its two edges run together, and the places of the dots of a head or tail. Square across on the
+   * straights, spread evenly round the bends, so nothing jumps as a pulse comes round. knots: [along the middle, along A, along B, width].
+   * The dots stay where they are: every ½g along the band (on the half grid where it is straight), in rows ½g apart around its middle. */
+  G.pulseBand = (flow) => {
+    const V = flow.pts, cs = flow.corners || [], side = flow.side || 1, ws = G.flowWidths(flow), knots = [], fixed = [], STEP = C.DOT.STEP;
+    const A = edge(V, cs, side, 0, (c) => c.inner || 'R'), B = edge(V, cs, side, ws, (c) => c.outer || 'S'), LA = plLen(A), LB = plLen(B);
+    const knot = (a, b, w) => { const l = knots[knots.length - 1]; if (l) { a = Math.max(a, l[1]); b = Math.max(b, l[2]); } knots.push([(a + b) / 2, a, b, w]); };
+    knot(0, 0, ws[0]);
+    ws.forEach((w, i) => {                         // the part of this straight where both edges are straight
+      const u = unit(sub(V[i + 1], V[i])), part = (E) => { const [j, k] = E.straight[i]; return { t0: dot(E[j], u), t1: dot(E[k], u), s: plLen(E.slice(0, j + 1)) }; }, a = part(A), b = part(B);
+      let lo = Math.max(a.t0, b.t0), hi = Math.min(a.t1, b.t1); if (lo > hi) lo = hi = (lo + hi) / 2;
+      const on = (e, t) => e.s + Math.max(0, Math.min(e.t1 - e.t0, t - e.t0));
+      knot(on(a, lo), on(b, lo), w); const m = knots[knots.length - 1][0]; knot(on(a, hi), on(b, hi), w);
+      for (let t = Math.ceil(lo / STEP - 1e-6) * STEP; t < hi + 1e-6; t += STEP) fixed.push(m + t - lo);
+    });
+    knot(LA, LB, ws[ws.length - 1]);
+    const at = (x, by) => { let i = 1; while (i < knots.length - 1 && knots[i][by] < x) i++; const p = knots[i - 1], q = knots[i], d = q[by] - p[by], k = d > 1e-9 ? Math.max(0, Math.min(1, (x - p[by]) / d)) : 0; return p.map((v, j) => v + (q[j] - v) * k); };
+    const ms = []; [...fixed, (LA + LB) / 2].forEach((m, i) => { const l = i ? ms[ms.length - 1] : 0, n = Math.round((m - l) / STEP); for (let k = 1; k < n; k++) ms.push(l + (m - l) * k / n); if (i < fixed.length) ms.push(m); });
+    const dots = [];
+    for (const m of ms) {
+      const [, a, b, w] = at(m, 0); if (w < C.DOT.MIN) continue;
+      const p = plAt(A, a), q = plAt(B, b), mid = mul(add(p, q), 0.5), n = unit(sub(q, p)), half = len(sub(q, p)) / 2;
+      for (let r = STEP / 2; r < half; r += STEP) for (const e of [-r, r]) dots.push({ p: add(mid, mul(n, e)), s: a, w });
     }
-    return { edges: [A, B], blocks };
+    return { edges: [A, B], LA, dots, across: (a) => at(a, 1) };
+  };
+
+  /* Pulsed charge: `on` g of solid band, `off` g of nothing, travelling the way the flow was drawn. `at`: how far they have come.
+   * Returns { blocks: outlines of the solid band, which is where the charge is; dots: [x, y, radius] }. The dots grow ahead of a block
+   * and shrink behind it, twice as long; next to its ends they are full, inside it too, so its edge is always a row of whole dots.
+   * A narrow band has a round head instead. `band`: G.pulseBand(flow), to keep when drawing many frames. */
+  G.pulses = (flow, at = 0, band = G.pulseBand(flow)) => {
+    const { edges: [A, B], LA, across } = band, { on, off } = flow.pulse, per = on + off, blocks = [], dots = [], mod = (x) => ((x % per) + per) % per;
+    for (let s = mod(at) - per; s < LA; s += per) {
+      const a0 = Math.max(0, s), a1 = Math.min(LA, s + on); if (a1 - a0 < 1e-6) continue;
+      const [, , b0] = across(a0), [, , b1, w] = across(a1); blocks.push(ring(plCut(A, a0, a1), plCut(B, b0, b1)));
+      if (w < C.DOT.MIN && s + on < LA) { const p = plAt(A, a1), q = plAt(B, b1); dots.push([(p[0] + q[0]) / 2, (p[1] + q[1]) / 2, len(sub(q, p)) / 2]); }
+    }
+    for (const { p, s, w } of band.dots) {
+      const x = mod(s - at), head = Math.min(w + 1, off / 3), ahead = x - on, behind = per - x;       // little room between two pulses: shorter
+      const k = x < on ? (Math.min(x, on - x) < 1 ? 1 : 0) : Math.max(1 - ahead / head, 1 - behind / (2 * head));
+      if (k > 0.05) dots.push([p[0], p[1], C.DOT.R * k]);
+    }
+    return { blocks, dots };
   };
 
   /* A conduit: on each side, a gap and a thin wall, both measured from the flow's own edge on that side (true offsets, so the

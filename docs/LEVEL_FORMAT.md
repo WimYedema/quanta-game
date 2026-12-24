@@ -44,7 +44,7 @@ What the editor saves and the game plays. JSON; lengths in grid units (g), y dow
 - `pts`: the inner edge; the band lies `widths[i]` away on `side`. Widths ½, 1, 2; one step at every 90° bend.
 - `corners`: `inner` / `outer` edge treatments, which must differ.
 - `conduit`, per segment: `both` | `outer` | `inner` | `none` (open: the flow acts here, e.g. a membrane).
-- `pulse` (optional): `{ "on": 6, "off": 3 }`, blocks of charge that long with that much between them. `speed`: g per second (14), in the direction of `pts`.
+- `pulse` (optional): `{ "on": 6, "off": 3 }`, blocks of charge that long with that much between them (the dotted head and tail are drawn in the gap). `speed`: g per second (14), in the direction of `pts`.
 - `dead`: drawn as an outline (a stopped flow).
 
 ## Items

@@ -98,6 +98,16 @@ console.log('pulsed flows, posters and the script');
   const f = { id: 'f', colour: 'P', side: 1, pts: [[0, 0], [30, 0], [30, 20]], widths: [1, 2], corners: [{ R: 2, inner: 'R', outer: 'S' }], pulse: { on: 6, off: 3 } }, at = (x) => G.pulses(f, x).blocks;
   ok(at(0).length === 6 && at(0).flat(2).every(Number.isFinite), 'pulses fill a flow, one every on + off'); ok(G.inside([5, 0.5], at(0)[0]) && !G.inside([8, 0.5], at(0)[0]), 'a pulse is as long as it says');
   ok(at(2).some((P) => G.inside([7.5, 0.5], P)) && Math.max(...at(0)[0].map((p) => p[0])) > 5.9, 'they travel the way the flow is drawn');
+  { // heads and tails: dots that stay in place, and only grow or shrink
+    const w = Object.assign({}, f, { pulse: { on: 12, off: 30 } }), D = (x, fl = w) => G.pulses(fl, x).dots, near = (d, y0, y1, x0, x1) => d.filter((p) => p[0] > x0 && p[0] < x1 && p[1] > y0 && p[1] < y1);
+    const row = D(8).filter((p) => p[1] < 0.5 && p[0] < 28), head = row.filter((p) => p[0] > 20.01).map((p) => p[2]), tail = row.filter((p) => p[0] < 7.99).map((p) => p[2]);
+    ok(head.length === 3 && head.every((r, i) => !i || r < head[i - 1]), 'a head: dots that get smaller ahead of the charge, 2g long on a 1g band'); ok(tail.length === 7 && tail.every((r, i) => !i || r > tail[i - 1]), 'a tail twice as long');
+    const places = new Set(G.pulseBand(w).dots.map((d) => d.p.join())); let still = true, smooth = true, was = null;
+    for (let x = 0; x < 84; x += 0.05) { const m = new Map(D(x).map((p) => [p[0] + ',' + p[1], p[2]])); for (const [k, r] of m) { if (!places.has(k)) still = false; if (was && r < 0.4 && Math.abs(r - (was.get(k) || 0)) > 0.05) smooth = false; } was = m; }
+    ok(still && smooth, 'the dots never move, and never jump in size, round a bend and a change of width too');
+    ok(near(D(8), 0, 1, 19.2, 20.01).every((p) => p[2] === 0.4) && near(D(8), 0, 1, 19.2, 20.01).length >= 2, 'the edge of the charge is a row of whole dots');
+    const thin = { id: 't', colour: 'P', side: 1, pts: [[0, 0], [30, 0]], widths: [0.5], pulse: { on: 12, off: 30 } }; ok(D(8, thin).length === 1 && D(8, thin)[0].join() === '20,0.25,0.25', 'a ½g band has a round head and a flat tail');
+  }
   ok(has({ flows: [Object.assign({}, f, { pulse: { on: 2, off: 3 } })] }, 'pulse') && !has({ flows: [f] }, 'pulse'), 'pulses too short to read are forbidden');
   const T = (t) => G.script.svg(t, 0, 0, 2, '#000', 'P'); ok(!/NaN/.test(T('KA RE · SU GO PI N')) && T('KA') !== T('GA') && T('KA') !== T('KI'), 'the script: consonant, vowel and voicing each show');
   ok(!/NaN/.test(G.render.ITEM.poster({ x: 5, y: 5, size: 8, charge: 'M' })), 'a halftone poster draws');
