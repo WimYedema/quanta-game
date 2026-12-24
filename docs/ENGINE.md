@@ -8,11 +8,14 @@ What happens to the swarm follows from what is around it: charge, mass and walls
 
 Worth knowing when making a level (with the charge Wim tuned, and pulses of 12g on, 42g off, 16 g/s, 2g wide, behind the walls):
 
-- **Its own charge surfs a wave:** there is a place some 20 to 25g ahead of the pulse where push and drag balance, and it is stable. Fall back and the push grows.
+- **Its own charge surfs a wave:** there is a place some 20 to 25g ahead of the pulse where push and drag balance, and it is stable. Fall back and the push grows. It swings around that place for some ten seconds or more before it settles.
 - **The opposite charge does not:** behind the pulse the balance is unstable. It catches up with the charge, and beside the charge the pull goes sideways, into the wall. Good for a start from rest or a short pull, not for a long ride.
 - From rest, a wave rolls over its own charge. So: be pulled off, then change and surf.
+- A swarm that gets faster than the pulses overtakes one, and is then pulled or pushed back by it. Heavier particles do so less.
 - What counts from a distance is the charge of the whole pulse: longer pulses need less strength (or a narrower flow).
 - A crossing in the path of the same pulse is mostly paper, so the opposite charge can slip through a gap. A crossing that must stop it is a steady flow of its own, with the waves turned away some 9g before it: its own charge still has the speed to get through.
+
+There is no constant for the mass of a particle: twice the mass is half of `CHARGE` and half of `DRAG` (the swarm's hold stays as it is).
 
 Tune in developer mode (key D in the game): decay, strength and reach are constants of the whole game (`S.C`), pulses belong to a level (`pulse`, `speed` of a flow). A gentle decay and a soft close range make one long wave of a pulse; a steep decay lets the nearest wall win.
 
