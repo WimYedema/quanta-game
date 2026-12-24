@@ -9,7 +9,7 @@
   const COL = (q) => (q > 0 ? K.P : K.M), line = (P) => { ctx.beginPath(); P.forEach((p, i) => (i ? ctx.lineTo(p[0], p[1]) : ctx.moveTo(p[0], p[1]))); };
   let W = 0, H = 0, D = 1, s = 12, still = null, carry = null, before = null, sim, world, level, bands = [], levels = [], at = 0;
   const cam = { x: 16, y: 0, z: 1 };                               // what the camera looks at: the middle of the picture in g, and the zoom (1: the level fills the width)
-  let from = null, mode = 'title', time = 1, overlay = null, ghosts = [], said = [], ring = 0, since = 0, newer = null, counted = 0, landed = -1e9;
+  let from = null, mode = 'title', time = 1, overlay = null, ghosts = [], said = [], ring = 0, since = 0, newer = null, took = 0, counted = 0, landed = -1e9;
 
   // ------------------------------------------------------------------ the level
   // on: come from the level before. Its last chamber is the first of this one: the swarm, the camera and the picture stay where they are
@@ -99,7 +99,7 @@
       S.step(sim, dt * time);
       for (const p of sim.parts) if (q0.get(p.id) !== p.q) p.turned = 0.24;                       // the old colour slides out from behind
       for (const e of sim.events) if (['lost', 'taken', 'broken'].includes(e.k)) ghosts.push({ x: e.x, y: e.y, q: e.q, t: 0, taken: e.k === 'taken' });
-      if (sim.status !== 'play') { mode = 'done'; since = 0; keep(); }
+      if (sim.status !== 'play') { mode = 'done'; since = 0; took = sim.t; keep(); }
     } else if (mode === 'title') sim.t += dt * time; else if (mode === 'dive') diving(dt); else if (sim.status === 'won') { sim.status = 'play'; sim.enough = Infinity; S.step(sim, dt); sim.status = 'won'; }
     Q.audio.frame(sim, mode === 'play');
     for (const p of sim.parts) if (p.turned > 0) p.turned -= dt; for (const g of ghosts) g.t += dt; ghosts = ghosts.filter((g) => g.t < 0.9); ring = Math.max(0, ring - dt * 2.4);
@@ -194,7 +194,7 @@
       const foot = round ? (Math.max(...G.render.halo(round, all).map(([, y, r]) => y + r)) - viewTop()) * scale() + 14 : 0, y = Math.max(20, Math.min(Math.max(H * 0.62, foot), H - 200 + low));      // clear of the circles
       plate(px, y, pw, 184 - low, COL(sim.q), 11);      // the count round the exit already shows who made it
       ctx.fillStyle = K.ink; FONT(800, 26); ctx.fillText(won ? (n === all ? 'ALL OF YOU' : 'THROUGH') : 'TOO FEW', px + 30, y + 50);
-      FONT(500, 15, 100); const gone = [[sim.taken, 'taken'], [sim.lost, 'strayed'], [sim.broken, 'broken']].filter((x) => x[0]).map((x) => x.join(' ')).join(', '), T = won ? [`${n} of ${all} arrived in ${sim.t.toFixed(1)} s` + (best && sim.t >= best ? ` (best ${best.toFixed(1)} s)` : best ? ', your best yet' : ''), gone ? gone[0].toUpperCase() + gone.slice(1) : `On the record: ${rec[0]} as Plus, ${rec[1]} as Minus`] : wrap(world.play.lost || `${world.play.needMass} of ${all} must get through.`, pw - 60);
+      FONT(500, 15, 100); const gone = [[sim.taken, 'taken'], [sim.lost, 'strayed'], [sim.broken, 'broken']].filter((x) => x[0]).map((x) => x.join(' ')).join(', '), T = won ? [`${n} of ${all} arrived in ${took.toFixed(1)} s` + (best && took >= best ? ` (best ${best.toFixed(1)} s)` : best ? ', your best yet' : ''), gone ? gone[0].toUpperCase() + gone.slice(1) : `On the record: ${rec[0]} as Plus, ${rec[1]} as Minus`] : wrap(world.play.lost || `${world.play.needMass} of ${all} must get through.`, pw - 60);
       T.forEach((t, i) => ctx.fillText(t, px + 30, y + 80 + i * 21)); if (!round) for (let i = 0; i < all; i++) { ctx.fillStyle = i < n ? COL(sim.q) : K.paper; ctx.strokeStyle = K.ink; ctx.lineWidth = 1; disc(px + 35 + i * Math.min(16, (pw - 66) / all), y + 124, 5); ctx.fill(); if (i >= n) ctx.stroke(); }
       ctx.fillStyle = K.ink; FONT(700, 13); ctx.fillText(won && levels[at + 1] ? 'ON TO THE NEXT' : won && at ? 'FROM THE START' : 'AGAIN', px + 30, y + 160 - low);
     }
