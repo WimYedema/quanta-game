@@ -11,7 +11,7 @@
     ['HOLD', 'The swarm holds together', 0.05, 2, 0.05, 'C'], ['DRAG', 'Drag', 0, 1.5, 0.05, 'C'],
   ];
   const HEADS = { DECAY: 'Charge, for the whole game', on: 'Pulses, for this level', HOLD: 'The swarm, for the whole game' };
-  const PRESETS = [['The game now', null], ['Shorter, stronger pulse', { CHARGE: 21, on: 7 }]];
+  const PRESETS = [['The game now', null], ['Shorter, stronger pulse', { CHARGE: 10, on: 7 }]];
   const SHOW = [['field', 'Pull on you: arrows and shading'], ['wave', 'The wave: pull along the middle'], ['forces', 'Forces on each particle']];
   let box = null, tag = null, own = null, now = {}, show = { field: true, wave: true, forces: true }, cells = null, cellsOf = null, timer = 0;
   const game = () => window.QuantaGame, pulsed = () => game().flows.filter((f) => f.pulse);

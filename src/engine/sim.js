@@ -17,13 +17,13 @@
   const node = typeof module !== 'undefined' && module.exports, Q = root.Quanta = root.Quanta || {};
   const C = {
     H: 1 / 120, R: 0.25,                      // the step; a particle is ½g across
-    CHARGE: 17, DECAY: 1.3, SOFT: 5, RANGE: 28,   // 1: how strong 1g² of flow is; it fades with distance to this power; what keeps it finite close by, how far it is felt (g)
+    CHARGE: 8, DECAY: 1.3, SOFT: 5, RANGE: 28,   // 1: how strong 1g² of flow is; it fades with distance to this power; what keeps it finite close by, how far it is felt (g)
     MAX: 55,                                  // no force is stronger than this (g/s²)
     HOLD: 1.05, NEAR: 3.5, LOCAL: 5, WHOLE: 0.5,  // 3: how loosely it holds, who is a neighbour (g), the pull of neighbours and of the whole
     AIR: 0.45, AIR_LIKE: 0.45, SPREAD: 30,    //    air between neighbours, extra between equal charges (g), and how hard they insist
     FRAY: 5.5, STRAY: 10,                     //    beyond the first the whole lets go of a particle, beyond the second it is on its own (g)
     FADE: 3, DRIFT: 10, STILL: 1.5,           //    a stray that lies still fades in this time (s), one that moves lasts so much longer; what counts as still (g/s)
-    DRAG: 0.5,                                // coasting slows down, 1/s
+    DRAG: 0.2,                                // coasting slows down, 1/s
     RUB: 0.5, BOUNCE: 0.25, HARD: 19,         // 4: walls: friction, bounce, and the speed that breaks off a quarter (g/s)
     TURN: 0.35,                               // changing sides runs through the swarm particle by particle, within this time (s)
     LINGER: 2.5, REST: 2.2,                   // the exit waits this long for stragglers; those who are in come to rest
