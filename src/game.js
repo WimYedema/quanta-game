@@ -128,7 +128,6 @@
     const R = S.C.R, P = sim.parts, out = P.filter((p) => !p.home);
     if (out.length && mode !== 'done') { ctx.strokeStyle = K.ink; ctx.lineWidth = 0.07; ctx.setLineDash([0.35, 0.35]); ctx.globalAlpha = 0.45; disc(sim.cx, sim.cy, S.C.FRAY); ctx.stroke(); ctx.setLineDash([]); ctx.globalAlpha = 1; }
     if (ring > 0) { ctx.strokeStyle = COL(sim.q); ctx.lineWidth = 0.16 * ring + 0.04; disc(sim.cx, sim.cy, S.C.FRAY * (1.15 - 0.75 * ring)); ctx.stroke(); }
-    for (const p of P) { const v = Math.hypot(p.vx, p.vy); if (v > 9) { ctx.strokeStyle = COL(p.q); ctx.lineWidth = 0.07; ctx.beginPath(); ctx.moveTo(p.x, p.y); ctx.lineTo(p.x - p.vx * 0.09, p.y - p.vy * 0.09); ctx.stroke(); } }
     for (const p of P) if (p.turned > 0) { const k = p.turned / 0.24; ctx.fillStyle = COL(-p.q); disc(p.x + 0.55 * k, p.y + 0.3 * k, R); ctx.fill(); }
     ctx.fillStyle = K.paper; ctx.beginPath(); for (const p of P) if (!(p.away > 0.1)) { const q = R * Math.sqrt(p.m) + 0.1; ctx.moveTo(p.x + q, p.y); ctx.arc(p.x, p.y, q, 0, 7); } ctx.fill();      // a paper edge: you never sink into type or a band of your own colour
     for (const p of P) {
@@ -167,7 +166,9 @@
       }
     }
     if (mode === 'done') {
-      const won = sim.status === 'won', n = sim.home, all = world.play.startMass, y = Math.max(20, H * 0.62), rec = sim.tally.reduce((a, t) => [a[0] + t.P, a[1] + t.M], [0, 0]); const round = won && floor().items.some((i) => i.type === 'checkpoint' && i.count), low = round ? 22 : 0; plate(px, y, pw, 184 - low, COL(sim.q), 11);      // the count round the exit already shows who made it
+      const won = sim.status === 'won', n = sim.home, all = world.play.startMass, rec = sim.tally.reduce((a, t) => [a[0] + t.P, a[1] + t.M], [0, 0]); const round = won && floor().items.find((i) => i.type === 'checkpoint' && i.count), low = round ? 22 : 0;
+      const foot = round ? (Math.max(...G.render.halo(round, all).map(([, y, r]) => y + r)) - viewTop()) * scale() + 14 : 0, y = Math.max(20, Math.min(Math.max(H * 0.62, foot), H - 200 + low));      // clear of the circles
+      plate(px, y, pw, 184 - low, COL(sim.q), 11);      // the count round the exit already shows who made it
       ctx.fillStyle = K.ink; FONT(800, 26); ctx.fillText(won ? (n === all ? 'ALL OF YOU' : 'THROUGH') : 'TOO FEW', px + 30, y + 50);
       FONT(500, 15, 100); const gone = [[sim.taken, 'taken'], [sim.lost, 'strayed'], [sim.broken, 'broken']].filter((x) => x[0]).map((x) => x.join(' ')).join(', '), T = won ? [`${n} of ${all} arrived in ${sim.t.toFixed(1)} s` + (best && sim.t >= best ? ` (best ${best.toFixed(1)} s)` : best ? ', your best yet' : ''), gone ? gone[0].toUpperCase() + gone.slice(1) : `On the record: ${rec[0]} as Plus, ${rec[1]} as Minus`] : wrap(world.play.lost || `${world.play.needMass} of ${all} must get through.`, pw - 60);
       T.forEach((t, i) => ctx.fillText(t, px + 30, y + 80 + i * 21)); if (!round) for (let i = 0; i < all; i++) { ctx.fillStyle = i < n ? COL(sim.q) : K.paper; ctx.strokeStyle = K.ink; ctx.lineWidth = 1; disc(px + 35 + i * Math.min(16, (pw - 66) / all), y + 124, 5); ctx.fill(); if (i >= n) ctx.stroke(); }
