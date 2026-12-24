@@ -55,8 +55,8 @@
         + `<line x1="${it.x}" y1="${it.y}" x2="${f(it.x + L * Math.cos(a))}" y2="${f(it.y + L * Math.sin(a))}" stroke="${K.system}" stroke-width="0.15"/>`
         + `<g transform="translate(${it.x} ${it.y}) rotate(${(it.dir || 90) - 90})"><path d="M-1.1,0 Q0,0.92 1.1,0 Q0,-0.33 -1.1,0 Z" fill="${K.paper}"/><circle cx="0" cy="0.2" r="0.28" fill="${K.ink}"/></g>`; },
     emitter: (it) => [0, 1, 2].map((k) => `<circle cx="${it.x}" cy="${it.y}" r="${f(1.6 + k * 2.4)}" fill="none" stroke="${K.third}" stroke-width="${[0.18, 0.12, 0.07][k]}"/>`).join('') + `<circle cx="${it.x}" cy="${it.y}" r="0.6" fill="${K.third}" stroke="${K.ink}" stroke-width="0.16"/>`,
-    checkpoint: (it) => { const r = (it.d || 12) / 2; let t = `<circle cx="${it.x}" cy="${it.y}" r="${r + 2}" fill="${K.ink}"/><circle cx="${it.x}" cy="${it.y}" r="${r}" fill="${K.paper}"/>`;
-      for (const e of it.entries || []) { const a = e * Math.PI / 180, u = [Math.cos(a), Math.sin(a)], n = [-u[1], u[0]], P = (s2, k) => [it.x + u[0] * s2 + n[0] * k, it.y + u[1] * s2 + n[1] * k]; t += `<path d="${path([P(r - 0.5, -1.5), P(r + 2.6, -1.5), P(r + 2.6, 1.5), P(r - 0.5, 1.5)])}" fill="${K.paper}"/>`; }
+    checkpoint: (it) => { const r = (it.d || 12) / 2, h = (it.entry || 3) / 2, r0 = Math.sqrt(r * r - h * h) - 0.3; let t = `<circle cx="${it.x}" cy="${it.y}" r="${r + 2}" fill="${K.ink}"/><circle cx="${it.x}" cy="${it.y}" r="${r}" fill="${K.paper}"/>`;
+      for (const e of it.entries || []) { const a = e * Math.PI / 180, u = [Math.cos(a), Math.sin(a)], n = [-u[1], u[0]], P = (s2, k) => [it.x + u[0] * s2 + n[0] * k, it.y + u[1] * s2 + n[1] * k]; t += `<path d="${path([P(r0, -h), P(r + 2.6, -h), P(r + 2.6, h), P(r0, h)])}" fill="${K.paper}"/>`; }
       return t; },
     stone: (it) => `<circle cx="${it.x}" cy="${it.y}" r="0.85" fill="${K.dense}"/>`,
     cargo: (it) => `<circle cx="${it.x}" cy="${it.y}" r="0.95" fill="${K.dense}"/><circle cx="${it.x}" cy="${it.y}" r="0.3" fill="${colour(it.charge || 'P')}"/>`,
@@ -81,23 +81,12 @@
   function caption(it) { const c = G.script.caption(it), e = String(it.caption).replace(/[&<]/g, (x) => (x === '&' ? '&amp;' : '&lt;')); return `<text x="${f(c.x)}" y="${f(c.y)}" font-family="Archivo, sans-serif" font-stretch="125%" font-weight="700" font-size="${f(c.size)}" fill="${K.ink}">${e}</text>`; }
   const label = (x, y, s) => `<text x="${f(x)}" y="${f(y)}" font-family="Archivo, sans-serif" font-stretch="125%" font-weight="700" font-size="0.62" letter-spacing="0.1" fill="${K.ink}">${s}</text>`;
 
-  // the floor below: its walls faint, its flows as a line screen in their colour (the one print screen nothing on your own floor uses)
-  function belowSvg(fl) {
-    let t = `<g opacity="0.13">${[...G.wallOutlines(fl).values()].map((S) => S.map((P) => `<path d="${path(P)}" fill="${K.ink}"/>`).join('')).join('')}</g>`;
-    (fl.flows || []).filter((x) => x.pts.length > 1).forEach((x, i) => {
-      const P = G.flowShape(x), ys = P.map((p) => p[1]), xs = P.map((p) => p[0]), id = 'lb' + i, col = colour(x.colour); let L = '';
-      for (let y = Math.ceil(Math.min(...ys) * 2) / 2; y <= Math.max(...ys); y += 0.5) L += `M${f(Math.min(...xs))},${f(y)} H${f(Math.max(...xs))} `;
-      t += `<clipPath id="${id}"><path d="${path(P)}"/></clipPath><path d="${L}" clip-path="url(#${id})" stroke="${col}" stroke-width="0.16" fill="none"/>`;
-    });
-    return t;
-  }
-
   /* svg markup for one floor. opts: { play: true (without the start and end marks, and the captions: the game writes them in its own font), pulses: (see flowSvg), box:[x0,y0,x1,y1], grid:true, below: floor (drawn faintly), sel: id, marks: [{at:[x,y], level}] } */
   function floorSvg(floor, opts = {}) {
     const [x0, y0, x1, y1] = opts.box || [0, 0, 32, 70];
     let t = `<rect x="${x0}" y="${y0}" width="${x1 - x0}" height="${y1 - y0}" fill="${K.paper}"/>`;
     if (opts.grid !== false) t += grid(x0, y0, x1, y1);
-    if (opts.below) t += belowSvg(opts.below);
+    if (opts.below) t += `<g opacity="0.13">${[...G.wallOutlines(opts.below).values()].map((S) => S.map((P) => `<path d="${path(P)}" fill="${K.ink}"/>`).join('')).join('')}</g>`;
     const items = floor.items || [];
     for (const it of items.filter((i) => i.type === 'poster')) t += wrap(it, ITEM.poster(it), opts);
     for (const it of items.filter((i) => i.type === 'mass' && i.pts && i.pts.length > 2)) t += wrap(it, `<path d="${path(it.pts)}" fill="${K.ink}"/>`, opts);

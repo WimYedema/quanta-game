@@ -44,7 +44,7 @@ What the editor saves and the game plays. JSON; lengths in grid units (g), y dow
 - `colour`: `P` | `M` | `A` (alternating; `period` = block length in g).
 - `pts`: the inner edge; the band lies `widths[i]` away on `side`. Widths ½, 1, 2; one step at every 90° bend.
 - `corners`: `inner` / `outer` edge treatments, which must differ.
-- `conduit`, per segment: `both` | `outer` | `inner` | `none` (open: the flow acts here, e.g. a membrane).
+- `conduit`, per segment: `both` | `outer` | `inner` | `none` (open: the flow acts here, e.g. a membrane) | `outer-open` | `inner-open` (a wall on that side, and it acts on the other).
 - `pulse` (optional): `{ "on": 6, "off": 3 }`, blocks of charge that long with that much between them (the dotted head and tail are drawn in the gap). `speed`: g per second (14), in the direction of `pts`.
 - `dead`: drawn as an outline (a stopped flow).
 
@@ -63,7 +63,7 @@ Every item has `id`, `type`, and (except `mass`) `x`, `y`.
 | `grate` | `dir`: `h` or `v`, `len`, `depth` (the wall weight), `lean`: 1 drain / -1 source, `colour`; (x, y) is its start on the wall's back |
 | `observer` | `dir` (degrees, 90 = down), `sweep` (degrees), `reach` |
 | `emitter` | the third's radiation |
-| `checkpoint` | `d`: 12, `entries`: list of angles (degrees) where the ring opens |
+| `checkpoint` | `d`: 12, `entries`: list of angles (degrees) where the ring opens, `entry`: how wide (3; the width of the tunnel) |
 | `cargo` | `charge`: `P` or `M` |
 | `stone`, `core` | — |
 | `text` | script: `text` (syllables split by spaces, words by ` · `: `KA RE · SU`), `size`, `colour`: `X` graffiti, `P`, `M`, `T` (the third); `down`: one syllable under the other, `bold`: heavy strokes, `caption`: what it says in English, small and in ink under it |

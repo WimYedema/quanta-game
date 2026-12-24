@@ -32,7 +32,7 @@ console.log('geometry');
   // beside an open stretch the skin wraps the bend and stops where the open straight begins
   const door = G.sampleLevel().floors[0].flows.find((f) => f.id === 'door'), open = Object.assign({}, door, { conduit: ['both', 'none', 'both', 'inner'] });
   const innerEdge = G.edge(door.pts, door.corners, door.side, 0, (c) => c.inner || 'R'), bendEnd = innerEdge[innerEdge.straight[1][0]][1];
-  ok(G.conduitShapes(open).every((P) => !P.some((p) => p[1] > bendEnd + 0.01 && p[1] < door.pts[2][1] - 2 && Math.abs(p[0] - door.pts[1][0]) < 3)), 'a conduit wall wraps the bend into an open stretch and stops there');
+  ok(G.conduitShapes(open).every((P) => !P.some((p) => p[1] > bendEnd + 1.2 && p[1] < door.pts[2][1] - 3.2 && Math.abs(p[0] - door.pts[1][0]) < 3)), 'a conduit wall wraps the bend into an open stretch and stops where its longer corner ends');
   // crossing into a tunnel: the skin runs through the wall and ends flush with its face; inside the tunnel the flow is open
   const TW = (id, pts) => ({ id, pts, weight: 'std', side: -1, corners: [] });
   const tunnel = [TW('t', [[-1, 8], [27, 8]]), TW('b', [[27, 14], [-1, 14]])];
@@ -51,7 +51,11 @@ console.log('geometry');
   ok(G.grateBridge(Object.assign({}, gr, { colour: 'P' }), lv.flows).join() === '0,0', 'a grate does not join a flow of the other colour');
   // through bends and width steps the skin keeps its thickness: no point of the wall comes nearer the flow than the gap
   const all = Object.assign({}, door, { conduit: door.pts.slice(1).map(() => 'both') }), band = G.flowShape(all);
-  ok(G.conduitShapes(all).slice(0, -2).every((P) => P.every((p) => G.distToShape(p, band) > C.GAP - 1e-3 && G.distToShape(p, band) < (C.GAP + C.CTW) / Math.cos(Math.PI / 8) + 1e-3)), 'conduit walls keep a gap and a thin wall from the flow everywhere (mitred joints at slants)');
+  ok(G.conduitShapes(all).slice(0, -2).every((P) => P.every((p) => G.distToShape(p, band) > C.GAP - 1e-3 && G.distToShape(p, band) < C.GAP + 3 * C.CTW)), 'conduit walls keep a gap from the flow everywhere, and stay thin');
+  // at a bend the two sides of a conduit wall differ, as a wall's do: many points on the round side, two on the slanted one
+  { const bend = { id: 'b', colour: 'P', side: 1, pts: [[0, 20], [0, 0], [20, 0]], widths: [2, 1], corners: [{ R: 2, inner: 'R', outer: 'S' }] }, band = G.flowShape(bend);
+    ok(G.conduitShapes(bend).slice(0, 2).every((P) => Math.max(...P.map((p) => G.distToShape(p, band))) > C.GAP + 1.3 * C.CTW), 'at a bend a conduit wall is round on one side and slanted on the other: the black gathers there');
+    ok(G.conduitShapes(Object.assign({}, bend, { conduit: ['inner-open', 'both'] })).length === G.conduitShapes(Object.assign({}, bend, { conduit: ['inner', 'both'] })).length, 'a wall on one side is drawn the same whether the other side acts or not'); }
 }
 
 console.log('walls');

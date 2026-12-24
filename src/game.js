@@ -134,34 +134,38 @@
   }
 
   // ------------------------------------------------------------------ words
-  function plate(x, y, w, h) { ctx.fillStyle = K.paper; ctx.fillRect(x, y, w, h); ctx.strokeStyle = K.ink; ctx.lineWidth = 2; ctx.strokeRect(x, y, w, h); }
+  const touch = () => matchMedia('(pointer: coarse)').matches;
+  // a panel is a small chamber: a wall round paper, its corners slanted outside and round inside, in the colour of who speaks
+  function plate(x, y, w, h, col, t) {
+    const c = t * 2.2, r = t * 1.9, X = x + w, Y = y + h; ctx.fillStyle = col; line([[x + c, y], [X - c, y], [X, y + c], [X, Y - c], [X - c, Y], [x + c, Y], [x, Y - c], [x, y + c]]); ctx.fill();
+    ctx.fillStyle = K.paper; ctx.beginPath(); ctx.roundRect(x + t, y + t, w - 2 * t, h - 2 * t, r); ctx.fill();
+  }
   function wrap(t, w) { const out = ['']; for (const x of t.split(' ')) { const c = out[out.length - 1], n = c ? c + ' ' + x : x; if (ctx.measureText(n).width > w && c) out.push(x); else out[out.length - 1] = n; } return out; }
   const glyphs = new Map(), glyph = (l) => { const k = l.script + l.voice; if (!glyphs.has(k)) glyphs.set(k, new Path2D(/d="([^"]*)"/.exec(G.script.svg(l.script, 0, 0, 100, '#000', l.voice))[1])); return glyphs.get(k); };
   function drawWords(ox) {
     const pw = Math.min(W - 32, 430), px = (W - pw) / 2; ctx.textAlign = 'left';
     if (mode === 'title') {                                      // the name stands on its side, as tall as the poster lets it, the words hang under it
-      const t = title(), small = Math.max(12, Math.min(16, t.col / 10.5)), body = small * 1.35; FONT(500, small, 100); const T = wrap('You are a swarm of charges. You cannot steer. You can only choose which side you are on.', t.col), foot = body * (T.length + 3.6); FONT(800, 100); const wide = ctx.measureText('QUANTA').width, size = Math.min((t.h - foot) / wide, t.col / 0.74) * 100, len = wide * size / 100, y = t.top + len;
+      const t = title(), small = Math.max(12, Math.min(16, t.col / 10.5)), body = small * 1.35; FONT(500, small, 100); const T = wrap('You are a swarm of charges. You cannot steer. You can only change sides: ' + (touch() ? 'tap.' : 'press Space.'), t.col), foot = body * (T.length + 3.6); FONT(800, 100); const wide = ctx.measureText('QUANTA').width, size = Math.min((t.h - foot) / wide, t.col / 0.74) * 100, len = wide * size / 100, y = t.top + len;
       ctx.save(); ctx.translate(t.right + size * 0.7, y); ctx.rotate(-Math.PI / 2); ctx.fillStyle = K.ink; FONT(800, size); ctx.fillText('QUANTA', -size * 0.05, 0); ctx.restore();
       let at = t.top + t.h - foot + body * 1.5; FONT(500, small, 100); ctx.fillStyle = K.ink; for (const l of T) { ctx.fillText(l, t.right, at); at += body; }
-      FONT(700, small * 0.86); ctx.fillText(matchMedia('(pointer: coarse)').matches ? 'TAP TO BEGIN' : 'PRESS SPACE', t.right, at + body * 0.5);
+      FONT(700, small * 0.86); ctx.fillText(touch() ? 'TAP TO BEGIN' : 'SPACE TO BEGIN', t.right, at + body * 0.5);
       FONT(600, 10); ctx.fillStyle = '#6F665A'; ctx.fillText(newer ? `VERSION ${newer}: TAP TO LOAD` : 'VERSION ' + Q.version, t.right, t.top + t.h);
     }
     if (mode === 'play') {
       (world.play.lines || []).forEach((l, i) => { if (said[i] == null && (l.y != null ? sim.cy < l.y : sim.t >= (l.t || 0))) said[i] = since; });
       let i = -1; said.forEach((t, k) => { if (t != null && (i < 0 || t >= said[i])) i = k; }); const l = i >= 0 && world.play.lines[i], age = l ? since - said[i] : 99;
-      if (l && age < SPEAK) {                                      // a voice: its own script, and small under it what it says; a strip along the foot of the picture
-        const b = level.box, S = scale(), sx = Math.max(0, ox + b[0] * S), sw = Math.min(W, ox + b[2] * S) - sx; FONT(600, 15, 100); const T = wrap(l.text, sw - 40), h = 50 + T.length * 19, up = Math.min(1, age / 0.18, (SPEAK - age) / 0.18), y = H - h * up, col = l.voice === 'P' ? K.P : l.voice === 'M' ? K.M : K.ink;
-        ctx.fillStyle = K.paper; ctx.fillRect(sx + 1, y, sw - 2, h); ctx.fillStyle = K.ink; ctx.fillRect(sx, y, sw, 2);
-        ctx.save(); ctx.translate(sx + 18, y + 32); ctx.scale(0.24, 0.24); ctx.fillStyle = col; ctx.fill(glyph(l)); ctx.restore();
-        ctx.fillStyle = K.ink; T.forEach((t, k) => ctx.fillText(t, sx + 20, y + 54 + k * 19));
+      if (l && age < SPEAK) {                                      // a voice: its own script, and small under it what it says
+        FONT(600, 15, 100); const T = wrap(l.text, pw - 48), h = 66 + T.length * 19, up = Math.min(1, age / 0.18, (SPEAK - age) / 0.18), y = H - (h + 14) * up, col = l.voice === 'P' ? K.P : l.voice === 'M' ? K.M : K.ink; plate(px, y, pw, h, col, 7);
+        ctx.save(); ctx.translate(px + 22, y + 40); ctx.scale(0.24, 0.24); ctx.fillStyle = col; ctx.fill(glyph(l)); ctx.restore();
+        ctx.fillStyle = K.ink; T.forEach((t, k) => ctx.fillText(t, px + 24, y + 62 + k * 19));
       }
     }
     if (mode === 'done') {
-      const won = sim.status === 'won', n = sim.home, all = world.play.startMass, y = Math.max(20, H * 0.62), rec = sim.tally.reduce((a, t) => [a[0] + t.P, a[1] + t.M], [0, 0]); plate(px, y, pw, 176);
-      ctx.fillStyle = K.ink; FONT(800, 26); ctx.fillText(won ? (n === all ? 'ALL OF YOU' : 'THROUGH') : 'TOO FEW', px + 22, y + 44);
-      FONT(500, 15, 100); const gone = [[sim.taken, 'taken'], [sim.lost, 'strayed'], [sim.broken, 'broken']].filter((x) => x[0]).map((x) => x.join(' ')).join(', '), T = won ? [`${n} of ${all} arrived in ${sim.t.toFixed(1)} s` + (best && sim.t >= best ? ` (best ${best.toFixed(1)} s)` : best ? ', your best yet' : ''), gone ? gone[0].toUpperCase() + gone.slice(1) : `On the record: ${rec[0]} as Plus, ${rec[1]} as Minus`] : wrap(world.play.lost || `${world.play.needMass} of ${all} must get through.`, pw - 44);
-      T.forEach((t, i) => ctx.fillText(t, px + 22, y + 74 + i * 21)); for (let i = 0; i < all; i++) { ctx.fillStyle = i < n ? COL(sim.q) : K.paper; ctx.strokeStyle = K.ink; ctx.lineWidth = 1; disc(px + 27 + i * Math.min(16, (pw - 50) / all), y + 118, 5); ctx.fill(); if (i >= n) ctx.stroke(); }
-      ctx.fillStyle = K.ink; FONT(700, 13); ctx.fillText(won && levels.length > 1 ? 'ON TO THE NEXT' : 'AGAIN', px + 22, y + 154);
+      const won = sim.status === 'won', n = sim.home, all = world.play.startMass, y = Math.max(20, H * 0.62), rec = sim.tally.reduce((a, t) => [a[0] + t.P, a[1] + t.M], [0, 0]); plate(px, y, pw, 184, COL(sim.q), 11);
+      ctx.fillStyle = K.ink; FONT(800, 26); ctx.fillText(won ? (n === all ? 'ALL OF YOU' : 'THROUGH') : 'TOO FEW', px + 30, y + 50);
+      FONT(500, 15, 100); const gone = [[sim.taken, 'taken'], [sim.lost, 'strayed'], [sim.broken, 'broken']].filter((x) => x[0]).map((x) => x.join(' ')).join(', '), T = won ? [`${n} of ${all} arrived in ${sim.t.toFixed(1)} s` + (best && sim.t >= best ? ` (best ${best.toFixed(1)} s)` : best ? ', your best yet' : ''), gone ? gone[0].toUpperCase() + gone.slice(1) : `On the record: ${rec[0]} as Plus, ${rec[1]} as Minus`] : wrap(world.play.lost || `${world.play.needMass} of ${all} must get through.`, pw - 60);
+      T.forEach((t, i) => ctx.fillText(t, px + 30, y + 80 + i * 21)); for (let i = 0; i < all; i++) { ctx.fillStyle = i < n ? COL(sim.q) : K.paper; ctx.strokeStyle = K.ink; ctx.lineWidth = 1; disc(px + 35 + i * Math.min(16, (pw - 66) / all), y + 124, 5); ctx.fill(); if (i >= n) ctx.stroke(); }
+      ctx.fillStyle = K.ink; FONT(700, 13); ctx.fillText(won && levels.length > 1 ? 'ON TO THE NEXT' : 'AGAIN', px + 30, y + 160);
     }
     // sound, top right: a disc, crossed out when off
     ctx.fillStyle = K.paper; if (mode !== 'title') { disc(W - 28, 28, 13); ctx.fill(); } ctx.strokeStyle = ctx.fillStyle = K.ink; ctx.lineWidth = 2; disc(W - 28, 28, 7); if (Q.audio.muted) { ctx.stroke(); ctx.beginPath(); ctx.moveTo(W - 38, 38); ctx.lineTo(W - 18, 18); ctx.stroke(); } else ctx.fill();

@@ -343,13 +343,27 @@
     return out;
   };
 
-  /* A conduit: on each side, a gap and a thin wall, both measured from the flow's own edge on that side (true offsets, so the
-   * skin keeps its thickness through every bend and width step). Next to an open stretch the skin wraps the bend, and if the open
+  /* The far side of a conduit's thin wall. Its near side follows the flow's edge; at a bend the far side gets the other treatment (round
+   * against slanted), as on any wall, and the black gathers between them. near: the near side; base: how far from the flow's line the
+   * near side lies on its straights, per segment, away: which way (+ right). */
+  function skinBack(V, base, away, near, letters) {
+    const N = offset(V, base.map((b) => away * b)), F = offset(V, base.map((b) => away * (b + C.CTW))), out = [F[0]];
+    for (let i = 1; i < V.length - 1; i++) {
+      const turn = turnAt(V, i), h = Math.abs(turn) / 2, a = unit(sub(V[i], V[i - 1])), b = unit(sub(V[i + 1], V[i])); if (h < 1e-4) { out.push(F[i]); continue; }
+      const outside = Math.sign(turn) !== away, m = C.CTW / Math.cos(h), cut = G.distToPolyline(N[i], near), deep = Math.max(0.05, outside ? cut + m - 1.45 * m : cut - m + 1.45 * m), slant = letters[i - 1] === 'R';
+      const room = 0.48 * Math.min(len(sub(F[i], F[i - 1])), len(sub(F[i + 1], F[i]))), t = Math.min(room, slant ? deep / Math.sin(h) : deep / (1 / Math.cos(h) - 1) * Math.tan(h)), A = sub(F[i], mul(a, t)), r = t / Math.tan(h);
+      if (slant) out.push(A, add(F[i], mul(b, t)));
+      else { const c = add(A, mul(rnorm(a), Math.sign(turn) * r)), a0 = Math.atan2(A[1] - c[1], A[0] - c[0]), n = 10; for (let k = 0; k <= n; k++) out.push([c[0] + r * Math.cos(a0 + turn * k / n), c[1] + r * Math.sin(a0 + turn * k / n)]); }
+    }
+    out.push(F[F.length - 1]); return out;
+  }
+
+  /* A conduit: on each side, a gap and a thin wall. The wall's near side keeps the gap from the flow's own edge everywhere. Next to an open stretch the skin wraps the bend, and if the open
    * stretch then passes through a main wall (the flow crossing into a tunnel) it runs on until it comes out of that wall, so it
    * ends flush with the wall's face. walls: the floor's walls (optional). */
   G.conduitShapes = (flow, walls = [], items = []) => {
     const V = flow.pts, cs = flow.corners || [], side = flow.side || 1, ws = G.flowWidths(flow), n = V.length - 1, out = [];
-    const cond = V.slice(1).map((_, i) => (flow.conduit && flow.conduit[i]) || 'both');
+    const cond = V.slice(1).map((_, i) => ((flow.conduit && flow.conduit[i]) || 'both').replace('-open', ''));
     const runs = (want) => { const r = []; let s = -1; for (let i = 0; i <= n; i++) { const on = i < n && (cond[i] === 'both' || cond[i] === want); if (on && s < 0) s = i; if (!on && s >= 0) { r.push([s, i - 1]); s = -1; } } return r; };
     const shapes = walls.filter((w) => w.pts && w.pts.length > 1).map((w) => { const P = G.wallShape(w); const xs = P.map((p) => p[0]), ys = P.map((p) => p[1]); return { P, bb: [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)] }; });
     const inWall = (p) => shapes.some(({ P, bb }) => p[0] >= bb[0] && p[0] <= bb[2] && p[1] >= bb[1] && p[1] <= bb[3] && G.inside(p, P));
@@ -374,12 +388,19 @@
         const wrap0 = a > 0 ? st[a - 1][1] : st[a][0], wrap1 = b < n - 1 ? st[b + 1][0] : st[b][1];
         const P = E.slice(ext0, ext1 + 1);
         if (P.length < 2) continue;
+        const near = offsetLine(P, away * C.GAP), v0 = a > 0 ? a - 1 : a, v1 = b < n - 1 ? b + 1 : b, cor = cs.slice(v0, v1).map((c) => (k === 'outer' ? c.outer || 'S' : c.inner || 'R'));
+        const back = skinBack(V.slice(v0, v1 + 2), ws.slice(v0, v1 + 1).map((w) => (k === 'outer' ? w : 0) + C.GAP), away, near, cor);
+        // wrapping a bend into an open stretch, both sides end square across, where the longer of their two corners ends
+        const endCut = (to, dir, Q) => {
+          const i = dir > 0 ? b + 1 : a - 1, u = unit(sub(V[dir > 0 ? i + 1 : i], V[dir > 0 ? i : i + 1])), F = back, end = Q[dir > 0 ? Q.length - 1 : 0], corner = F[dir > 0 ? F.length - 2 : 1];
+          const reach = Math.max(dot(E[to], u), dot(corner, u)); return Math.max(0, dot(end, u) - reach);
+        };
         const skin = (d) => {
-          const Q = offsetLine(P, away * d), L = plLen(Q), at = (i) => plProj(Q, add(E[i], mul(rnorm(unit(sub(E[Math.min(i + 1, E.length - 1)], E[Math.max(i - 1, 0)]))), away * d)));
+          const Q = d > C.GAP ? back : near, L = plLen(Q), at = (i) => plProj(Q, add(E[i], mul(rnorm(unit(sub(E[Math.min(i + 1, E.length - 1)], E[Math.max(i - 1, 0)]))), away * d)));
           let s0 = 0, s1 = L;
           // look for the way out of a wall from where the bend begins (a crossing often happens inside the bend); none: wrap the bend
-          if (b < n - 1) { const x = exitAt(Q, at(st[b][1]), L); s1 = x !== null ? x : at(wrap1); }
-          if (a > 0) { const x = exitAt(Q, at(st[a][0]), 0); s0 = x !== null ? x : at(wrap0); }
+          if (b < n - 1) { const x = exitAt(Q, at(st[b][1]), L); s1 = x !== null ? x : L - endCut(wrap1, 1, Q); }
+          if (a > 0) { const x = exitAt(Q, at(st[a][0]), 0); s0 = x !== null ? x : endCut(wrap0, -1, Q); }
           return plCut(Q, s0, s1);
         };
         out.push(ring(skin(C.GAP), skin(C.GAP + C.CTW)));

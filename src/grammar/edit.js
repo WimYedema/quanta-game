@@ -130,7 +130,7 @@
 
   // ------------------------------------------------------------------ connection points
   // the two sides of each opening of a checkpoint, where a channel's faces arrive
-  E.jambs = (cp) => { const r = (cp.d || 12) / 2, out = []; for (const e of cp.entries || []) { const a = e * Math.PI / 180, u = [Math.cos(a), Math.sin(a)], n = [-u[1], u[0]]; for (const k of [-1.5, 1.5]) out.push(r6([cp.x + u[0] * r + n[0] * k, cp.y + u[1] * r + n[1] * k])); } return out; };
+  E.jambs = (cp) => { const r = (cp.d || 12) / 2, h = (cp.entry || 3) / 2, out = []; for (const e of cp.entries || []) { const a = e * Math.PI / 180, u = [Math.cos(a), Math.sin(a)], n = [-u[1], u[0]]; for (const k of [-h, h]) out.push(r6([cp.x + u[0] * r + n[0] * k, cp.y + u[1] * r + n[1] * k])); } return out; };
   // where a wall's end can connect: ends of walls and sides of checkpoint openings; except: { id, end } being moved
   E.wallPoints = (floor, except = {}) => {
     const out = [];
