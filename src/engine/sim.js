@@ -29,7 +29,7 @@
     DRAG: 0.2,                                // coasting slows down, 1/s
     KEEP: 0.9, BOUNCE: 0.25, HARD: 19,        // 4: walls: how much of the speed a glancing hit keeps by turning along the wall, bounce, and the speed that breaks off a quarter (g/s)
     TEMPO: 320 / 3,                           // beats a minute: the one clock. Levels give the speed of their flows at 320 / 3, and all of it speeds up along
-    CUR: 8, GAIN: 0.45, RUSH: 11,             // 5: the glide the current brings you to (g/s), how much of what is missing a kick gives, the rush on top of it that is gone in a moment (g/s)
+    CUR: 8, GAIN: 0.45, RUSH: 11,             // 5: the glide the current brings you to (g/s; a current can have its own), how much of what is missing a kick gives, the rush on top of it that is gone in a moment (g/s)
     HIT: 0.05, EBB: 0.11,                     //    how long a kick takes, how fast the rush ebbs away (s)
     STEP: 6, GAP: 18, REACH: 7, FAR: 0.25,    //    the lines: how far they go in a beat, how far they are apart, how far in front of one the kick is strong (g), and what is left of it far away
     STEER: 0.65, MID: 4,                      //    how much of a bend it turns you along, and the pull back from its edge to the middle (g/s²)
@@ -62,13 +62,13 @@
     return soft ? clamp(0.5 - d / (2 * soft), 0, 1) : d < 0 ? 1 : 0;
   }
   const beat = () => 60 / C.TEMPO, pace = () => C.TEMPO * 3 / 320;
-  // 5: where (x, y) is in the current: s along it, r off the middle (0..1), u the way it runs, n the way to the middle
+  // 5: where (x, y) is in the current: s along it, r off the middle (0..1), u the way it runs, n the way to the middle, glide what it brings you to
   function water(W, x, y) {
     let best = null, bd = Infinity;
     for (const c of W.currents) for (const p of c.pieces) {
       const rx = x - p.a[0], ry = y - p.a[1], al = rx * p.u[0] + ry * p.u[1]; if ((al < 0 && p.first) || (al > p.len && p.last)) continue;      // it is open at its two ends only
       const k = clamp(al, 0, p.len), dx = p.a[0] + p.u[0] * k - x, dy = p.a[1] + p.u[1] * k - y, d = hyp(dx, dy);
-      if (d < bd && d < p.half) { bd = d; best = { s: p.s0 + k, r: d / p.half, u: p.u, n: d > 1e-6 ? [dx / d, dy / d] : [0, 0] }; }
+      if (d < bd && d < p.half) { bd = d; best = { s: p.s0 + k, r: d / p.half, u: p.u, n: d > 1e-6 ? [dx / d, dy / d] : [0, 0], glide: c.glide || C.CUR }; }
     }
     return best;
   }
@@ -79,7 +79,7 @@
     const c = W.currents.length && !p.home ? water(W, p.x, p.y) : null; if (!c) { p.bed = null; p.rush = p.kick = p.left = 0; return [0, 0]; }
     if (p.bed) { const a = C.STEER * Math.atan2(p.bed[0] * c.u[1] - p.bed[1] * c.u[0], p.bed[0] * c.u[0] + p.bed[1] * c.u[1]), co = Math.cos(a), si = Math.sin(a), x = p.vx * co - p.vy * si; p.vy = p.vx * si + p.vy * co; p.vx = x; }
     p.bed = c.u; const al = p.vx * c.u[0] + p.vy * c.u[1]; let push = 0;
-    if (n != null) { const w = crest(c.s, n); p.kick = w * C.RUSH; p.gain = w * C.GAIN * Math.max(0, C.CUR - (al - p.rush)); p.left = 1; }
+    if (n != null) { const w = crest(c.s, n); p.kick = w * C.RUSH; p.gain = w * C.GAIN * Math.max(0, c.glide - (al - p.rush)); p.left = 1; }
     if (p.left > 0) { const k = Math.min(p.left, h / C.HIT); p.left -= k; push = k * (p.kick + p.gain); p.rush += k * p.kick; }
     else { const off = p.rush * (1 - Math.exp(-h / C.EBB)); p.rush -= off; push = -Math.min(off, Math.max(0, al)); }      // the rush is taken back; it never turns you round
     p.vx += push * c.u[0]; p.vy += push * c.u[1]; const m = C.MID * c.r * c.r * c.r; return [m * c.n[0], m * c.n[1]];

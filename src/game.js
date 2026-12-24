@@ -20,7 +20,7 @@
     if (on) {
       const next = Q.world(levels[i].level), g = world.goal, dx = next.from ? next.from.x - g.x : 0, dy = next.from ? next.from.y - g.y : 0, P = sim.parts.filter((p) => p.home);
       carry = P.map((p) => ({ x: next.from ? p.x + dx : next.start[0] + p.x - g.x, y: next.from ? p.y + dy : next.start[1] + p.y - g.y, m: p.m }));
-      if (next.from) { before = { still, dx, dy, box: level.box, all: many() }; cam.x += dx; cam.y += dy; }
+      if (next.from) { before = { still, dx, dy, box: level.box, all: many(), way: (exit().entries || [90])[0] }; cam.x += dx; cam.y += dy; }
     }
     at = i; level = levels[i].level; world = Q.world(level); bands = floor().flows.filter((f) => f.pts.length > 1 && f.colour !== 'A').map((f) => ({ f, clip: new Path2D(G.render.path(G.flowShape(f))), band: G.pulseBand(f) }));
     begin(); if (!before) Object.assign(cam, mode === 'title' ? wide() : aim()); draw();
@@ -29,7 +29,7 @@
   const many = () => (carry ? carry.length : world.play.startMass), exit = () => { const g = world.goal; return g && floor().items.find((i) => i.type === 'checkpoint' && i.count && i.x === g.x && i.y === g.y); };
   // the next level begins in the chamber you are in: the gate opens by itself, no panel comes between
   const onward = () => sim.status === 'won' && levels[at + 1] && !!Q.world(levels[at + 1].level).from;
-  function begin() { sim = S.create(world, (Math.random() * 1e9) | 0, carry); ghosts = []; said = []; since = 0; }
+  function begin() { sim = S.create(world, (Math.random() * 1e9) | 0, carry); ghosts = []; said = []; since = 0; look = -1; }
   function resize() { D = Math.min(window.devicePixelRatio || 1, 2); W = innerWidth; H = innerHeight; cv.width = W * D; cv.height = H * D; const b = level ? level.box : [0, 0, 32, 70]; s = Math.min(W / (Math.min(LANE, b[2] - b[0]) + 0.5), H / 44, 30); if (mode === 'title' && level) Object.assign(cam, wide()); }
   // the still picture, drawn again when the size changes; sharp at the nearest the camera comes, as far as a phone can hold it
   const stills = new Map();
@@ -76,9 +76,16 @@
     const A = of(L[i - 1]), B = of(L[i]), u = soft((L[i - 1].y - y) / (L[i - 1].y - L[i].y)); return { x: mix(A.x, B.x, u), z: A.z * Math.pow(B.z / A.z, u) };
   }
   const inside = (c, a, b, half) => (b - a <= 2 * half ? (a + b) / 2 : Math.max(a + half, Math.min(b - half, c)));
+  // where the way goes on: -1 up, 1 down, 0 across. The camera leaves room on that side, also where the current takes you back down
+  let look = -1;
+  function lookAlong(dt) {
+    let near = 5, to = look;
+    for (const c of world.currents) { const s = G.plProj(c.line, [sim.cx, sim.cy]), p = G.plAt(c.line, s), d = Math.hypot(p[0] - sim.cx, p[1] - sim.cy); if (d < near) { const a = G.plAt(c.line, s - 3), b = G.plAt(c.line, s + 3); near = d; to = Math.max(-1, Math.min(1, 1.5 * (b[1] - a[1]) / (Math.hypot(b[0] - a[0], b[1] - a[1]) || 1))); } }
+    look += (to - look) * (1 - Math.exp(-dt * 2.2));
+  }
   function aim() {
     const [x0, y0, x1, y1] = level.box, g = world.goal, home = g && sim.home, k = shotAt(home ? g.y : sim.cy), hh = H / (2 * s * k.z), hw = W / (2 * s * k.z);
-    const y = home ? g.y + hh * 0.16 : sim.cy - hh * 0.32 - Math.max(-8, Math.min(6, (sim.ry - sim.vy) * 0.3));
+    const y = home ? g.y + hh * 0.16 : sim.cy + look * hh * 0.32 - Math.max(-8, Math.min(6, (sim.ry - sim.vy) * 0.3));
     return { x: inside(k.x, x0 - 0.25, x1 + 0.25, hw), y: inside(y, y0 - 1, (before ? before.box[3] + before.dy : y1) + 1, hh), z: k.z };
   }
   // the title's layout in pixels: the level as a poster, a column of words beside it
@@ -106,6 +113,7 @@
       for (const p of sim.parts) if (q0.get(p.id) !== p.q) p.turned = 0.24;                       // the old colour slides out from behind
       for (const e of sim.events) if (['lost', 'taken', 'broken'].includes(e.k)) ghosts.push({ x: e.x, y: e.y, q: e.q, t: 0, taken: e.k === 'taken' });
       if (sim.status !== 'play') { mode = 'done'; since = 0; took = sim.t; keep(); gate = onward(); }
+      lookAlong(dt);
     } else if (mode === 'title') sim.t += dt * time; else if (mode === 'dive') diving(dt); else if (sim.status === 'won') { sim.status = 'play'; sim.enough = Infinity; S.step(sim, dt); sim.status = 'won'; }
     if (mode === 'done' && gate && since > GATE) { gate = false; open(at + 1, true); mode = 'play'; }
     Q.audio.frame(sim, mode === 'play');
@@ -156,7 +164,7 @@
   function drawDoor() {
     const c = world.from, u = soft(Math.min(1, Math.max(0, sim.t / 0.6))); if (!c || u >= 1) return; const h = (c.entry || 3) / 2, r = (c.d || 12) / 2, e = Math.sqrt(r * r - h * h), up = Math.sin((c.entries[0] || 0) * Math.PI / 180) < 0 ? -1 : 1, w = h * (1 - u);
     ctx.fillStyle = K.ink; const a = c.y + up * e, b = c.y + up * (r + 2.4); for (const x of [c.x - h, c.x + h - w]) ctx.fillRect(x, Math.min(a, b), w, Math.abs(b - a));
-    if (before) { ctx.fillStyle = K.paper; ctx.fillRect(c.x - w, Math.min(c.y - up * e, c.y - up * 19), 2 * w, 19 - e); }
+    if (before) { ctx.save(); ctx.translate(c.x, c.y); ctx.rotate((before.way - 90) * Math.PI / 180); ctx.fillStyle = K.paper; ctx.fillRect(-w, e, 2 * w, 19 - e); ctx.restore(); }
   }
   const onBlack = (x, y) => floor().items.some((i) => i.type === 'mass' && G.inside([x, y], i.pts));
   // what a flow has counted, in the record's small print beside it
@@ -222,7 +230,7 @@
     else levels = await Q.levels.load();
     if (!levels.length) throw new Error('there is no level to play');
   } catch (e) { const el = document.getElementById('oops'); el.hidden = false; el.textContent = location.protocol === 'file:' ? 'The game reads its levels from files, so it needs a web server: run "npm start" and open the address it gives.' : 'The game could not start: ' + e.message; return; }
-  window.QuantaGame = { get sim() { return sim; }, get mode() { return mode; }, get world() { return world; }, get flows() { return bands.map((b) => b.f); }, get time() { return time; }, set time(v) { time = v; }, set overlay(f) { overlay = f; }, press };       // for developer mode and the headless checks
+  window.QuantaGame = { get sim() { return sim; }, get mode() { return mode; }, get world() { return world; }, get level() { return level; }, get flows() { return bands.map((b) => b.f); }, get time() { return time; }, set time(v) { time = v; }, set overlay(f) { overlay = f; }, press };       // for developer mode and the headless checks
   open(Math.max(0, levels.findIndex((l) => l.id === ask.get('level')))); resize(); if (ask.has('play')) { mode = 'play'; Object.assign(cam, aim()); }
   if (document.fonts && document.fonts.load) document.fonts.load('800 20px Archivo').catch(() => {});
   if (location.protocol !== 'file:') fetch('src/version.js?t=' + Date.now(), { cache: 'no-store' }).then((r) => r.text()).then((t) => { const m = /version: '([^']+)'/.exec(t); newer = m && m[1] !== Q.version ? m[1] : null; }).catch(() => {});
