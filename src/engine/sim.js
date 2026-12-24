@@ -5,7 +5,8 @@
  *  1. Charge: every bit of open flow pulls the opposite charge and pushes its own, less with distance. One law for all of it.
  *  2. Touch: a particle that touches the opposite charge is taken, at once. Paper between two pulses has no charge and takes nothing.
  *  3. The swarm: neighbours hold together loosely and keep some air between them, more between equal charges. It spreads, and it can tear.
- *  4. Walls stop you, rub, and break what hits them too hard. Nothing else slows you down much.
+ *  4. Walls are slippery: they stop what comes straight at them, turn what comes in at an angle, and break what hits them too hard.
+ *     Nothing else slows you down much.
  * There is no code for a situation (a tunnel, a crossing, a way in or out): if one plays badly, change the level or a constant below.
  * The swarm comes from the proof of concept (branch legacy-poc, src/sim.js; 20 px there is 1g here). Wim tuned charge, hold and
  * drag in developer mode, for waves you can surf.
@@ -24,7 +25,7 @@
     FRAY: 5.5, STRAY: 10,                     //    beyond the first the whole lets go of a particle, beyond the second it is on its own (g)
     FADE: 3, DRIFT: 10, STILL: 1.5,           //    a stray that lies still fades in this time (s), one that moves lasts so much longer; what counts as still (g/s)
     DRAG: 0.2,                                // coasting slows down, 1/s
-    RUB: 0.5, BOUNCE: 0.25, HARD: 19,         // 4: walls: friction, bounce, and the speed that breaks off a quarter (g/s)
+    KEEP: 0.9, BOUNCE: 0.25, HARD: 19,        // 4: walls: how much of the speed a glancing hit keeps by turning along the wall, bounce, and the speed that breaks off a quarter (g/s)
     TURN: 0.35,                               // changing sides runs through the swarm particle by particle, within this time (s)
     LINGER: 2.5, REST: 2.2,                   // the exit waits this long for stragglers; those who are in come to rest
   };
@@ -117,8 +118,9 @@
     }
     const d = Math.sqrt(bd); if ((!inside && d >= r) || d < 1e-9) return;
     const k = inside ? -1 : 1, nx = k * (p.x - qx) / d, ny = k * (p.y - qy) / d, pen = inside ? r + d : r - d; p.x += nx * pen; p.y += ny * pen;
-    const vn = p.vx * nx + p.vy * ny; if (vn >= 0) return; const e = -vn < 1.25 ? 0 : C.BOUNCE; p.vx -= (1 + e) * vn * nx; p.vy -= (1 + e) * vn * ny;
-    const vt = p.vy * nx - p.vx * ny, rub = clamp(vt, C.RUB * (1 + e) * vn, -C.RUB * (1 + e) * vn); p.vx += rub * ny; p.vy -= rub * nx;
+    const v = hyp(p.vx, p.vy), vn = p.vx * nx + p.vy * ny; if (vn >= 0) return; const e = -vn < 1.25 ? 0 : C.BOUNCE; p.vx -= (1 + e) * vn * nx; p.vy -= (1 + e) * vn * ny;
+    // what the bounce took comes back along the wall: all of KEEP for a glancing hit (up to some 50°), nothing for one nearly straight on
+    const vt = p.vy * nx - p.vx * ny, al = Math.abs(vt), turned = C.KEEP * clamp((al / v - 0.2) / 0.4, 0, 1), more = Math.sign(vt) * turned * (Math.sqrt(Math.max(0, v * v - e * e * vn * vn)) - al); p.vx -= more * ny; p.vy += more * nx;
     if (-vn > 6) sim.events.push({ k: 'hit', x: p.x, y: p.y, v: -vn }); if (-vn > C.HARD && (p.m *= 0.75) < 0.4) p.gone = 'broken';
   }
 

@@ -8,7 +8,7 @@ What happens to the swarm follows from what is around it: charge, mass and walls
 
 Worth knowing when making a level (with the charge Wim tuned, and pulses of 12g on, 42g off, 16 g/s, 2g wide, behind the walls):
 
-- **Its own charge surfs a wave:** there is a place some 20 to 25g ahead of the pulse where push and drag balance, and it is stable. Fall back and the push grows. It swings around that place for some ten seconds or more before it settles.
+- **Its own charge surfs a wave:** there is a place some 20 to 25g ahead of the pulse where push and drag balance, and it is stable. Fall back and the push grows. It swings around that place for half a minute or so before it settles: slippery walls hardly damp it.
 - **The opposite charge does not:** behind the pulse the balance is unstable. It catches up with the charge, and beside the charge the pull goes sideways, into the wall. Good for a start from rest or a short pull, not for a long ride.
 - From rest, a wave rolls over its own charge. So: be pulled off, then change and surf.
 - A swarm that gets faster than the pulses overtakes one, and is then pulled or pushed back by it. Heavier particles do so less.
@@ -25,7 +25,7 @@ Tune in developer mode (key D in the game): decay, strength and reach are consta
 
 Worth knowing for a relay (one colour's waves hand you over to the other's): the waves beyond a crossing push back whoever is not yet in the other colour, so a thin crossing leaves a swarm that does nothing hanging before it. At 2g wide it takes them.
 
-Bends cost speed: the swarm scrapes along the walls, and a 45° bend taken by gliding alone eats more than half of it (16 g/s in, 6 out), a square one or an S more. Put a crossing just before the bend, so it throws the swarm in, and let the other colour's waves begin right after it. Time the waves for those who come from the level before (they lie some 3g behind the start), not only for a fresh swarm, and at the game's own step: at half the steps the same level can seem to run without a stall.
+Bends need no charge: walls are slippery, so a swarm that glides in at 16 g/s comes out of a 45° bend, a square one or a U-turn at some 11 g/s (`KEEP` in `sim.js`). Only what hits a wall nearly straight on stops. Nothing keeps a swarm going for ever, though: without charge it glides some 80g at most, bends or not. Time the waves for those who come from the level before (they lie some 3g behind the start), not only for a fresh swarm, and at the game's own step: at half the steps the same level can seem to run without a stall.
 
 **Not yet**, roughly in the order the levels will want them:
 

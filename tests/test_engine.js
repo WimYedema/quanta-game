@@ -56,8 +56,8 @@ console.log('the rules of play');
   const m = run(make({ flows: behind }), 6); ok(m.parts.length === 12 && m.cy < 60 && Math.abs(-m.vy - 9) < 4, `pulses behind the walls carry the opposite charge along, and cannot take it (${(90 - m.cy).toFixed(0)} g in 6 s)`);
   const still = run(make({ y: 50, flows: behind.map((f) => Object.assign({}, f, { pulse: undefined })) }), 6); ok(Math.abs(still.cy - 50) < 4, 'charge without pulses carries nobody');
   { // a wave (12g on, 42g off, 16 g/s) in a long tunnel: blue settles ahead of it and stays there. Counted from the pulse behind it to the next, 0..54
-    const end = 800, lv = make({ y: end - 20, play: { startState: 'P' }, flows: [[9 + 2 / 3, 1], [22 + 1 / 3, -1]].map(([x, side]) => flow([[x, end], [x, 0]], side, { pulse: { on: 12, off: 42 }, speed: 16 })) }); lv.box = [0, 0, 32, end]; for (const w of lv.floors[0].walls) w.pts[0][1] = end;
-    const s = S.create(Q.world(lv), 1); for (const p of s.parts) p.vy = -16; const at = () => ((((end - s.cy) - 16 * s.t - 6) % 54) + 54) % 54, seen = []; for (let i = 0; i < 40; i++) { S.step(s, 1); if (i > 31) seen.push(at()); }
+    const end = 1400, lv = make({ y: end - 20, play: { startState: 'P' }, flows: [[9 + 2 / 3, 1], [22 + 1 / 3, -1]].map(([x, side]) => flow([[x, end], [x, 0]], side, { pulse: { on: 12, off: 42 }, speed: 16 })) }); lv.box = [0, 0, 32, end]; for (const w of lv.floors[0].walls) w.pts[0][1] = end;
+    const s = S.create(Q.world(lv), 1); for (const p of s.parts) p.vy = -16; const at = () => ((((end - s.cy) - 16 * s.t - 6) % 54) + 54) % 54, seen = []; for (let i = 0; i < 70; i++) { S.step(s, 1); if (i > 61) seen.push(at()); }
     ok(Math.min(...seen) > 8 && Math.max(...seen) - Math.min(...seen) < 8 && Math.abs(-s.vy - 16) < 3, `a swarm of the wave's own charge surfs ahead of it, and stays there (${seen.map((x) => x.toFixed(0)).join(', ')} g ahead)`);
   }
   const flying = (q, y, v, w = 1) => { const s = S.create(Q.world(make({ flows: [Object.assign({}, cross, { widths: [w] })], y, play: { startState: q } })), 1); for (const p of s.parts) p.vy = v; return s; }, go = (s, secs) => { S.step(s, secs); return s; };
@@ -67,6 +67,12 @@ console.log('the rules of play');
   const wide = (q) => { const s = run(make({ open: true, play: { startState: q, startMass: 18 } }), 4); return s.parts.reduce((a, p) => a + Math.hypot(p.x - s.cx, p.y - s.cy), 0) / 18; }; ok(wide('M') > 0.9 && wide('M') < 3, `left alone the swarm keeps together, loosely (${wide('M').toFixed(1)} g wide)`);
   const mix = S.create(Q.world(make({ open: true })), 1); S.turn(mix); S.step(mix, 0.12); const n = mix.parts.filter((p) => p.q > 0).length; ok(n > 0 && n < 12, 'it changes sides particle by particle');
   const st = run(make({ open: true }), 1); st.parts[0].y -= 14; S.step(st, 4); ok(st.lost === 1 && st.parts.length === 11, 'a particle that is too far away and lies still fades');
+  // a wall turns what comes in at an angle, and stops what comes straight at it: one particle against the right wall
+  const against = (vx, vy) => { const s = S.create(Q.world(make({ play: { startMass: 1 } })), 1), p = s.parts[0]; p.vx = vx; p.vy = vy; S.step(s, 0.5); return Math.hypot(p.vx, p.vy); };
+  ok(against(9, -9) > 10.5 && against(12.7, 0) < 4, `a wall hit at 45° keeps most of the speed, one hit straight on does not (${against(9, -9).toFixed(1)} and ${against(12.7, 0).toFixed(1)} of 12.7)`);
+  // a bend without any charge: in at 16 g/s, and still moving well behind it
+  const bend = (h, r) => ({ id: 'b' + h, pts: h < 0 ? [[13, 100], [13, 47], [60, 47]] : [[19, 100], [19, 53], [60, 53]], weight: 'std', side: h, corners: [{ R: r, face: 'R', back: 'S' }] }), lb = make({ y: 75, play: { startState: 'P' } }); lb.floors[0].walls = [bend(-1, 8), bend(1, 4)];
+  const br = S.create(Q.world(lb), 1); for (const p of br.parts) p.vy = -16; while (br.cx < 40 && br.t < 10) S.step(br, 1 / 60); const out = Math.hypot(br.vx, br.vy); ok(br.cx >= 40 && br.parts.length === 12 && out > 9, `a square bend without charge costs little pace (16 g/s in, ${out.toFixed(1)} out)`);
   const hard = flying('M', 90, 0); for (const p of hard.parts) p.vx = 40; S.step(hard, 0.3); ok(hard.parts.some((p) => p.m < 1), 'a hard impact breaks something off');
   const a = run(make({ flows: [...behind, cross] }), 5, [[3, 1]]), b = run(make({ flows: [...behind, cross] }), 5, [[3, 1]]); ok(JSON.stringify(a.parts) === JSON.stringify(b.parts), 'the same moves give the same run');
   // no way through a wall, however fast: throw swarms about in the sample and in the first level

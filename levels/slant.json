@@ -7,7 +7,7 @@
     "startState": "P",
     "startMass": 18,
     "needMass": 9,
-    "plan": [[3.6, "M"], [7, "P"]],
+    "plan": [[3.4, "M"], [5.8, "P"]],
     "lost": "A crossing takes the other colour. Be orange before the orange flow, and blue before the blue one.",
     "shots": [{ "y": 120, "zoom": 1.4 }, { "y": 98, "zoom": 1 }, { "y": 32, "zoom": 1 }, { "y": 18, "zoom": 1.1 }]
   },
