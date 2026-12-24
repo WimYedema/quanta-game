@@ -1,6 +1,6 @@
 {
   "name": "quanta-game",
-  "version": "0.20.0",
+  "version": "0.20.1",
   "private": true,
   "description": "A browser game about a swarm of charges that cannot steer, only choose a side.",
   "scripts": {

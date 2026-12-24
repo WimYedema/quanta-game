@@ -4,12 +4,13 @@
 (async function () {
   'use strict';
   const Q = window.Quanta, G = window.QuantaGrammar, S = Q.sim, K = G.C.COL, DESK = '#DDD2BC', cv = document.getElementById('c'), ctx = cv.getContext('2d'), ask = new URLSearchParams(location.search);
+  const GATE = 1.2;                                              // seconds from the last arrival until the way on opens
   const SPEAK = 3.6;                                             // seconds a voice stays
   const FONT = (w, s, x = 125) => { ctx.font = `${w} ${s}px Archivo, system-ui, sans-serif`; if ('fontStretch' in ctx) ctx.fontStretch = x > 112 ? 'expanded' : 'normal'; };
   const COL = (q) => (q > 0 ? K.P : K.M), line = (P) => { ctx.beginPath(); P.forEach((p, i) => (i ? ctx.lineTo(p[0], p[1]) : ctx.moveTo(p[0], p[1]))); };
   let W = 0, H = 0, D = 1, s = 12, still = null, carry = null, before = null, sim, world, level, bands = [], levels = [], at = 0;
   const cam = { x: 16, y: 0, z: 1 };                               // what the camera looks at: the middle of the picture in g, and the zoom (1: the level fills the width)
-  let from = null, mode = 'title', time = 1, overlay = null, ghosts = [], said = [], ring = 0, since = 0, newer = null, took = 0, counted = 0, landed = -1e9;
+  let from = null, mode = 'title', time = 1, overlay = null, ghosts = [], said = [], ring = 0, since = 0, newer = null, took = 0, gate = false, counted = 0, landed = -1e9;
 
   // ------------------------------------------------------------------ the level
   // on: come from the level before. Its last chamber is the first of this one: the swarm, the camera and the picture stay where they are
@@ -25,6 +26,8 @@
   }
   const floorOf = (lv) => lv.floors.find((f) => f.items.some((i) => i.type === 'start')) || lv.floors[0], floor = () => floorOf(level);
   const many = () => (carry ? carry.length : world.play.startMass), exit = () => { const g = world.goal; return g && floor().items.find((i) => i.type === 'checkpoint' && i.count && i.x === g.x && i.y === g.y); };
+  // the next level begins in the chamber you are in: the gate opens by itself, no panel comes between
+  const onward = () => sim.status === 'won' && levels[at + 1] && !!Q.world(levels[at + 1].level).from;
   function begin() { sim = S.create(world, (Math.random() * 1e9) | 0, carry); ghosts = []; said = []; since = 0; }
   function resize() { D = Math.min(window.devicePixelRatio || 1, 2); W = innerWidth; H = innerHeight; cv.width = W * D; cv.height = H * D; const b = level ? level.box : [0, 0, 32, 70]; s = Math.min(W / (b[2] - b[0] + 0.5), H / 44, 30); if (mode === 'title' && level) Object.assign(cam, wide()); }
   // the still picture, drawn again when the size changes; sharp at the nearest the camera comes, as far as a phone can hold it
@@ -46,7 +49,7 @@
     Q.audio.start();
     if (mode === 'title') { dive(); return; }
     if (mode === 'dive') { from.u = 1; return; }
-    if (mode === 'done') { if (since < 0.6) return; mode = 'play'; if (sim.status !== 'won') begin(); else if (levels[at + 1]) open(at + 1, true); else open(0); return; }
+    if (mode === 'done') { if (since < 0.6 || gate) return; mode = 'play'; if (sim.status !== 'won') begin(); else if (levels[at + 1]) open(at + 1, true); else open(0); return; }
     if (S.turn(sim)) { ring = 1; hush(); for (const p of sim.parts) p.was = p.q; }
   }
   function hush() { said = said.map((t) => (t == null ? t : Math.min(t, since - SPEAK + 0.18))); }      // you have answered: the voice goes
@@ -54,8 +57,8 @@
   addEventListener('keydown', (e) => {
     if (e.ctrlKey || e.metaKey || e.altKey || e.repeat || /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName)) return; const k = e.key.toLowerCase();
     if (k === ' ' || k === 'enter') { e.preventDefault(); press(); } else if ((k === 'arrowup' || k === 'w' || k === 'arrowdown' || k === 's') && mode === 'play') { e.preventDefault(); if (S.turn(sim, k === 'arrowup' || k === 'w' ? 1 : -1)) { ring = 1; hush(); } }
-    else if (k === 'r') { begin(); mode = 'play'; } else if (k === 'd') Q.dev.toggle(); else if (k === 'm') Q.audio.mute(!Q.audio.muted);
-    else if (k === 'escape') { if (ask.has('play')) location.href = 'editor.html'; else { mode = 'title'; before = null; begin(); Object.assign(cam, wide()); } }
+    else if (k === 'r') { gate = false; begin(); mode = 'play'; } else if (k === 'd') Q.dev.toggle(); else if (k === 'm') Q.audio.mute(!Q.audio.muted);
+    else if (k === 'escape') { if (ask.has('play')) location.href = 'editor.html'; else { mode = 'title'; gate = false; before = null; begin(); Object.assign(cam, wide()); } }
   });
   addEventListener('resize', resize);
 
@@ -99,8 +102,9 @@
       S.step(sim, dt * time);
       for (const p of sim.parts) if (q0.get(p.id) !== p.q) p.turned = 0.24;                       // the old colour slides out from behind
       for (const e of sim.events) if (['lost', 'taken', 'broken'].includes(e.k)) ghosts.push({ x: e.x, y: e.y, q: e.q, t: 0, taken: e.k === 'taken' });
-      if (sim.status !== 'play') { mode = 'done'; since = 0; took = sim.t; keep(); }
+      if (sim.status !== 'play') { mode = 'done'; since = 0; took = sim.t; keep(); gate = onward(); }
     } else if (mode === 'title') sim.t += dt * time; else if (mode === 'dive') diving(dt); else if (sim.status === 'won') { sim.status = 'play'; sim.enough = Infinity; S.step(sim, dt); sim.status = 'won'; }
+    if (mode === 'done' && gate && since > GATE) { gate = false; open(at + 1, true); mode = 'play'; }
     Q.audio.frame(sim, mode === 'play');
     for (const p of sim.parts) if (p.turned > 0) p.turned -= dt; for (const g of ghosts) g.t += dt; ghosts = ghosts.filter((g) => g.t < 0.9); ring = Math.max(0, ring - dt * 2.4);
     if (mode === 'play' || mode === 'done') { const a = aim(), k = 1 - Math.exp(-dt * 4.5), q = 1 - Math.exp(-dt * 2.6); cam.y += (a.y - cam.y) * k; cam.x += (a.x - cam.x) * q; cam.z *= Math.pow(a.z / cam.z, q); }
@@ -189,7 +193,7 @@
         ctx.fillStyle = K.ink; T.forEach((t, k) => ctx.fillText(t, px + 24, y + 62 + k * 19));
       }
     }
-    if (mode === 'done') {
+    if (mode === 'done' && !gate) {
       const won = sim.status === 'won', n = sim.home, all = many(), rec = sim.tally.reduce((a, t) => [a[0] + t.P, a[1] + t.M], [0, 0]); const round = won && exit(), low = round ? 22 : 0;
       const foot = round ? (Math.max(...G.render.halo(round, all).map(([, y, r]) => y + r)) - viewTop()) * scale() + 14 : 0, y = Math.max(20, Math.min(Math.max(H * 0.62, foot), H - 200 + low));      // clear of the circles
       plate(px, y, pw, 184 - low, COL(sim.q), 11);      // the count round the exit already shows who made it
