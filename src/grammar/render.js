@@ -31,10 +31,9 @@
         t += `<line ${L} stroke="${K.paper}" stroke-width="${0.12 + 2 * C.GAP}"/><line ${L} stroke="${K.ink}" stroke-width="0.12"/>`;
       }
       t += '</g>';
-    } else if (fl.pulse && !fl.dead) {           // pulses: blocks of charge with a paper gap between them; hairlines keep the band's course
-      const id = 'fp' + fl.id, { edges, blocks } = G.pulses(fl, at);
-      t += `<clipPath id="${id}"><path d="${path(shape)}"/></clipPath>` + edges.map((E) => `<path d="${line(E)}" fill="none" stroke="${colour(fl.colour)}" stroke-width="0.09"/>`).join('');
-      if (at !== null) t += `<g clip-path="url(#${id})">${blocks.map((b) => `<path d="${path(b)}" fill="${colour(fl.colour)}"/>`).join('')}</g>`;
+    } else if (fl.pulse && !fl.dead) {           // pulses: charge that fills and empties the outline of the band, with dots for its head and tail
+      const id = 'fp' + fl.id; t += `<path d="${path(shape)}" fill="none" stroke="${colour(fl.colour)}" stroke-width="0.13"/>`;
+      if (at !== null) { const { blocks, dots } = G.pulses(fl, at); t += `<clipPath id="${id}"><path d="${path(shape)}"/></clipPath><g clip-path="url(#${id})" fill="${colour(fl.colour)}">${blocks.map((b) => `<path d="${path(b)}"/>`).join('')}${dots.map(([x, y, r]) => `<circle cx="${f(x)}" cy="${f(y)}" r="${f(r)}"/>`).join('')}</g>`; }
     } else t += `<path d="${path(shape)}" fill="${colour(fl.colour)}"${fl.dead ? ' fill-opacity="0"' : ''}/>` + (fl.dead ? `<path d="${path(shape)}" fill="none" stroke="${colour(fl.colour)}" stroke-width="0.13"/>` : '');
     for (const sk of G.conduitShapes(fl, walls, items)) t += `<path d="${path(sk)}" fill="${K.ink}"/>`;
     return t;

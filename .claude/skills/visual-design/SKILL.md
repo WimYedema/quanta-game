@@ -21,7 +21,7 @@ Asymmetry over symmetry; align to the grid, not to the centre. If a screen feels
 
 ## Meaning before decoration
 - A colour says who owns something: blue Plus, orange Minus, violet the system, yellow the third, grey mass without charge. Never use one because it looks good.
-- Shape says what it does: a slanted head points where charge travels, dashed is waiting, solid is happening.
+- Shape says what it does: a pulse has a short dotted head and a tail twice as long, dashed is waiting, solid is happening.
 - In the game a state shows on the thing itself: old colour slipping out from behind (changing), a thinning ring (fading), shrinking (being taken).
 - No glow, gradient, blur, shadow, rounded panel or transparency to soften. A panel is paper with a 2px ink line and square corners.
 - Words: Archivo, wide and heavy for a title, 500–600 to read. A voice shows its script first, then plain English, two short sentences at most.
