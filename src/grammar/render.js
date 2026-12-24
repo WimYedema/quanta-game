@@ -57,6 +57,7 @@
     emitter: (it) => [0, 1, 2].map((k) => `<circle cx="${it.x}" cy="${it.y}" r="${f(1.6 + k * 2.4)}" fill="none" stroke="${K.third}" stroke-width="${[0.18, 0.12, 0.07][k]}"/>`).join('') + `<circle cx="${it.x}" cy="${it.y}" r="0.6" fill="${K.third}" stroke="${K.ink}" stroke-width="0.16"/>`,
     checkpoint: (it) => { const r = (it.d || 12) / 2, h = (it.entry || 3) / 2, r0 = Math.sqrt(r * r - h * h) - 0.3; let t = `<circle cx="${it.x}" cy="${it.y}" r="${r + 2}" fill="${K.ink}"/><circle cx="${it.x}" cy="${it.y}" r="${r}" fill="${K.paper}"/>`;
       for (const e of it.entries || []) { const a = e * Math.PI / 180, u = [Math.cos(a), Math.sin(a)], n = [-u[1], u[0]], P = (s2, k) => [it.x + u[0] * s2 + n[0] * k, it.y + u[1] * s2 + n[1] * k]; t += `<path d="${path([P(r0, -h), P(r + 2.6, -h), P(r + 2.6, h), P(r0, h)])}" fill="${K.paper}"/>`; }
+      if (it.count && !it.noCount) t += `<g fill="${K.paper}">${discs(halo(it, it.count === true ? 18 : it.count))}</g>`;
       return t; },
     stone: (it) => `<circle cx="${it.x}" cy="${it.y}" r="0.85" fill="${K.dense}"/>`,
     cargo: (it) => `<circle cx="${it.x}" cy="${it.y}" r="0.95" fill="${K.dense}"/><circle cx="${it.x}" cy="${it.y}" r="0.3" fill="${colour(it.charge || 'P')}"/>`,
@@ -65,7 +66,8 @@
       let t = `<g transform="translate(${it.x} ${it.y}) rotate(${vert ? 90 : 0})"><rect x="0" y="${f(-h - bb * C.GAP)}" width="${L}" height="${f(h + (bb + bf) * C.GAP)}" fill="${colour(it.colour || 'M')}"/>`;
       for (let x = 0; x < L - 0.01; x += 2 / 3) t += k > 0 ? `<path d="M${f(x)},0 L${f(x + 1 / 3)},0 L${f(x + 1 / 3 + h * 2 / 3)},${-h} L${f(x + h * 2 / 3)},${-h} Z" fill="${K.ink}"/>` : `<path d="M${f(x + h * 2 / 3)},0 L${f(x + h * 2 / 3 + 1 / 3)},0 L${f(x + 1 / 3)},${-h} L${f(x)},${-h} Z" fill="${K.ink}"/>`;
       return t + '</g>'; },
-    text: (it) => G.script.svg(it.text || '', it.x, it.y, it.size || 2, it.colour === 'P' ? K.P : it.colour === 'M' ? K.M : it.colour === 'T' ? K.third : '#8A8070', it.colour === 'X' ? 'T' : it.colour, it) + (it.caption && !it.noCaption ? caption(it) : ''),
+    text: (it) => { const own = it.colour === 'P' ? K.P : it.colour === 'M' ? K.M : it.colour === 'T' ? K.third : '#8A8070', B = it.banner && G.script.banner(it), sheet = (P, col) => `<path d="${path(P)}" fill="${col}"/>`;
+      return (B ? sheet(B.out, it.banner === 'colour' ? own : K.ink) + (it.banner === 'frame' ? sheet(B.in, K.paper) : '') : '') + G.script.svg(it.text || '', it.x, it.y, it.size || 2, it.banner === 'colour' ? K.paper : own, it.colour === 'X' ? 'T' : it.colour, it) + (it.caption && !it.noCaption ? caption(it) : ''); },
     poster: (it) => { // propaganda: a halftone picture of a charge, on the half grid
       const S = it.size || 10, R = S / 2, col = it.charge === 'M' ? K.M : K.P; let t = '';
       const on = (x, y) => { const bar = (a, b) => Math.min(1, Math.max(0, (0.21 * S - Math.abs(b)) / (0.05 * S))) * Math.min(1, Math.max(0, (R - Math.abs(a)) / (0.28 * S))); return it.charge === 'M' ? Math.min(1, Math.max(0, (R - Math.hypot(x, y)) / (0.16 * S))) * (Math.abs(y) < 0.1 * S ? 0 : 1) : Math.max(bar(x, y), bar(y, x)); };
@@ -78,10 +80,16 @@
     for (let k = 0; k < n; k++) { const a = k * 2 * Math.PI / n, w = Math.PI / n * 0.9, tw = lean * 0.5, P = (rr, aa) => `${f(it.x + rr * Math.cos(aa))},${f(it.y + rr * Math.sin(aa))}`; t += `<path d="M${P(r, a)} L${P(r, a + w)} L${P(ri, a + w + tw)} L${P(ri, a + tw)} Z" fill="${K.ink}"/>`; }
     return t + `<circle cx="${it.x}" cy="${it.y}" r="${f(ri)}" fill="${K.ink}"/>`;
   }
-  function caption(it) { const c = G.script.caption(it), e = String(it.caption).replace(/[&<]/g, (x) => (x === '&' ? '&amp;' : '&lt;')); return `<text x="${f(c.x)}" y="${f(c.y)}" font-family="Archivo, sans-serif" font-stretch="125%" font-weight="700" font-size="${f(c.size)}" fill="${K.ink}">${e}</text>`; }
+  const captionColour = (it) => (it.banner === 'colour' || it.banner === 'black' ? K.paper : K.ink);
+  /* The count round a checkpoint: a blank circle for each of n particles, from one side of the entry round to the other. → [[x, y, r], …] */
+  function halo(it, n) {
+    const R = (it.d || 12) / 2 + 2.1, e = ((it.entries || [90])[0]) * Math.PI / 180, open = Math.asin(Math.min(1, (it.entry || 3) / 2 / R)) + 0.2, step = (2 * Math.PI - 2 * open) / Math.max(1, n - 1), r = Math.min(0.62, 0.22 * step * R + 0.02);
+    return Array.from({ length: n }, (_, k) => [it.x + R * Math.cos(e + open + k * step), it.y + R * Math.sin(e + open + k * step), r]);
+  }
+  function caption(it) { const c = G.script.caption(it), e = String(it.caption).replace(/[&<]/g, (x) => (x === '&' ? '&amp;' : '&lt;')); return `<text x="${f(c.x)}" y="${f(c.y)}" font-family="Archivo, sans-serif" font-stretch="125%" font-weight="700" font-size="${f(c.size)}" fill="${captionColour(it)}">${e}</text>`; }
   const label = (x, y, s) => `<text x="${f(x)}" y="${f(y)}" font-family="Archivo, sans-serif" font-stretch="125%" font-weight="700" font-size="0.62" letter-spacing="0.1" fill="${K.ink}">${s}</text>`;
 
-  /* svg markup for one floor. opts: { play: true (without the start and end marks, and the captions: the game writes them in its own font), pulses: (see flowSvg), box:[x0,y0,x1,y1], grid:true, below: floor (drawn faintly), sel: id, marks: [{at:[x,y], level}] } */
+  /* svg markup for one floor. opts: { play: true (without the start and end marks, the captions and the count: the game draws those itself), pulses: (see flowSvg), box:[x0,y0,x1,y1], grid:true, below: floor (drawn faintly), sel: id, marks: [{at:[x,y], level}] } */
   function floorSvg(floor, opts = {}) {
     const [x0, y0, x1, y1] = opts.box || [0, 0, 32, 70];
     let t = `<rect x="${x0}" y="${y0}" width="${x1 - x0}" height="${y1 - y0}" fill="${K.paper}"/>`;
@@ -90,7 +98,7 @@
     const items = floor.items || [];
     for (const it of items.filter((i) => i.type === 'poster')) t += wrap(it, ITEM.poster(it), opts);
     for (const it of items.filter((i) => i.type === 'mass' && i.pts && i.pts.length > 2)) t += wrap(it, `<path d="${path(it.pts)}" fill="${K.ink}"/>`, opts);
-    for (const it of items.filter((i) => i.type === 'checkpoint')) t += wrap(it, ITEM.checkpoint(it), opts);
+    for (const it of items.filter((i) => i.type === 'checkpoint')) t += wrap(it, ITEM.checkpoint(opts.play ? Object.assign({}, it, { noCount: true }) : it), opts);
     for (const [w, shapes] of G.wallOutlines(floor)) t += wrap(w, shapes.map((P) => `<path d="${path(P)}" fill="${K.ink}"/>`).join(''), opts);
     for (const fl of floor.flows || []) if (fl.pts.length > 1) t += wrap(fl, flowSvg(fl, floor.walls || [], items, opts.pulses === undefined ? 0 : opts.pulses), opts);
     for (const it of items.filter((i) => i.type !== 'checkpoint' && i.type !== 'mass' && i.type !== 'poster' && !(opts.play && ['start', 'end'].includes(i.type)))) if (ITEM[it.type]) t += wrap(it, ITEM[it.type](opts.play && it.type === 'text' ? Object.assign({}, it, { noCaption: true }) : it.type === 'grate' ? Object.assign({}, it, { bridge: G.grateBridge(it, floor.flows || []) }) : it), opts);
@@ -99,6 +107,6 @@
   }
   const wrap = (o, inner, opts) => `<g data-id="${o.id}"${opts.sel === o.id ? ' class="sel"' : ''}>${inner}</g>`;
 
-  G.render = { floorSvg, grid, path, line, ITEM };
+  G.render = { floorSvg, grid, path, line, ITEM, halo, captionColour };
   if (typeof module !== 'undefined' && module.exports) module.exports = G;
 })(typeof window !== 'undefined' ? window : globalThis);

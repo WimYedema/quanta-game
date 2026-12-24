@@ -50,6 +50,12 @@
   }
   // where a text item's translation goes: under its last line, from the same left edge
   const caption = (it) => { const size = it.size || 2, w = layout(it.text || '').w; return { x: it.x + 0.14 * size, y: it.y + (it.down ? (w / 0.92 - 1) * size : 0) + Math.max(1.1, 0.2 * size), size: Math.max(0.8, Math.min(1.2, 0.165 * size)) }; };
-  G.script = { svg, caption, width: (t, size) => layout(t).w * size };
+  // a banner round a word and its translation: a sheet with two of its corners cut, the other two square to the word
+  const banner = (it) => {
+    const s = it.size || 2, w = layout(it.text || '').w, x0 = it.x - 0.07 * s, x1 = it.x + (it.down ? 1.19 : w + 0.25) * s, y0 = it.y - 1.24 * s, y1 = it.y + (it.down ? (w / 0.92 - 1) * s : 0) + (it.caption ? 0.7 : 0.3) * s, q = 0.28 * s;
+    const sheet = (d) => { const c = q - 0.59 * d, a = x0 + d, b = y0 + d, X = x1 - d, Y = y1 - d; return [[a + c, b], [X, b], [X, Y - c], [X - c, Y], [a, Y], [a, b + c]]; };
+    return { out: sheet(0), in: sheet(1 / 3) };
+  };
+  G.script = { svg, caption, banner, width: (t, size) => layout(t).w * size };
   if (typeof module !== 'undefined' && module.exports) module.exports = G;
 })(typeof window !== 'undefined' ? window : globalThis);

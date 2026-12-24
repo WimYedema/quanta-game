@@ -63,10 +63,10 @@ Every item has `id`, `type`, and (except `mass`) `x`, `y`.
 | `grate` | `dir`: `h` or `v`, `len`, `depth` (the wall weight), `lean`: 1 drain / -1 source, `colour`; (x, y) is its start on the wall's back |
 | `observer` | `dir` (degrees, 90 = down), `sweep` (degrees), `reach` |
 | `emitter` | the third's radiation |
-| `checkpoint` | `d`: 12, `entries`: list of angles (degrees) where the ring opens, `entry`: how wide (3; the width of the tunnel) |
+| `checkpoint` | `d`: 12, `entries`: list of angles (degrees) where the ring opens, `entry`: how wide (3; the width of the tunnel), `count`: a circle for each particle round it, filled as they arrive (it needs black ground) |
 | `cargo` | `charge`: `P` or `M` |
 | `stone`, `core` | — |
-| `text` | script: `text` (syllables split by spaces, words by ` · `: `KA RE · SU`), `size`, `colour`: `X` graffiti, `P`, `M`, `T` (the third); `down`: one syllable under the other, `bold`: heavy strokes, `caption`: what it says in English, small and in ink under it |
+| `text` | script: `text` (syllables split by spaces, words by ` · `: `KA RE · SU`), `size`, `colour`: `X` graffiti, `P`, `M`, `T` (the third); `down`: one syllable under the other, `bold`: heavy strokes, `banner`: `colour` | `frame` | `black`, a sheet round it, `caption`: what it says in English, small and in ink under it |
 | `poster` | a halftone picture of a charge: `charge`, `size` |
 
 The engine does not play everything yet: `Quanta.world(level).unplayed` lists what it leaves out.

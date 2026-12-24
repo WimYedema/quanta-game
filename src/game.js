@@ -9,7 +9,7 @@
   const COL = (q) => (q > 0 ? K.P : K.M), line = (P) => { ctx.beginPath(); P.forEach((p, i) => (i ? ctx.lineTo(p[0], p[1]) : ctx.moveTo(p[0], p[1]))); };
   let W = 0, H = 0, D = 1, s = 12, still = null, stillFor = '', sim, world, level, bands = [], levels = [], at = 0;
   const cam = { x: 16, y: 0, z: 1 };                               // what the camera looks at: the middle of the picture in g, and the zoom (1: the level fills the width)
-  let from = null, mode = 'title', time = 1, overlay = null, ghosts = [], said = [], ring = 0, since = 0, newer = null;
+  let from = null, mode = 'title', time = 1, overlay = null, ghosts = [], said = [], ring = 0, since = 0, newer = null, counted = 0, landed = -1e9;
 
   // ------------------------------------------------------------------ the level
   function open(i) {
@@ -108,12 +108,18 @@
       for (const P of blocks) { if (Math.max(...P.map((p) => p[1])) < top || Math.min(...P.map((p) => p[1])) > end) continue; line(P); ctx.fill(); }
       ctx.beginPath(); for (const [x, y, r] of dots) if (y > top && y < end) { ctx.moveTo(x + r, y); ctx.arc(x, y, r, 0, 7); } ctx.fill(); ctx.restore();
     }
-    if (overlay) overlay(ctx, { top: viewTop(), bottom: viewTop() + viewH(), px: 1 / S }); drawCaptions(); drawTallies(); drawSwarm(); ctx.restore();
+    if (overlay) overlay(ctx, { top: viewTop(), bottom: viewTop() + viewH(), px: 1 / S }); drawCaptions(); drawCount(); drawTallies(); drawSwarm(); ctx.restore();
     ctx.strokeStyle = K.ink; ctx.lineWidth = 2 / S; ctx.strokeRect(x0, y0, x1 - x0, y1 - y0);
     ctx.setTransform(D, 0, 0, D, 0, 0); drawWords(ox);
   }
   // what the glyphs on the ground say, small and in ink under them
-  function drawCaptions() { ctx.fillStyle = K.ink; ctx.textAlign = 'left'; for (const it of floor().items) if (it.type === 'text' && it.caption) { const c = G.script.caption(it); FONT(700, c.size); ctx.fillText(it.caption, c.x, c.y); } }
+  function drawCaptions() { ctx.textAlign = 'left'; for (const it of floor().items) if (it.type === 'text' && it.caption) { const c = G.script.caption(it); FONT(700, c.size); ctx.fillStyle = G.render.captionColour(it); ctx.fillText(it.caption, c.x, c.y); } }
+  // the count round the exit: a blank circle for each of you, filled as you arrive; the newest is a little larger for a moment
+  function drawCount() {
+    const it = floor().items.find((i) => i.type === 'checkpoint' && i.count); if (!it) return; const home = sim.parts.filter((p) => p.home);
+    if (home.length > counted) landed = time ? performance.now() : 0; counted = home.length; const fresh = Math.max(0, 1 - (performance.now() - landed) / 220);
+    G.render.halo(it, world.play.startMass).forEach(([x, y, r], k) => { ctx.fillStyle = k < home.length ? COL(home[k].q) : K.paper; disc(x, y, k === home.length - 1 ? r * (1 + 0.5 * fresh) : r); ctx.fill(); });
+  }
   const onBlack = (x, y) => floor().items.some((i) => i.type === 'mass' && G.inside([x, y], i.pts));
   // what a flow has counted, in the record's small print beside it
   function drawTallies() { world.charges.forEach((X, i) => { const t = sim.tally[i]; if (!t.P && !t.M) return; ctx.save(); FONT(700, 0.8); const x = X.a[0] - 2, y = X.a[1] - X.w / 2 - 1.2; ctx.fillStyle = onBlack(x, y) ? K.paper : K.ink; ctx.textAlign = 'right'; ctx.fillText(`${t.P} + · ${t.M} −`, x, y); ctx.restore(); }); }
@@ -161,11 +167,11 @@
       }
     }
     if (mode === 'done') {
-      const won = sim.status === 'won', n = sim.home, all = world.play.startMass, y = Math.max(20, H * 0.62), rec = sim.tally.reduce((a, t) => [a[0] + t.P, a[1] + t.M], [0, 0]); plate(px, y, pw, 184, COL(sim.q), 11);
+      const won = sim.status === 'won', n = sim.home, all = world.play.startMass, y = Math.max(20, H * 0.62), rec = sim.tally.reduce((a, t) => [a[0] + t.P, a[1] + t.M], [0, 0]); const round = won && floor().items.some((i) => i.type === 'checkpoint' && i.count), low = round ? 22 : 0; plate(px, y, pw, 184 - low, COL(sim.q), 11);      // the count round the exit already shows who made it
       ctx.fillStyle = K.ink; FONT(800, 26); ctx.fillText(won ? (n === all ? 'ALL OF YOU' : 'THROUGH') : 'TOO FEW', px + 30, y + 50);
       FONT(500, 15, 100); const gone = [[sim.taken, 'taken'], [sim.lost, 'strayed'], [sim.broken, 'broken']].filter((x) => x[0]).map((x) => x.join(' ')).join(', '), T = won ? [`${n} of ${all} arrived in ${sim.t.toFixed(1)} s` + (best && sim.t >= best ? ` (best ${best.toFixed(1)} s)` : best ? ', your best yet' : ''), gone ? gone[0].toUpperCase() + gone.slice(1) : `On the record: ${rec[0]} as Plus, ${rec[1]} as Minus`] : wrap(world.play.lost || `${world.play.needMass} of ${all} must get through.`, pw - 60);
-      T.forEach((t, i) => ctx.fillText(t, px + 30, y + 80 + i * 21)); for (let i = 0; i < all; i++) { ctx.fillStyle = i < n ? COL(sim.q) : K.paper; ctx.strokeStyle = K.ink; ctx.lineWidth = 1; disc(px + 35 + i * Math.min(16, (pw - 66) / all), y + 124, 5); ctx.fill(); if (i >= n) ctx.stroke(); }
-      ctx.fillStyle = K.ink; FONT(700, 13); ctx.fillText(won && levels.length > 1 ? 'ON TO THE NEXT' : 'AGAIN', px + 30, y + 160);
+      T.forEach((t, i) => ctx.fillText(t, px + 30, y + 80 + i * 21)); if (!round) for (let i = 0; i < all; i++) { ctx.fillStyle = i < n ? COL(sim.q) : K.paper; ctx.strokeStyle = K.ink; ctx.lineWidth = 1; disc(px + 35 + i * Math.min(16, (pw - 66) / all), y + 124, 5); ctx.fill(); if (i >= n) ctx.stroke(); }
+      ctx.fillStyle = K.ink; FONT(700, 13); ctx.fillText(won && levels.length > 1 ? 'ON TO THE NEXT' : 'AGAIN', px + 30, y + 160 - low);
     }
     // sound, top right: a disc, crossed out when off
     ctx.fillStyle = K.paper; if (mode !== 'title') { disc(W - 28, 28, 13); ctx.fill(); } ctx.strokeStyle = ctx.fillStyle = K.ink; ctx.lineWidth = 2; disc(W - 28, 28, 7); if (Q.audio.muted) { ctx.stroke(); ctx.beginPath(); ctx.moveTo(W - 38, 38); ctx.lineTo(W - 18, 18); ctx.stroke(); } else ctx.fill();

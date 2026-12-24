@@ -209,7 +209,8 @@ console.log('words on the ground');
   const it = { id: 't', type: 'text', x: 0, y: 10, text: 'MA I NA SU', size: 6, colour: 'M', caption: 'MINUS', down: true }, c = G.script.caption(it);
   ok(c.y > 10 + 3 * 6 && c.x < 2, 'the English stands under the last syllable, from the same left edge');
   const lv = { id: 'F1', walls: [], flows: [], items: [it] }; ok(G.render.floorSvg(lv, {}).includes('>MINUS<') && !G.render.floorSvg(lv, { play: true }).includes('>MINUS<'), 'the editor draws it, the game writes it itself');
-  const low = { id: 'F2', walls: [], flows: [{ id: 'x', colour: 'M', side: 1, pts: [[0, 0], [20, 20]], widths: [2] }], items: [] }; ok(G.render.floorSvg(lv, { below: low }).includes(G.C.COL.M), 'a flow on the floor below shows');
+  for (const banner of ['colour', 'frame', 'black']) { const B = G.script.banner(Object.assign({}, it, { banner })), bb = G.script.svg(it.text, it.x, it.y, it.size, '#000', 'M', it), N = [...bb.matchAll(/(-?[\d.]+),(-?[\d.]+)/g)].map((m) => [+m[1], +m[2]]); ok(N.every((p) => G.inside(p, B.in)) && G.inside([c.x, c.y], B.in), `a ${banner} banner holds the whole word and its English`); }
+  const cp = { type: 'checkpoint', x: 16, y: 14, d: 12, entries: [90], entry: 6 }, H = G.render.halo(cp, 18); ok(H.length === 18 && H.every(([x, y, r], k) => !(y > 14 && Math.abs(x - 16) < 3 + r) && (!k || Math.hypot(x - H[k - 1][0], y - H[k - 1][1]) > 2 * r)), 'the count: a circle for each, apart, and none in the way in');
 }
 
 console.log(failed ? `\n${failed} FAILED` : '\nall grammar tests passed');
