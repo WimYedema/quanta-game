@@ -36,6 +36,7 @@ Style: print, not glow. Flat ink on paper, two charge colours, information overl
 - A **chamber** is closed by walls, up to 12g across **(checked)**. Over 12g a room stops reading as a room.
 - **Halls** are 8g: room for both flows; the camera pulls back there.
 - **Checkpoints** are round chambers, Ø 12g, entered at the tunnel's own width (no funnel: tunnel and circle make a keyhole), blind: no rays, no ribbons, plain paper (the grid stops), the third's writing on the wall.
+- **From level to level:** a checkpoint is the end of one level and the start of the next, drawn the same in both. When you go on, the way you came slides shut, the way ahead slides open, and the ground unrolls upwards. No cut.
 - **Pipes** stand in channels and chambers: black circles Ø 2g or 4g with a paper ring; never touching a wall **(checked)**.
 
 ## Flows (charge)

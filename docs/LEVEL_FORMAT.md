@@ -54,7 +54,7 @@ Every item has `id`, `type`, and (except `mass`) `x`, `y`.
 
 | type | fields |
 |---|---|
-| `start` | the swarm's start |
+| `start` | the swarm's start. In a checkpoint: the level goes on from the chamber where the one before ended. Draw what surrounds that chamber the same in both (14g above it, 20g below), and the change from one to the next does not show |
 | `end` | the exit. In a checkpoint the whole chamber is the exit. The mark itself is not drawn in the game; one per level |
 | `mass` | `pts`: a black polygon |
 | `pipe` | `d`: 2 or 4 |

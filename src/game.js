@@ -7,24 +7,38 @@
   const SPEAK = 3.6;                                             // seconds a voice stays
   const FONT = (w, s, x = 125) => { ctx.font = `${w} ${s}px Archivo, system-ui, sans-serif`; if ('fontStretch' in ctx) ctx.fontStretch = x > 112 ? 'expanded' : 'normal'; };
   const COL = (q) => (q > 0 ? K.P : K.M), line = (P) => { ctx.beginPath(); P.forEach((p, i) => (i ? ctx.lineTo(p[0], p[1]) : ctx.moveTo(p[0], p[1]))); };
-  let W = 0, H = 0, D = 1, s = 12, still = null, stillFor = '', sim, world, level, bands = [], levels = [], at = 0;
+  let W = 0, H = 0, D = 1, s = 12, still = null, carry = null, before = null, sim, world, level, bands = [], levels = [], at = 0;
   const cam = { x: 16, y: 0, z: 1 };                               // what the camera looks at: the middle of the picture in g, and the zoom (1: the level fills the width)
   let from = null, mode = 'title', time = 1, overlay = null, ghosts = [], said = [], ring = 0, since = 0, newer = null, counted = 0, landed = -1e9;
 
   // ------------------------------------------------------------------ the level
-  function open(i) {
+  // on: come from the level before. Its last chamber is the first of this one: the swarm, the camera and the picture stay where they are
+  function open(i, on) {
+    carry = before = null;
+    if (on) {
+      const next = Q.world(levels[i].level), g = world.goal, dx = next.from ? next.from.x - g.x : 0, dy = next.from ? next.from.y - g.y : 0, P = sim.parts.filter((p) => p.home);
+      carry = P.map((p) => ({ x: next.from ? p.x + dx : next.start[0] + p.x - g.x, y: next.from ? p.y + dy : next.start[1] + p.y - g.y, m: p.m }));
+      if (next.from) { before = { still, dx, dy, box: level.box, all: many() }; cam.x += dx; cam.y += dy; }
+    }
     at = i; level = levels[i].level; world = Q.world(level); bands = floor().flows.filter((f) => f.pts.length > 1 && f.colour !== 'A').map((f) => ({ f, clip: new Path2D(G.render.path(G.flowShape(f))), band: G.pulseBand(f) }));
-    still = null; stillFor = ''; begin(); Object.assign(cam, mode === 'title' ? wide() : aim()); draw();
+    begin(); if (!before) Object.assign(cam, mode === 'title' ? wide() : aim()); draw();
   }
-  const floor = () => level.floors.find((f) => f.items.some((i) => i.type === 'start')) || level.floors[0];
-  function begin() { sim = S.create(world, (Math.random() * 1e9) | 0); ghosts = []; said = []; since = 0; }
-  function resize() { D = Math.min(window.devicePixelRatio || 1, 2); W = innerWidth; H = innerHeight; cv.width = W * D; cv.height = H * D; const b = level ? level.box : [0, 0, 32, 70]; s = Math.min(W / (b[2] - b[0] + 0.5), H / 44, 30); stillFor = ''; if (mode === 'title' && level) Object.assign(cam, wide()); }
+  const floorOf = (lv) => lv.floors.find((f) => f.items.some((i) => i.type === 'start')) || lv.floors[0], floor = () => floorOf(level);
+  const many = () => (carry ? carry.length : world.play.startMass), exit = () => { const g = world.goal; return g && floor().items.find((i) => i.type === 'checkpoint' && i.count && i.x === g.x && i.y === g.y); };
+  function begin() { sim = S.create(world, (Math.random() * 1e9) | 0, carry); ghosts = []; said = []; since = 0; }
+  function resize() { D = Math.min(window.devicePixelRatio || 1, 2); W = innerWidth; H = innerHeight; cv.width = W * D; cv.height = H * D; const b = level ? level.box : [0, 0, 32, 70]; s = Math.min(W / (b[2] - b[0] + 0.5), H / 44, 30); if (mode === 'title' && level) Object.assign(cam, wide()); }
   // the still picture, drawn again when the size changes; sharp at the nearest the camera comes, as far as a phone can hold it
+  const stills = new Map();
+  function stillOf(lv) {                                         // null while it is being made
+    const [x0, y0, x1, y1] = lv.box, w = x1 - x0, h = y1 - y0, near = Math.max(1, ...((lv.play && lv.play.shots) || []).map((k) => k.zoom || 1)), k = Math.min(s * D * near, Math.sqrt(14e6 / (w * h)), 8000 / h), pw = Math.round(w * k), ph = Math.round(h * k), old = stills.get(lv);
+    if (old && old.key === pw) return old.c; const fl = floorOf(lv), now = { key: pw, c: old ? old.c : null }; stills.set(lv, now);      // the old size will do until the new one is there
+    const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${pw}" height="${ph}" viewBox="${x0} ${y0} ${w} ${h}">${G.render.floorSvg(fl, { box: lv.box, below: lv.floors[lv.floors.indexOf(fl) + 1], play: true, pulses: null })}</svg>`;
+    const im = new Image(); im.onload = () => { if (stills.get(lv) !== now) return; const c = document.createElement('canvas'); c.width = pw; c.height = ph; c.getContext('2d').drawImage(im, 0, 0, pw, ph); now.c = c; }; im.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg);
+    return now.c;
+  }
   function drawStill() {
-    const key = level.name + s * D; if (stillFor === key) return; stillFor = key;
-    const [x0, y0, x1, y1] = level.box, w = x1 - x0, h = y1 - y0, near = Math.max(1, ...shots().map((k) => k.zoom || 1)), k = Math.min(s * D * near, Math.sqrt(14e6 / (w * h)), 8000 / h), pw = Math.round(w * k), ph = Math.round(h * k), i = level.floors.indexOf(floor());
-    const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${pw}" height="${ph}" viewBox="${x0} ${y0} ${w} ${h}">${G.render.floorSvg(floor(), { box: level.box, below: level.floors[i + 1], play: true, pulses: null })}</svg>`;
-    const im = new Image(); im.onload = () => { if (stillFor !== key) return; const c = document.createElement('canvas'); c.width = pw; c.height = ph; c.getContext('2d').drawImage(im, 0, 0, pw, ph); still = c; }; im.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg);
+    still = stillOf(level); const next = mode === 'play' && levels[at + 1]; if (next) stillOf(next.level);      // the next level is ready before you get there
+    for (const lv of stills.keys()) if (lv !== level && !(levels[at + 1] && lv === levels[at + 1].level)) stills.delete(lv);
   }
 
   // ------------------------------------------------------------------ what you do: one thing
@@ -32,7 +46,7 @@
     Q.audio.start();
     if (mode === 'title') { dive(); return; }
     if (mode === 'dive') { from.u = 1; return; }
-    if (mode === 'done') { if (since < 0.6) return; if (sim.status === 'won' && levels.length > 1) open((at + 1) % levels.length); else begin(); mode = 'play'; return; }
+    if (mode === 'done') { if (since < 0.6) return; mode = 'play'; if (sim.status !== 'won') begin(); else if (levels[at + 1]) open(at + 1, true); else open(0); return; }
     if (S.turn(sim)) { ring = 1; hush(); for (const p of sim.parts) p.was = p.q; }
   }
   function hush() { said = said.map((t) => (t == null ? t : Math.min(t, since - SPEAK + 0.18))); }      // you have answered: the voice goes
@@ -41,7 +55,7 @@
     if (e.ctrlKey || e.metaKey || e.altKey || e.repeat || /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName)) return; const k = e.key.toLowerCase();
     if (k === ' ' || k === 'enter') { e.preventDefault(); press(); } else if ((k === 'arrowup' || k === 'w' || k === 'arrowdown' || k === 's') && mode === 'play') { e.preventDefault(); if (S.turn(sim, k === 'arrowup' || k === 'w' ? 1 : -1)) { ring = 1; hush(); } }
     else if (k === 'r') { begin(); mode = 'play'; } else if (k === 'd') Q.dev.toggle(); else if (k === 'm') Q.audio.mute(!Q.audio.muted);
-    else if (k === 'escape') { if (ask.has('play')) location.href = 'editor.html'; else { mode = 'title'; begin(); Object.assign(cam, wide()); } }
+    else if (k === 'escape') { if (ask.has('play')) location.href = 'editor.html'; else { mode = 'title'; before = null; begin(); Object.assign(cam, wide()); } }
   });
   addEventListener('resize', resize);
 
@@ -59,7 +73,7 @@
   function aim() {
     const [x0, y0, x1, y1] = level.box, g = world.goal, home = g && sim.home, k = shotAt(home ? g.y : sim.cy), hh = H / (2 * s * k.z), hw = W / (2 * s * k.z);
     const y = home ? g.y + hh * 0.16 : sim.cy - hh * 0.32 - Math.max(-8, Math.min(6, -sim.vy * 0.3));
-    return { x: inside(k.x, x0 - 0.25, x1 + 0.25, hw), y: inside(y, y0 - 1, y1 + 1, hh), z: k.z };
+    return { x: inside(k.x, x0 - 0.25, x1 + 0.25, hw), y: inside(y, y0 - 1, (before ? before.box[3] + before.dy : y1) + 1, hh), z: k.z };
   }
   // the title's layout in pixels: the level as a poster, a column of words beside it
   function title() {
@@ -100,6 +114,7 @@
     drawStill(); const [x0, y0, x1, y1] = level.box, S = scale(), top = viewTop() - 2, end = top + viewH() + 4, ox = W / 2 - cam.x * S;
     ctx.setTransform(D, 0, 0, D, 0, 0); ctx.fillStyle = DESK; ctx.fillRect(0, 0, W, H);
     ctx.setTransform(S * D, 0, 0, S * D, ox * D, (H / 2 - cam.y * S) * D); ctx.imageSmoothingQuality = 'high';
+    if (before && before.still) { const b = before.box; ctx.drawImage(before.still, b[0] + before.dx, b[1] + before.dy, b[2] - b[0], b[3] - b[1]); }
     ctx.fillStyle = K.paper; ctx.fillRect(x0, y0, x1 - x0, y1 - y0); if (still) ctx.drawImage(still, x0, y0, x1 - x0, y1 - y0);
     ctx.save(); ctx.beginPath(); ctx.rect(x0, y0, x1 - x0, y1 - y0); ctx.clip();
     for (const { f, clip, band } of bands) if (!f.dead) {
@@ -108,21 +123,30 @@
       for (const P of blocks) { if (Math.max(...P.map((p) => p[1])) < top || Math.min(...P.map((p) => p[1])) > end) continue; line(P); ctx.fill(); }
       ctx.beginPath(); for (const [x, y, r] of dots) if (y > top && y < end) { ctx.moveTo(x + r, y); ctx.arc(x, y, r, 0, 7); } ctx.fill(); ctx.restore();
     }
-    if (overlay) overlay(ctx, { top: viewTop(), bottom: viewTop() + viewH(), px: 1 / S }); drawCaptions(); drawCount(); drawTallies(); drawSwarm(); ctx.restore();
-    ctx.strokeStyle = K.ink; ctx.lineWidth = 2 / S; ctx.strokeRect(x0, y0, x1 - x0, y1 - y0);
+    if (overlay) overlay(ctx, { top: viewTop(), bottom: viewTop() + viewH(), px: 1 / S }); drawCaptions(); drawDoor(); drawCount(); drawTallies(); drawSwarm(); ctx.restore();
+    const roof = before ? mix(before.box[1] + before.dy, y0, soft(Math.min(1, Math.max(0, sim.t / 0.9)))) : y0, foot = before ? before.box[3] + before.dy : y1;      // the level unrolls upwards from where the last one ended
+    if (roof > y0) { ctx.fillStyle = DESK; ctx.fillRect(x0 - 1, y0 - 1, x1 - x0 + 2, roof - y0 + 1); }
+    ctx.strokeStyle = K.ink; ctx.lineWidth = 2 / S; ctx.strokeRect(x0, roof, x1 - x0, foot - roof);
     ctx.setTransform(D, 0, 0, D, 0, 0); drawWords(ox);
   }
   // what the glyphs on the ground say, small and in ink under them
   function drawCaptions() { ctx.textAlign = 'left'; for (const it of floor().items) if (it.type === 'text' && it.caption) { const c = G.script.caption(it); FONT(700, c.size); ctx.fillStyle = G.render.captionColour(it); ctx.fillText(it.caption, c.x, c.y); } }
   // the count round the exit: a blank circle for each of you, filled as you arrive; the newest is a little larger for a moment
   function drawCount() {
-    const it = floor().items.find((i) => i.type === 'checkpoint' && i.count); if (!it) return; const home = sim.parts.filter((p) => p.home);
+    const c = world.from; if (c && c.count) G.render.halo(c, before ? before.all : many()).forEach(([x, y, r], k) => { ctx.fillStyle = k < many() ? COL(world.play.startState === 'P' ? 1 : -1) : K.paper; disc(x, y, r); ctx.fill(); });      // where you come from it is full
+    const it = exit(); if (!it) return; const home = sim.parts.filter((p) => p.home);
     if (home.length > counted) landed = time ? performance.now() : 0; counted = home.length; const fresh = Math.max(0, 1 - (performance.now() - landed) / 220);
-    G.render.halo(it, world.play.startMass).forEach(([x, y, r], k) => { ctx.fillStyle = k < home.length ? COL(home[k].q) : K.paper; disc(x, y, k === home.length - 1 ? r * (1 + 0.5 * fresh) : r); ctx.fill(); });
+    G.render.halo(it, many()).forEach(([x, y, r], k) => { ctx.fillStyle = k < home.length ? COL(home[k].q) : K.paper; disc(x, y, k === home.length - 1 ? r * (1 + 0.5 * fresh) : r); ctx.fill(); });
+  }
+  // the chamber you start in: the way on slides open, and the way you came slides shut
+  function drawDoor() {
+    const c = world.from, u = soft(Math.min(1, Math.max(0, sim.t / 0.6))); if (!c || u >= 1) return; const h = (c.entry || 3) / 2, r = (c.d || 12) / 2, e = Math.sqrt(r * r - h * h), up = Math.sin((c.entries[0] || 0) * Math.PI / 180) < 0 ? -1 : 1, w = h * (1 - u);
+    ctx.fillStyle = K.ink; const a = c.y + up * e, b = c.y + up * (r + 2.4); for (const x of [c.x - h, c.x + h - w]) ctx.fillRect(x, Math.min(a, b), w, Math.abs(b - a));
+    if (before) { ctx.fillStyle = K.paper; ctx.fillRect(c.x - w, Math.min(c.y - up * e, c.y - up * 19), 2 * w, 19 - e); }
   }
   const onBlack = (x, y) => floor().items.some((i) => i.type === 'mass' && G.inside([x, y], i.pts));
   // what a flow has counted, in the record's small print beside it
-  function drawTallies() { world.charges.forEach((X, i) => { const t = sim.tally[i]; if (!t.P && !t.M) return; ctx.save(); FONT(700, 0.8); const x = X.a[0] - 2, y = X.a[1] - X.w / 2 - 1.2; ctx.fillStyle = onBlack(x, y) ? K.paper : K.ink; ctx.textAlign = 'right'; ctx.fillText(`${t.P} + · ${t.M} −`, x, y); ctx.restore(); }); }
+  function drawTallies() { world.charges.forEach((X, i) => { const t = sim.tally[i]; if (!t.P && !t.M) return; ctx.save(); FONT(700, 0.8); const right = X.a[0] - 8 < level.box[0], x = right ? X.a[0] + X.u[0] * X.len + 2 : X.a[0] - 2, y = X.a[1] - X.w / 2 - 1.2; ctx.fillStyle = onBlack(x, y) ? K.paper : K.ink; ctx.textAlign = right ? 'left' : 'right'; ctx.fillText(`${t.P} + · ${t.M} −`, x, y); ctx.restore(); }); }
   function disc(x, y, r) { ctx.beginPath(); ctx.arc(x, y, r, 0, 7); }
   function drawSwarm() {
     const R = S.C.R, P = sim.parts, out = P.filter((p) => !p.home);
@@ -166,13 +190,13 @@
       }
     }
     if (mode === 'done') {
-      const won = sim.status === 'won', n = sim.home, all = world.play.startMass, rec = sim.tally.reduce((a, t) => [a[0] + t.P, a[1] + t.M], [0, 0]); const round = won && floor().items.find((i) => i.type === 'checkpoint' && i.count), low = round ? 22 : 0;
+      const won = sim.status === 'won', n = sim.home, all = many(), rec = sim.tally.reduce((a, t) => [a[0] + t.P, a[1] + t.M], [0, 0]); const round = won && exit(), low = round ? 22 : 0;
       const foot = round ? (Math.max(...G.render.halo(round, all).map(([, y, r]) => y + r)) - viewTop()) * scale() + 14 : 0, y = Math.max(20, Math.min(Math.max(H * 0.62, foot), H - 200 + low));      // clear of the circles
       plate(px, y, pw, 184 - low, COL(sim.q), 11);      // the count round the exit already shows who made it
       ctx.fillStyle = K.ink; FONT(800, 26); ctx.fillText(won ? (n === all ? 'ALL OF YOU' : 'THROUGH') : 'TOO FEW', px + 30, y + 50);
       FONT(500, 15, 100); const gone = [[sim.taken, 'taken'], [sim.lost, 'strayed'], [sim.broken, 'broken']].filter((x) => x[0]).map((x) => x.join(' ')).join(', '), T = won ? [`${n} of ${all} arrived in ${sim.t.toFixed(1)} s` + (best && sim.t >= best ? ` (best ${best.toFixed(1)} s)` : best ? ', your best yet' : ''), gone ? gone[0].toUpperCase() + gone.slice(1) : `On the record: ${rec[0]} as Plus, ${rec[1]} as Minus`] : wrap(world.play.lost || `${world.play.needMass} of ${all} must get through.`, pw - 60);
       T.forEach((t, i) => ctx.fillText(t, px + 30, y + 80 + i * 21)); if (!round) for (let i = 0; i < all; i++) { ctx.fillStyle = i < n ? COL(sim.q) : K.paper; ctx.strokeStyle = K.ink; ctx.lineWidth = 1; disc(px + 35 + i * Math.min(16, (pw - 66) / all), y + 124, 5); ctx.fill(); if (i >= n) ctx.stroke(); }
-      ctx.fillStyle = K.ink; FONT(700, 13); ctx.fillText(won && levels.length > 1 ? 'ON TO THE NEXT' : 'AGAIN', px + 30, y + 160 - low);
+      ctx.fillStyle = K.ink; FONT(700, 13); ctx.fillText(won && levels[at + 1] ? 'ON TO THE NEXT' : won && at ? 'FROM THE START' : 'AGAIN', px + 30, y + 160 - low);
     }
     // sound, top right: a disc, crossed out when off
     ctx.fillStyle = K.paper; if (mode !== 'title') { disc(W - 28, 28, 13); ctx.fill(); } ctx.strokeStyle = ctx.fillStyle = K.ink; ctx.lineWidth = 2; disc(W - 28, 28, 7); if (Q.audio.muted) { ctx.stroke(); ctx.beginPath(); ctx.moveTo(W - 38, 38); ctx.lineTo(W - 18, 18); ctx.stroke(); } else ctx.fill();

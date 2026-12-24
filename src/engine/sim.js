@@ -10,7 +10,7 @@
  * The swarm comes from the proof of concept (branch legacy-poc, src/sim.js; 20 px there is 1g here). Wim tuned charge, hold and
  * drag in developer mode, for waves you can surf.
  *
- *   const sim = S.create(world, seed); S.step(sim, dt); S.turn(sim)  // the other charge
+ *   const sim = S.create(world, seed, carry); S.step(sim, dt); S.turn(sim)  // the other charge
  *   sim.status: 'play' | 'won' | 'lost'; sim.events: what happened, for sound and drawing (whoever reads them empties the list) */
 (function (root) {
   'use strict';
@@ -31,9 +31,11 @@
   const rng = (a) => () => { a = (a + 0x6D2B79F5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
   const clamp = (v, a, b) => (v < a ? a : v > b ? b : v), hyp = Math.hypot;
 
-  function create(world, seed = 1) {
-    const r = rng(seed), q = world.play.startState === 'P' ? 1 : -1, parts = [];
-    for (let i = 0; i < world.play.startMass; i++) { const a = i * 2.39996, d = 0.5 * Math.sqrt(i); parts.push({ id: i, x: world.start[0] + Math.cos(a) * d + (r() - 0.5) * 0.1, y: world.start[1] + Math.sin(a) * d + (r() - 0.5) * 0.1, vx: 0, vy: 0, m: 1, q, to: q, wait: 0, away: 0, home: false }); }
+  // carry: those who come from the level before, as they lay in its last chamber ([{ x, y, m }, …]); without it the level's own number starts
+  function create(world, seed = 1, carry = null) {
+    const r = rng(seed), q = world.play.startState === 'P' ? 1 : -1, parts = [], one = (i, x, y, m) => parts.push({ id: i, x, y, vx: 0, vy: 0, m, q, to: q, wait: 0, away: 0, home: false });
+    if (carry) carry.forEach((p, i) => one(i, p.x, p.y, p.m || 1));
+    else for (let i = 0; i < world.play.startMass; i++) { const a = i * 2.39996, d = 0.5 * Math.sqrt(i); one(i, world.start[0] + Math.cos(a) * d + (r() - 0.5) * 0.1, world.start[1] + Math.sin(a) * d + (r() - 0.5) * 0.1, 1); }
     const sim = { world, t: 0, acc: 0, status: 'play', parts, q, r, home: 0, lost: 0, taken: 0, broken: 0, turns: 0, enough: null, cx: null, cy: null, vx: 0, vy: 0, tally: world.charges.map(() => ({ P: 0, M: 0 })), events: [] };
     centre(sim); return sim;
   }
