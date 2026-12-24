@@ -119,6 +119,9 @@ def main():
         pg.wait_for_function("QuantaGame.mode === 'play'", timeout=30000)
         pg.wait_for_function('QuantaGame.sim.t > 2.6', timeout=30000); pg.screenshot(path=args.out + '-ride.png'); pg.keyboard.press(' '); pg.wait_for_function('QuantaGame.sim.cy < 38', timeout=30000); pg.screenshot(path=args.out + '-game.png')
         pg.wait_for_function("QuantaGame.mode === 'done'", timeout=30000); check('pulled off as orange, on as blue: that wins', pg.evaluate('QuantaGame.sim.status') == 'won', pg.evaluate('[QuantaGame.sim.home, QuantaGame.sim.taken]'))
+        pg.wait_for_timeout(800); n = pg.evaluate('QuantaGame.sim.home'); pg.keyboard.press(' '); check('those who arrived go on to the next level', pg.evaluate('[QuantaGame.sim.parts.length, QuantaGame.mode, !!QuantaGame.world.from]') == [n, 'play', True]); pg.wait_for_timeout(250); pg.screenshot(path=args.out + '-next.png')
+        pg.wait_for_function('QuantaGame.sim.cy < 87', timeout=30000); pg.keyboard.press(' '); pg.wait_for_function('QuantaGame.sim.cy < 41', timeout=30000); pg.keyboard.press(' '); pg.wait_for_function("QuantaGame.mode === 'done'", timeout=40000); check('blue, orange, blue: that wins the second level', pg.evaluate('QuantaGame.sim.status') == 'won', pg.evaluate('[QuantaGame.sim.home, QuantaGame.sim.taken]')); pg.screenshot(path=args.out + '-second.png')
+        pg.goto(base); pg.wait_for_function('window.QuantaGame')
         # developer mode: the knobs work while you play, and closing it gives the game its values back
         val = lambda: pg.evaluate("[Quanta.sim.C.DECAY, Quanta.sim.C.CHARGE, QuantaGame.flows[0].pulse.off, QuantaGame.world.flows[0].pulse.off, QuantaGame.world.flows[0].speed]"); was = val()
         pg.keyboard.press('r'); pg.keyboard.press('d'); pg.locator('#dev button', has_text='Shorter, stronger').click(); check('a preset changes the game while it runs', val()[1] == 10 and pg.evaluate('QuantaGame.flows[0].pulse.on') == 7, val())

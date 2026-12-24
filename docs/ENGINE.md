@@ -21,12 +21,16 @@ Tune in developer mode (key D in the game): decay, strength and reach are consta
 
 **Plays now:** walls of any outline with their connections, mass, pipes, checkpoints (as a chamber and an exit), flows in conduits, open charge with or without pulses, the count of what passes a flow, strays, impacts. Two states: Plus and Minus.
 
+**From level to level:** those who arrive go on, from where they lie. A level whose start lies in a checkpoint begins in the last chamber of the level before (`world.from`); lose, and you start there again with as many as you came with.
+
+Worth knowing for a relay (one colour's waves hand you over to the other's): the waves beyond a crossing push back whoever is not yet in the other colour, so a thin crossing leaves a swarm that does nothing hanging before it. At 2g wide it takes them.
+
 **Not yet**, roughly in the order the levels will want them:
 
 1. **Dense**, the third state: no charge, so nothing carries or stops it. Needs a way to choose between three (a swipe).
 2. **Doors:** grates (drains and sources), and a stop that travels along a flow one grid step per beat; a stone that plugs a drain.
 3. **Alternating flows** and one clock for everything that changes.
-4. **Several levels on end:** a checkpoint that leads to the next tunnel, carrying your particles and your record along. Then floors and vias.
+4. **The record** carried along from level to level (the particles are). Then floors and vias.
 5. **Valves, flips, pockets, latches.**
 6. **Observers** and being chosen; the record that makes them alert.
 7. **The current** (scanlines), razor walls that let fast particles tunnel through, sieves, cargo.

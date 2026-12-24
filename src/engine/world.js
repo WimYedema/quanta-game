@@ -1,5 +1,5 @@
 /* Quanta — from a level (docs/LEVEL_FORMAT.md) to what the engine works with. Everything stays in grid units.
- *   Q.world(level) → { box, start, goal: { x, y, r }, solids: [{ P, bb, id }], charges, flows, play, unplayed }
+ *   Q.world(level) → { box, start, from: the chamber it lies in, goal: { x, y, r }, solids: [{ P, bb, id }], charges, flows, play, unplayed }
  * charges: every straight piece of flow whose conduit is open (on one side or both), as a line of charge: { flow, a, u, n, w, len, s0 } (it runs from a
  * along u for len, w wide). Which way it runs, or whether a wall is near, is nobody's business here: the rules treat them alike.
  * `unplayed`: elements in the level that the engine does not know yet. */
@@ -37,9 +37,10 @@
     }
     // an End in a checkpoint: the whole chamber is the exit
     if (goal) for (const c of items) if (c.type === 'checkpoint' && Math.hypot(c.x - goal.x, c.y - goal.y) < (c.d || 12) / 2) goal = { x: c.x, y: c.y, r: (c.d || 12) / 2, chamber: true };
+    const from = start && items.find((c) => c.type === 'checkpoint' && Math.hypot(c.x - start[0], c.y - start[1]) < (c.d || 12) / 2) || null;      // it starts where the level before ended
     const box = level.box || [0, 0, 32.5, 70];
     const play = Object.assign({ states: ['P', 'M'], startState: 'M', startMass: 18, needMass: 9 }, level.play);
-    return { box, start: start || [(box[0] + box[2]) / 2, box[3] - 6], goal, solids, charges, flows, play, unplayed: [...unplayed] };
+    return { box, start: start || [(box[0] + box[2]) / 2, box[3] - 6], from, goal, solids, charges, flows, play, unplayed: [...unplayed] };
   };
   // a checkpoint's wall: the ring between its openings, in pieces
   function ring(it) {
