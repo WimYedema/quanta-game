@@ -9,7 +9,8 @@
   const FONT = (w, s, x = 125) => { ctx.font = `${w} ${s}px Archivo, system-ui, sans-serif`; if ('fontStretch' in ctx) ctx.fontStretch = x > 112 ? 'expanded' : 'normal'; };
   const COL = (q) => (q > 0 ? K.P : K.M), line = (P) => { ctx.beginPath(); P.forEach((p, i) => (i ? ctx.lineTo(p[0], p[1]) : ctx.moveTo(p[0], p[1]))); };
   let W = 0, H = 0, D = 1, s = 12, still = null, carry = null, before = null, sim, world, level, bands = [], levels = [], at = 0;
-  const cam = { x: 16, y: 0, z: 1 };                               // what the camera looks at: the middle of the picture in g, and the zoom (1: the level fills the width)
+  const LANE = 32;                                                // at zoom 1 the picture shows this much of a level across, at most; a wider one is followed sideways
+  const cam = { x: 16, y: 0, z: 1 };                               // what the camera looks at: the middle of the picture in g, and the zoom (1: the level, or its lane, fills the width)
   let from = null, mode = 'title', time = 1, overlay = null, ghosts = [], said = [], ring = 0, since = 0, newer = null, took = 0, gate = false, counted = 0, landed = -1e9;
 
   // ------------------------------------------------------------------ the level
@@ -29,7 +30,7 @@
   // the next level begins in the chamber you are in: the gate opens by itself, no panel comes between
   const onward = () => sim.status === 'won' && levels[at + 1] && !!Q.world(levels[at + 1].level).from;
   function begin() { sim = S.create(world, (Math.random() * 1e9) | 0, carry); ghosts = []; said = []; since = 0; }
-  function resize() { D = Math.min(window.devicePixelRatio || 1, 2); W = innerWidth; H = innerHeight; cv.width = W * D; cv.height = H * D; const b = level ? level.box : [0, 0, 32, 70]; s = Math.min(W / (b[2] - b[0] + 0.5), H / 44, 30); if (mode === 'title' && level) Object.assign(cam, wide()); }
+  function resize() { D = Math.min(window.devicePixelRatio || 1, 2); W = innerWidth; H = innerHeight; cv.width = W * D; cv.height = H * D; const b = level ? level.box : [0, 0, 32, 70]; s = Math.min(W / (Math.min(LANE, b[2] - b[0]) + 0.5), H / 44, 30); if (mode === 'title' && level) Object.assign(cam, wide()); }
   // the still picture, drawn again when the size changes; sharp at the nearest the camera comes, as far as a phone can hold it
   const stills = new Map();
   function stillOf(lv) {                                         // null while it is being made
@@ -67,8 +68,10 @@
    * on. Play: it follows the swarm, which sits low with room ahead; how near and where it looks comes from the level (play.shots). */
   const scale = () => s * cam.z, viewH = () => H / scale(), viewTop = () => cam.y - viewH() / 2, mix = (a, b, u) => a + (b - a) * u, soft = (u) => u * u * (3 - 2 * u), DIVE = 1.7;
   const shots = () => (level.play && level.play.shots) || [];
+  // in a level wider than the lane the camera looks where the swarm goes, or at the exit once somebody is there
+  const ahead = () => (world.goal && sim.home ? world.goal.x : sim.cx + Math.max(-5, Math.min(5, sim.vx * 0.3)));
   function shotAt(y) {                                           // between two shots: halfway by the swarm's height, without a jolt at either
-    const b = level.box, L = shots(), mid = (b[0] + b[2]) / 2, of = (k) => ({ x: k.x == null ? mid : k.x, z: k.zoom || 1 }); if (!L.length) return { x: mid, z: 1 };
+    const b = level.box, L = shots(), mid = b[2] - b[0] > LANE + 1 ? ahead() : (b[0] + b[2]) / 2, of = (k) => ({ x: k.x == null ? mid : k.x, z: k.zoom || 1 }); if (!L.length) return { x: mid, z: 1 };
     const i = L.findIndex((k) => k.y < y); if (i === 0) return of(L[0]); if (i < 0) return of(L[L.length - 1]);
     const A = of(L[i - 1]), B = of(L[i]), u = soft((L[i - 1].y - y) / (L[i - 1].y - L[i].y)); return { x: mix(A.x, B.x, u), z: A.z * Math.pow(B.z / A.z, u) };
   }
@@ -128,13 +131,14 @@
       ctx.beginPath(); for (const [x, y, r] of dots) if (y > top && y < end) { ctx.moveTo(x + r, y); ctx.arc(x, y, r, 0, 7); } ctx.fill(); ctx.restore();
     }
     if (overlay) overlay(ctx, { top: viewTop(), bottom: viewTop() + viewH(), px: 1 / S }); drawCaptions(); drawDoor(); drawCount(); drawTallies(); drawSwarm(); ctx.restore();
-    const roof = before ? mix(before.box[1] + before.dy, y0, soft(Math.min(1, Math.max(0, sim.t / 0.9)))) : y0, foot = before ? before.box[3] + before.dy : y1;      // the level unrolls upwards from where the last one ended
+    const shown = soft(Math.min(1, Math.max(0, sim.t / 0.9))), roof = before ? mix(before.box[1] + before.dy, y0, shown) : y0, side = before ? mix(Math.min(x1, before.box[2] + before.dx), x1, shown) : x1, foot = before ? before.box[3] + before.dy : y1;      // the level unrolls upwards, and to the right if it is wider, from where the last one ended
     if (roof > y0) { ctx.fillStyle = DESK; ctx.fillRect(x0 - 1, y0 - 1, x1 - x0 + 2, roof - y0 + 1); }
-    ctx.strokeStyle = K.ink; ctx.lineWidth = 2 / S; ctx.strokeRect(x0, roof, x1 - x0, foot - roof);
+    if (side < x1) { ctx.fillStyle = DESK; ctx.fillRect(side, y0 - 1, x1 - side + 1, foot - y0 + 2); }
+    ctx.strokeStyle = K.ink; ctx.lineWidth = 2 / S; ctx.strokeRect(x0, roof, side - x0, foot - roof);
     ctx.setTransform(D, 0, 0, D, 0, 0); drawWords(ox);
   }
   // what the glyphs on the ground say, small and in ink under them
-  function drawCaptions() { ctx.textAlign = 'left'; for (const it of floor().items) if (it.type === 'text' && it.caption) { const c = G.script.caption(it); FONT(700, c.size); ctx.fillStyle = G.render.captionColour(it); ctx.fillText(it.caption, c.x, c.y); } }
+  function drawCaptions() { ctx.textAlign = 'left'; for (const it of floor().items) if (it.type === 'text' && it.caption) { const c = G.script.caption(it); FONT(700, c.size); ctx.fillStyle = G.render.captionColour(it); ctx.save(); if (it.turn) { ctx.translate(it.x, it.y); ctx.rotate(it.turn * Math.PI / 180); ctx.translate(-it.x, -it.y); } ctx.fillText(it.caption, c.x, c.y); ctx.restore(); } }
   // the count round the exit: a blank circle for each of you, filled as you arrive; the newest is a little larger for a moment
   function drawCount() {
     const c = world.from; if (c && c.count) G.render.halo(c, before ? before.all : many()).forEach(([x, y, r], k) => { ctx.fillStyle = k < many() ? COL(world.play.startState === 'P' ? 1 : -1) : K.paper; disc(x, y, r); ctx.fill(); });      // where you come from it is full

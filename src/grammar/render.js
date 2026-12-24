@@ -49,7 +49,7 @@
     pipe: (it) => { const r = (it.d || 2) / 2; return `<circle cx="${it.x}" cy="${it.y}" r="${f(r + C.GAP)}" fill="${K.paper}"/><circle cx="${it.x}" cy="${it.y}" r="${f(r)}" fill="${K.ink}"/>`; },
     drain: (it) => grateRing(it, 1),
     source: (it) => grateRing(it, -1),
-    via: (it) => `<circle cx="${it.x}" cy="${it.y}" r="${f(1.25 + C.GAP)}" fill="${K.paper}"/><circle cx="${it.x}" cy="${it.y}" r="1.25" fill="${K.ink}"/><circle cx="${it.x}" cy="${it.y}" r="0.96" fill="${K.paper}"/><circle cx="${it.x}" cy="${it.y}" r="0.66" fill="${K.ink}"/>` + (it.to && !it.hidden ? label(it.x + 1.7, it.y - 0.9, '↓ ' + it.to) : ''),
+    via: (it) => `<circle cx="${it.x}" cy="${it.y}" r="${f(1.25 + C.GAP)}" fill="${K.paper}"/><circle cx="${it.x}" cy="${it.y}" r="1.25" fill="${K.ink}"/><circle cx="${it.x}" cy="${it.y}" r="0.96" fill="${K.paper}"/><circle cx="${it.x}" cy="${it.y}" r="0.66" fill="${K.ink}"/>` + (it.to && !it.hidden && !it.fed ? label(it.x + 1.7, it.y - 0.9, '↓ ' + it.to) : ''),
     observer: (it) => { const a = (it.dir || 90) * Math.PI / 180, sw = (it.sweep || 120) * Math.PI / 360, r = 1.4, L = it.reach || 6;
       return `<path d="M${f(it.x + r * Math.cos(a - sw))},${f(it.y + r * Math.sin(a - sw))} A${r},${r} 0 0 1 ${f(it.x + r * Math.cos(a + sw))},${f(it.y + r * Math.sin(a + sw))}" fill="none" stroke="${K.system}" stroke-width="0.08" stroke-dasharray="0.18 0.25"/>`
         + `<line x1="${it.x}" y1="${it.y}" x2="${f(it.x + L * Math.cos(a))}" y2="${f(it.y + L * Math.sin(a))}" stroke="${K.system}" stroke-width="0.15"/>`
@@ -67,7 +67,8 @@
       for (let x = 0; x < L - 0.01; x += 2 / 3) t += k > 0 ? `<path d="M${f(x)},0 L${f(x + 1 / 3)},0 L${f(x + 1 / 3 + h * 2 / 3)},${-h} L${f(x + h * 2 / 3)},${-h} Z" fill="${K.ink}"/>` : `<path d="M${f(x + h * 2 / 3)},0 L${f(x + h * 2 / 3 + 1 / 3)},0 L${f(x + 1 / 3)},${-h} L${f(x)},${-h} Z" fill="${K.ink}"/>`;
       return t + '</g>'; },
     text: (it) => { const own = it.colour === 'P' ? K.P : it.colour === 'M' ? K.M : it.colour === 'T' ? K.third : '#8A8070', B = it.banner && G.script.banner(it), sheet = (P, col) => `<path d="${path(P)}" fill="${col}"/>`;
-      return (B ? sheet(B.out, it.banner === 'colour' ? own : K.ink) + (it.banner === 'frame' ? sheet(B.in, K.paper) : '') : '') + G.script.svg(it.text || '', it.x, it.y, it.size || 2, it.banner === 'colour' ? K.paper : own, it.colour === 'X' ? 'T' : it.colour, it) + (it.caption && !it.noCaption ? caption(it) : ''); },
+      const t = (B ? sheet(B.out, it.banner === 'colour' ? own : K.ink) + (it.banner === 'frame' ? sheet(B.in, K.paper) : '') : '') + G.script.svg(it.text || '', it.x, it.y, it.size || 2, it.banner === 'colour' ? K.paper : own, it.colour === 'X' ? 'T' : it.colour, it) + (it.caption && !it.noCaption ? caption(it) : '');
+      return it.turn ? `<g transform="rotate(${it.turn} ${it.x} ${it.y})">${t}</g>` : t; },
     poster: (it) => { // propaganda: a halftone picture of a charge, on the half grid
       const S = it.size || 10, R = S / 2, col = it.charge === 'M' ? K.M : K.P; let t = '';
       const on = (x, y) => { const bar = (a, b) => Math.min(1, Math.max(0, (0.21 * S - Math.abs(b)) / (0.05 * S))) * Math.min(1, Math.max(0, (R - Math.abs(a)) / (0.28 * S))); return it.charge === 'M' ? Math.min(1, Math.max(0, (R - Math.hypot(x, y)) / (0.16 * S))) * (Math.abs(y) < 0.1 * S ? 0 : 1) : Math.max(bar(x, y), bar(y, x)); };
@@ -101,7 +102,7 @@
     for (const it of items.filter((i) => i.type === 'checkpoint')) t += wrap(it, ITEM.checkpoint(opts.play ? Object.assign({}, it, { noCount: true }) : it), opts);
     for (const [w, shapes] of G.wallOutlines(floor)) t += wrap(w, shapes.map((P) => `<path d="${path(P)}" fill="${K.ink}"/>`).join(''), opts);
     for (const fl of floor.flows || []) if (fl.pts.length > 1) t += wrap(fl, flowSvg(fl, floor.walls || [], items, opts.pulses === undefined ? 0 : opts.pulses), opts);
-    for (const it of items.filter((i) => i.type !== 'checkpoint' && i.type !== 'mass' && i.type !== 'poster' && !(opts.play && ['start', 'end'].includes(i.type)))) if (ITEM[it.type]) t += wrap(it, ITEM[it.type](opts.play && it.type === 'text' ? Object.assign({}, it, { noCaption: true }) : it.type === 'grate' ? Object.assign({}, it, { bridge: G.grateBridge(it, floor.flows || []) }) : it), opts);
+    for (const it of items.filter((i) => i.type !== 'checkpoint' && i.type !== 'mass' && i.type !== 'poster' && !(opts.play && ['start', 'end'].includes(i.type)))) if (ITEM[it.type]) t += wrap(it, ITEM[it.type](opts.play && it.type === 'text' ? Object.assign({}, it, { noCaption: true }) : it.type === 'grate' ? Object.assign({}, it, { bridge: G.grateBridge(it, floor.flows || []) }) : it.type === 'via' && (floor.flows || []).some((f) => G.flowEnds(f).some((p) => Math.hypot(p[0] - it.x, p[1] - it.y) < 1)) ? Object.assign({}, it, { fed: true }) : it), opts);
     for (const m of opts.marks || []) t += `<circle cx="${f(m.at[0])}" cy="${f(m.at[1])}" r="1.2" fill="none" stroke="${m.level === 'error' ? '#D6331E' : '#C08A00'}" stroke-width="0.18"/>`;
     return t;
   }

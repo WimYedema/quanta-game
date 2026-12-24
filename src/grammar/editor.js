@@ -202,7 +202,7 @@
   function render() {
     const r = svg.getBoundingClientRect(), w = r.width / view.s, h = r.height / view.s;
     svg.setAttribute('viewBox', `${view.x} ${view.y} ${w} ${h}`);
-    findings = G.rules.check({ floors: [floor()] });
+    findings = G.rules.check({ box: level.box, floors: [floor()] });
     const box = level.box || [0, 0, 32.5, 70];
     let t = G.render.floorSvg(floor(), { box, below: showBelow ? level.floors[fi + 1] : null, sel: sel && sel.id, marks: findings });
     t += `<rect x="${box[0]}" y="${box[1]}" width="${box[2] - box[0]}" height="${box[3] - box[1]}" fill="none" stroke="${C.COL.ink}" stroke-width="${2 / view.s}"/>`;

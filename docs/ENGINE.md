@@ -25,6 +25,8 @@ Tune in developer mode (key D in the game): decay, strength and reach are consta
 
 Worth knowing for a relay (one colour's waves hand you over to the other's): the waves beyond a crossing push back whoever is not yet in the other colour, so a thin crossing leaves a swarm that does nothing hanging before it. At 2g wide it takes them.
 
+Bends cost speed: the swarm scrapes along the walls, and a 45° bend taken by gliding alone eats more than half of it (16 g/s in, 6 out), a square one or an S more. Put a crossing just before the bend, so it throws the swarm in, and let the other colour's waves begin right after it. Time the waves for those who come from the level before (they lie some 3g behind the start), not only for a fresh swarm, and at the game's own step: at half the steps the same level can seem to run without a stall.
+
 **Not yet**, roughly in the order the levels will want them:
 
 1. **Dense**, the third state: no charge, so nothing carries or stops it. Needs a way to choose between three (a swipe).
