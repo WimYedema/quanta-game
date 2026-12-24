@@ -237,6 +237,11 @@
 
   // a flow: band, plus conduit skins on runs of segments where they are wanted
   G.flowWidths = (flow) => flow.pts.slice(1).map((_, i) => (flow.widths && flow.widths[i] != null ? flow.widths[i] : 1));
+  // the middle of the band at its two ends: [where it starts, where it goes]
+  G.flowEnds = (flow) => {
+    const V = flow.pts, n = V.length - 1, ws = G.flowWidths(flow), half = (p, u, w) => add(p, mul(rnorm(u), (flow.side || 1) * w / 2));
+    return n < 1 ? [] : [half(V[0], unit(sub(V[1], V[0])), ws[0]), half(V[n], unit(sub(V[n], V[n - 1])), ws[n - 1])];
+  };
   G.flowShape = (flow) => {
     const V = flow.pts, cs = flow.corners || [], side = flow.side || 1, ws = G.flowWidths(flow);
     return ring(edge(V, cs, side, 0, (c) => c.inner || 'R'), edge(V, cs, side, ws, (c) => c.outer || 'S'));

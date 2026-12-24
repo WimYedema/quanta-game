@@ -33,6 +33,7 @@
       else if (it.type === 'checkpoint') ring(it).forEach((P) => solid(P, it.id));
       else if (it.type === 'start') start = [it.x, it.y];
       else if (it.type === 'end') goal = { x: it.x, y: it.y, r: 2.6 };
+      else if (it.type === 'via' && fl.flows.some((f) => G.flowEnds(f).some((p) => Math.hypot(p[0] - it.x, p[1] - it.y) < 1))) continue;      // only a flow goes through it, behind the wall
       else if (!['text', 'poster'].includes(it.type)) unplayed.add(it.type);
     }
     // an End in a checkpoint: the whole chamber is the exit

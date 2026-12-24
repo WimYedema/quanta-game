@@ -20,6 +20,17 @@ console.log('the sample level follows the grammar');
   ok(svg.length > 1000 && !/NaN/.test(svg), 'the sample renders without NaN');
 }
 
+console.log('a flow comes from somewhere and goes somewhere');
+{
+  const flow = { id: 'f', colour: 'M', side: 1, pts: [[4, 10], [16, 10]], widths: [1] }, via = (id, x) => ({ id, type: 'via', x, y: 10.5, to: 'F2' });
+  const ends = (f, items = []) => G.rules.check(Object.assign(lvl({ flows: [f], items }), { box: [0, 0, 20, 20] })).filter((x) => x.rule === 'flow-end').length;
+  ok(ends(flow) === 2, 'a flow that begins and ends in the open is found, at both ends');
+  ok(ends(flow, [via('a', 4), via('b', 16)]) === 0, 'vias to another floor feed it and take it');
+  ok(ends(Object.assign({}, flow, { pts: [[0, 10], [20, 10]] })) === 0, 'so does the edge of the picture');
+  ok(ends(flow, [{ id: 's', type: 'source', x: 4, y: 10.5, d: 3, colour: 'M' }, { id: 'd', type: 'drain', x: 16, y: 10.5, d: 3, colour: 'P' }]) === 1, 'a source of its colour counts, a drain of the other does not');
+  const one = (items) => G.render.floorSvg({ id: 'F1', walls: [], flows: [flow], items }); ok(!/F2/.test(one([via('a', 4)])) && /F2/.test(one([via('a', 10)])), 'a via at the end of a flow has no floor name beside it');
+}
+
 console.log('geometry');
 {
   const wall = W('w', [[0, 0], [10, 0], [10, 10]]);

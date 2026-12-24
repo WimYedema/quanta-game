@@ -4,12 +4,14 @@
 (async function () {
   'use strict';
   const Q = window.Quanta, G = window.QuantaGrammar, S = Q.sim, K = G.C.COL, DESK = '#DDD2BC', cv = document.getElementById('c'), ctx = cv.getContext('2d'), ask = new URLSearchParams(location.search);
+  const GATE = 1.2;                                              // seconds from the last arrival until the way on opens
   const SPEAK = 3.6;                                             // seconds a voice stays
   const FONT = (w, s, x = 125) => { ctx.font = `${w} ${s}px Archivo, system-ui, sans-serif`; if ('fontStretch' in ctx) ctx.fontStretch = x > 112 ? 'expanded' : 'normal'; };
   const COL = (q) => (q > 0 ? K.P : K.M), line = (P) => { ctx.beginPath(); P.forEach((p, i) => (i ? ctx.lineTo(p[0], p[1]) : ctx.moveTo(p[0], p[1]))); };
   let W = 0, H = 0, D = 1, s = 12, still = null, carry = null, before = null, sim, world, level, bands = [], levels = [], at = 0;
-  const cam = { x: 16, y: 0, z: 1 };                               // what the camera looks at: the middle of the picture in g, and the zoom (1: the level fills the width)
-  let from = null, mode = 'title', time = 1, overlay = null, ghosts = [], said = [], ring = 0, since = 0, newer = null, took = 0, counted = 0, landed = -1e9;
+  const LANE = 32;                                                // at zoom 1 the picture shows this much of a level across, at most; a wider one is followed sideways
+  const cam = { x: 16, y: 0, z: 1 };                               // what the camera looks at: the middle of the picture in g, and the zoom (1: the level, or its lane, fills the width)
+  let from = null, mode = 'title', time = 1, overlay = null, ghosts = [], said = [], ring = 0, since = 0, newer = null, took = 0, gate = false, counted = 0, landed = -1e9;
 
   // ------------------------------------------------------------------ the level
   // on: come from the level before. Its last chamber is the first of this one: the swarm, the camera and the picture stay where they are
@@ -25,8 +27,10 @@
   }
   const floorOf = (lv) => lv.floors.find((f) => f.items.some((i) => i.type === 'start')) || lv.floors[0], floor = () => floorOf(level);
   const many = () => (carry ? carry.length : world.play.startMass), exit = () => { const g = world.goal; return g && floor().items.find((i) => i.type === 'checkpoint' && i.count && i.x === g.x && i.y === g.y); };
+  // the next level begins in the chamber you are in: the gate opens by itself, no panel comes between
+  const onward = () => sim.status === 'won' && levels[at + 1] && !!Q.world(levels[at + 1].level).from;
   function begin() { sim = S.create(world, (Math.random() * 1e9) | 0, carry); ghosts = []; said = []; since = 0; }
-  function resize() { D = Math.min(window.devicePixelRatio || 1, 2); W = innerWidth; H = innerHeight; cv.width = W * D; cv.height = H * D; const b = level ? level.box : [0, 0, 32, 70]; s = Math.min(W / (b[2] - b[0] + 0.5), H / 44, 30); if (mode === 'title' && level) Object.assign(cam, wide()); }
+  function resize() { D = Math.min(window.devicePixelRatio || 1, 2); W = innerWidth; H = innerHeight; cv.width = W * D; cv.height = H * D; const b = level ? level.box : [0, 0, 32, 70]; s = Math.min(W / (Math.min(LANE, b[2] - b[0]) + 0.5), H / 44, 30); if (mode === 'title' && level) Object.assign(cam, wide()); }
   // the still picture, drawn again when the size changes; sharp at the nearest the camera comes, as far as a phone can hold it
   const stills = new Map();
   function stillOf(lv) {                                         // null while it is being made
@@ -46,7 +50,7 @@
     Q.audio.start();
     if (mode === 'title') { dive(); return; }
     if (mode === 'dive') { from.u = 1; return; }
-    if (mode === 'done') { if (since < 0.6) return; mode = 'play'; if (sim.status !== 'won') begin(); else if (levels[at + 1]) open(at + 1, true); else open(0); return; }
+    if (mode === 'done') { if (since < 0.6 || gate) return; mode = 'play'; if (sim.status !== 'won') begin(); else if (levels[at + 1]) open(at + 1, true); else open(0); return; }
     if (S.turn(sim)) { ring = 1; hush(); for (const p of sim.parts) p.was = p.q; }
   }
   function hush() { said = said.map((t) => (t == null ? t : Math.min(t, since - SPEAK + 0.18))); }      // you have answered: the voice goes
@@ -54,8 +58,8 @@
   addEventListener('keydown', (e) => {
     if (e.ctrlKey || e.metaKey || e.altKey || e.repeat || /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName)) return; const k = e.key.toLowerCase();
     if (k === ' ' || k === 'enter') { e.preventDefault(); press(); } else if ((k === 'arrowup' || k === 'w' || k === 'arrowdown' || k === 's') && mode === 'play') { e.preventDefault(); if (S.turn(sim, k === 'arrowup' || k === 'w' ? 1 : -1)) { ring = 1; hush(); } }
-    else if (k === 'r') { begin(); mode = 'play'; } else if (k === 'd') Q.dev.toggle(); else if (k === 'm') Q.audio.mute(!Q.audio.muted);
-    else if (k === 'escape') { if (ask.has('play')) location.href = 'editor.html'; else { mode = 'title'; before = null; begin(); Object.assign(cam, wide()); } }
+    else if (k === 'r') { gate = false; begin(); mode = 'play'; } else if (k === 'd') Q.dev.toggle(); else if (k === 'm') Q.audio.mute(!Q.audio.muted);
+    else if (k === 'escape') { if (ask.has('play')) location.href = 'editor.html'; else { mode = 'title'; gate = false; before = null; begin(); Object.assign(cam, wide()); } }
   });
   addEventListener('resize', resize);
 
@@ -64,8 +68,10 @@
    * on. Play: it follows the swarm, which sits low with room ahead; how near and where it looks comes from the level (play.shots). */
   const scale = () => s * cam.z, viewH = () => H / scale(), viewTop = () => cam.y - viewH() / 2, mix = (a, b, u) => a + (b - a) * u, soft = (u) => u * u * (3 - 2 * u), DIVE = 1.7;
   const shots = () => (level.play && level.play.shots) || [];
+  // in a level wider than the lane the camera looks where the swarm goes, or at the exit once somebody is there
+  const ahead = () => (world.goal && sim.home ? world.goal.x : sim.cx + Math.max(-5, Math.min(5, sim.vx * 0.3)));
   function shotAt(y) {                                           // between two shots: halfway by the swarm's height, without a jolt at either
-    const b = level.box, L = shots(), mid = (b[0] + b[2]) / 2, of = (k) => ({ x: k.x == null ? mid : k.x, z: k.zoom || 1 }); if (!L.length) return { x: mid, z: 1 };
+    const b = level.box, L = shots(), mid = b[2] - b[0] > LANE + 1 ? ahead() : (b[0] + b[2]) / 2, of = (k) => ({ x: k.x == null ? mid : k.x, z: k.zoom || 1 }); if (!L.length) return { x: mid, z: 1 };
     const i = L.findIndex((k) => k.y < y); if (i === 0) return of(L[0]); if (i < 0) return of(L[L.length - 1]);
     const A = of(L[i - 1]), B = of(L[i]), u = soft((L[i - 1].y - y) / (L[i - 1].y - L[i].y)); return { x: mix(A.x, B.x, u), z: A.z * Math.pow(B.z / A.z, u) };
   }
@@ -99,8 +105,9 @@
       S.step(sim, dt * time);
       for (const p of sim.parts) if (q0.get(p.id) !== p.q) p.turned = 0.24;                       // the old colour slides out from behind
       for (const e of sim.events) if (['lost', 'taken', 'broken'].includes(e.k)) ghosts.push({ x: e.x, y: e.y, q: e.q, t: 0, taken: e.k === 'taken' });
-      if (sim.status !== 'play') { mode = 'done'; since = 0; took = sim.t; keep(); }
+      if (sim.status !== 'play') { mode = 'done'; since = 0; took = sim.t; keep(); gate = onward(); }
     } else if (mode === 'title') sim.t += dt * time; else if (mode === 'dive') diving(dt); else if (sim.status === 'won') { sim.status = 'play'; sim.enough = Infinity; S.step(sim, dt); sim.status = 'won'; }
+    if (mode === 'done' && gate && since > GATE) { gate = false; open(at + 1, true); mode = 'play'; }
     Q.audio.frame(sim, mode === 'play');
     for (const p of sim.parts) if (p.turned > 0) p.turned -= dt; for (const g of ghosts) g.t += dt; ghosts = ghosts.filter((g) => g.t < 0.9); ring = Math.max(0, ring - dt * 2.4);
     if (mode === 'play' || mode === 'done') { const a = aim(), k = 1 - Math.exp(-dt * 4.5), q = 1 - Math.exp(-dt * 2.6); cam.y += (a.y - cam.y) * k; cam.x += (a.x - cam.x) * q; cam.z *= Math.pow(a.z / cam.z, q); }
@@ -124,13 +131,14 @@
       ctx.beginPath(); for (const [x, y, r] of dots) if (y > top && y < end) { ctx.moveTo(x + r, y); ctx.arc(x, y, r, 0, 7); } ctx.fill(); ctx.restore();
     }
     if (overlay) overlay(ctx, { top: viewTop(), bottom: viewTop() + viewH(), px: 1 / S }); drawCaptions(); drawDoor(); drawCount(); drawTallies(); drawSwarm(); ctx.restore();
-    const roof = before ? mix(before.box[1] + before.dy, y0, soft(Math.min(1, Math.max(0, sim.t / 0.9)))) : y0, foot = before ? before.box[3] + before.dy : y1;      // the level unrolls upwards from where the last one ended
+    const shown = soft(Math.min(1, Math.max(0, sim.t / 0.9))), roof = before ? mix(before.box[1] + before.dy, y0, shown) : y0, side = before ? mix(Math.min(x1, before.box[2] + before.dx), x1, shown) : x1, foot = before ? before.box[3] + before.dy : y1;      // the level unrolls upwards, and to the right if it is wider, from where the last one ended
     if (roof > y0) { ctx.fillStyle = DESK; ctx.fillRect(x0 - 1, y0 - 1, x1 - x0 + 2, roof - y0 + 1); }
-    ctx.strokeStyle = K.ink; ctx.lineWidth = 2 / S; ctx.strokeRect(x0, roof, x1 - x0, foot - roof);
+    if (side < x1) { ctx.fillStyle = DESK; ctx.fillRect(side, y0 - 1, x1 - side + 1, foot - y0 + 2); }
+    ctx.strokeStyle = K.ink; ctx.lineWidth = 2 / S; ctx.strokeRect(x0, roof, side - x0, foot - roof);
     ctx.setTransform(D, 0, 0, D, 0, 0); drawWords(ox);
   }
   // what the glyphs on the ground say, small and in ink under them
-  function drawCaptions() { ctx.textAlign = 'left'; for (const it of floor().items) if (it.type === 'text' && it.caption) { const c = G.script.caption(it); FONT(700, c.size); ctx.fillStyle = G.render.captionColour(it); ctx.fillText(it.caption, c.x, c.y); } }
+  function drawCaptions() { ctx.textAlign = 'left'; for (const it of floor().items) if (it.type === 'text' && it.caption) { const c = G.script.caption(it); FONT(700, c.size); ctx.fillStyle = G.render.captionColour(it); ctx.save(); if (it.turn) { ctx.translate(it.x, it.y); ctx.rotate(it.turn * Math.PI / 180); ctx.translate(-it.x, -it.y); } ctx.fillText(it.caption, c.x, c.y); ctx.restore(); } }
   // the count round the exit: a blank circle for each of you, filled as you arrive; the newest is a little larger for a moment
   function drawCount() {
     const c = world.from; if (c && c.count) G.render.halo(c, before ? before.all : many()).forEach(([x, y, r], k) => { ctx.fillStyle = k < many() ? COL(world.play.startState === 'P' ? 1 : -1) : K.paper; disc(x, y, r); ctx.fill(); });      // where you come from it is full
@@ -189,7 +197,7 @@
         ctx.fillStyle = K.ink; T.forEach((t, k) => ctx.fillText(t, px + 24, y + 62 + k * 19));
       }
     }
-    if (mode === 'done') {
+    if (mode === 'done' && !gate) {
       const won = sim.status === 'won', n = sim.home, all = many(), rec = sim.tally.reduce((a, t) => [a[0] + t.P, a[1] + t.M], [0, 0]); const round = won && exit(), low = round ? 22 : 0;
       const foot = round ? (Math.max(...G.render.halo(round, all).map(([, y, r]) => y + r)) - viewTop()) * scale() + 14 : 0, y = Math.max(20, Math.min(Math.max(H * 0.62, foot), H - 200 + low));      // clear of the circles
       plate(px, y, pw, 184 - low, COL(sim.q), 11);      // the count round the exit already shows who made it
