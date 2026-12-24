@@ -30,7 +30,7 @@
     const currents = (fl.currents || []).filter((c) => c.pts.length > 1).map((c) => {
       const line = G.currentLine(c), pieces = []; let s0 = 0;
       for (let i = 1; i < line.length; i++) { const a = line[i - 1], d = sub(line[i], a), l = len(d); if (l < 1e-6) continue; pieces.push({ a, u: unit(d), len: l, s0, half: G.currentWidth(c, add(a, mul(d, 0.5))) / 2 + 0.2 }); s0 += l; }
-      pieces[0].first = pieces[pieces.length - 1].last = true; return { line, pieces };
+      pieces[0].first = pieces[pieces.length - 1].last = true; return { line, pieces, glide: c.glide || null };
     });
     let start = null, goal = null;
     for (const it of items) {

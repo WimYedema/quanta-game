@@ -59,6 +59,8 @@ What the editor saves and the game plays. JSON; lengths in grid units (g), y dow
 - `pts`: the middle of the tunnel, in the direction it runs, segments at 0°, 45° or 90°. Begin it behind where the swarm lies (a swarm behind its start is not carried) and end it inside the last chamber.
 - `widths`: the width of the tunnel, one for all or one per segment. `corners`: `R` 2, 4 or 8 (8 if left out).
 - Its lines start at the first point: one there at 0 s, one every 18g, 6g further on every beat. How hard it kicks is the same in every level (`S.C` in `sim.js`).
+- `glide` (optional): the speed the kicks bring a slow swarm back to, in g/s (8). What is faster is left alone.
+- A level may have several: a particle follows the nearest one it is in. Where the way splits or comes together, let them run along the same line for a while.
 - The editor shows it and keeps it, but cannot draw one yet: after moving a tunnel's walls, change its points in the file.
 
 ## Items

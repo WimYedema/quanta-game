@@ -121,6 +121,10 @@ def main():
         pg.wait_for_function("QuantaGame.mode === 'done'", timeout=30000); check('pulled off as orange, on as blue: that wins', pg.evaluate('QuantaGame.sim.status') == 'won', pg.evaluate('[QuantaGame.sim.home, QuantaGame.sim.taken]'))
         n = pg.evaluate('QuantaGame.sim.home'); pg.wait_for_function("QuantaGame.mode === 'play' && !!QuantaGame.world.from", timeout=10000); check('the gate opens by itself, and those who arrived go on', pg.evaluate('QuantaGame.sim.parts.length') == n); pg.wait_for_timeout(250); pg.screenshot(path=args.out + '-next.png')
         pg.wait_for_function('QuantaGame.sim.cy < 91', timeout=30000); pg.keyboard.press(' '); pg.wait_for_function('QuantaGame.sim.cy < 51', timeout=30000); pg.keyboard.press(' '); pg.wait_for_function("QuantaGame.mode === 'done'", timeout=40000); check('blue, orange, blue: that wins the second level', pg.evaluate('QuantaGame.sim.status') == 'won', pg.evaluate('[QuantaGame.sim.home, QuantaGame.sim.taken]')); pg.screenshot(path=args.out + '-second.png')
+        # the third: orange through the crossing, blue at the fork, then orange, blue, orange
+        pg.wait_for_function("QuantaGame.mode === 'play' && QuantaGame.level.name === 'Junction'", timeout=10000)
+        for where in ['s.cy < 144', 's.cy < 131', 's.cy < 96 && s.cx < 66', 's.cx < 27 && s.cy < 67', 's.cx < 27 && s.cy < 49']: pg.wait_for_function(f'(() => {{ const s = QuantaGame.sim; return {where}; }})()', timeout=30000); pg.keyboard.press(' ')
+        pg.wait_for_function("QuantaGame.mode === 'done'", timeout=30000); check('past the fork and on: that wins the third level', pg.evaluate('QuantaGame.sim.status') == 'won', pg.evaluate('[QuantaGame.sim.home, QuantaGame.sim.taken]')); pg.screenshot(path=args.out + '-third.png')
         pg.goto(base); pg.wait_for_function('window.QuantaGame')
         # developer mode: the knobs work while you play, and closing it gives the game its values back
         val = lambda: pg.evaluate("[Quanta.sim.C.DECAY, Quanta.sim.C.CHARGE, QuantaGame.flows[0].pulse.off, QuantaGame.world.flows[0].pulse.off, QuantaGame.world.flows[0].speed]"); was = val()
