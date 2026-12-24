@@ -76,7 +76,7 @@
     ctx.setTransform(D, 0, 0, D, 0, 0); drawWords(ox);
   }
   // what a flow has counted, in the record's small print beside it
-  function drawTallies() { world.charges.forEach((X, i) => { const t = sim.tally[i]; if (!t.P && !t.M) return; ctx.save(); FONT(700, 0.8); ctx.fillStyle = K.ink; ctx.textAlign = 'right'; ctx.fillText(`${t.P} + · ${t.M} −`, X.a[0] - 2, X.a[1] - X.w / 2 - 0.5); ctx.restore(); }); }
+  function drawTallies() { world.charges.forEach((X, i) => { const t = sim.tally[i]; if (!t.P && !t.M) return; ctx.save(); FONT(700, 0.8); ctx.fillStyle = K.ink; ctx.textAlign = 'right'; ctx.fillText(`${t.P} + · ${t.M} −`, X.a[0] - 2, X.a[1] - X.w / 2 - 1.2); ctx.restore(); }); }
   function disc(x, y, r) { ctx.beginPath(); ctx.arc(x, y, r, 0, 7); }
   function drawSwarm() {
     const R = S.C.R, P = sim.parts, out = P.filter((p) => !p.home);

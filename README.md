@@ -11,7 +11,7 @@ It is on GitHub Pages; on your own computer run `npm start` and open the address
 | tap, click, Space or Enter | change sides (and begin, or go again) |
 | ↑ / ↓ (W / S) | become Plus / Minus |
 | R, M, Esc | start again, sound on or off, back to the title |
-| D | developer mode (or `?dev=1`): see the pull of the charges, change decay, strength and pulses while you play |
+| D | developer mode (or `?dev=1`): see the pull of the charges, change decay, strength and pulses while you play; your values stay when you close it |
 
 `?level=<id>` opens a level.
 

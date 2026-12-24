@@ -35,7 +35,12 @@ console.log('the rules of play');
     const src = read('src/engine/sim.js').replace(/\/\*[\s\S]*?\*\/|\/\/[^\n]*/g, '') + read('src/engine/world.js').replace(/\/\*[\s\S]*?\*\/|\/\/[^\n]*/g, ''); ok(!/lane|crossing|lining|membrane|tunnel/i.test(src), 'the engine knows no situations, only charge, swarm and walls');
   }
   const m = run(make({ flows: behind }), 6); ok(m.parts.length === 12 && m.cy < 60 && Math.abs(-m.vy - 9) < 4, `pulses behind the walls carry the opposite charge along, and cannot take it (${(90 - m.cy).toFixed(0)} g in 6 s)`);
-  const still = run(make({ flows: behind.map((f) => Object.assign({}, f, { pulse: undefined })) }), 6); ok(Math.abs(still.cy - 90) < 12, 'charge without pulses carries nobody');
+  const still = run(make({ y: 50, flows: behind.map((f) => Object.assign({}, f, { pulse: undefined })) }), 6); ok(Math.abs(still.cy - 50) < 4, 'charge without pulses carries nobody');
+  { // a wave (12g on, 42g off, 16 g/s) in a long tunnel: blue settles ahead of it and stays there
+    const lv = make({ y: 380, play: { startState: 'P' }, flows: [[9 + 2 / 3, 1], [22 + 1 / 3, -1]].map(([x, side]) => flow([[x, 400], [x, 0]], side, { pulse: { on: 12, off: 42 }, speed: 16 })) }); lv.box = [0, 0, 32, 400]; for (const w of lv.floors[0].walls) w.pts[0][1] = 400;
+    const s = S.create(Q.world(lv), 1); for (const p of s.parts) p.vy = -16; const at = () => { const x = ((((400 - s.cy) - 16 * s.t - 6) % 54) + 54) % 54; return x > 27 ? x - 54 : x; }, seen = []; for (let i = 0; i < 18; i++) { S.step(s, 1); if (i > 11) seen.push(at()); }
+    ok(Math.min(...seen) > 8 && Math.max(...seen) - Math.min(...seen) < 8 && Math.abs(-s.vy - 16) < 3, `a swarm of the wave's own charge surfs ahead of it, and stays there (${seen.map((x) => x.toFixed(0)).join(', ')} g ahead)`);
+  }
   const flying = (q, y, v, w = 1) => { const s = S.create(Q.world(make({ flows: [Object.assign({}, cross, { widths: [w] })], y, play: { startState: q } })), 1); for (const p of s.parts) p.vy = v; return s; }, go = (s, secs) => { S.step(s, secs); return s; };
   ok(go(flying('P', 60, -8, 2), 1.5).cy > 51, 'a flow across the way turns its own charge back'); ok(go(flying('M', 58, -8), 3).taken === 12, 'and takes the opposite charge that touches it');
   const gap = flying('M', 58, -8); gap.world.charges.forEach((c) => { c.flow.pulse = { on: 1, off: 999 }; c.flow.speed = 0; c.s0 = 500; }); ok(go(gap, 3).taken === 0 && gap.cy < 50, 'where there is only paper between pulses it takes nothing');
