@@ -20,6 +20,12 @@ for (const id of ids) {
   if (id === ids[0]) for (const d of [-1, 1, 2]) ok(Solver.wins(w, plan.map(([t, q]) => [t + d, q])) === 4, `${id}: the first level forgives a change ${Math.abs(d)} s ${d < 0 ? 'earlier' : 'later'}`);
 }
 
+console.log('open conduits');
+{
+  const f = (c) => Q.world({ box: [0, 0, 32, 40], floors: [{ id: 'F1', walls: [], items: [], flows: [{ id: 'f', colour: 'P', side: 1, pts: [[5, 40], [5, 0]], widths: [2], corners: [], conduit: [c] }] }] }).charges.length;
+  ok(f('none') === 1 && f('inner-open') === 1 && f('outer-open') === 1 && !f('inner') && !f('both'), 'a flow acts where it is open on both sides or on one');
+}
+
 console.log('the rules of play');
 {
   // a tunnel from bottom to top, its faces at x = 13 and 19; the flows are given

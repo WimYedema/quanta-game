@@ -115,7 +115,8 @@ def main():
         pg.screenshot(path=args.out + '-drawn.png')
         interactions(pg, at, check, args.out)
         # the game: a run through the first level, then the level that is open in the editor
-        base = f'http://127.0.0.1:{port}/index.html'; pg.goto(base); pg.wait_for_function('window.QuantaGame'); pg.wait_for_timeout(500); pg.screenshot(path=args.out + '-title.png'); pg.keyboard.press(' ')
+        base = f'http://127.0.0.1:{port}/index.html'; pg.goto(base); pg.wait_for_function('window.QuantaGame'); pg.wait_for_timeout(500); pg.screenshot(path=args.out + '-title.png'); pg.keyboard.press(' '); check('it begins with a dive to the swarm, before the clock runs', pg.evaluate("QuantaGame.mode === 'dive' && QuantaGame.sim.t < 0"))
+        pg.wait_for_function("QuantaGame.mode === 'play'", timeout=30000)
         pg.wait_for_function('QuantaGame.sim.t > 2.6', timeout=30000); pg.screenshot(path=args.out + '-ride.png'); pg.keyboard.press(' '); pg.wait_for_function('QuantaGame.sim.cy < 38', timeout=30000); pg.screenshot(path=args.out + '-game.png')
         pg.wait_for_function("QuantaGame.mode === 'done'", timeout=30000); check('pulled off as orange, on as blue: that wins', pg.evaluate('QuantaGame.sim.status') == 'won', pg.evaluate('[QuantaGame.sim.home, QuantaGame.sim.taken]'))
         # developer mode: the knobs work while you play, and closing it gives the game its values back

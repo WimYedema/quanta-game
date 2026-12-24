@@ -15,6 +15,7 @@ What the editor saves and the game plays. JSON; lengths in grid units (g), y dow
 
 - `startState` (`M` or `P`), `startMass` (particles), `needMass` (how many must reach the exit).
 - `lines`: the voices. `{ "t": seconds }` or `{ "y": height the swarm passes }`, with `voice` (`P`, `M`, or `T` the third), `script` (syllables, as in a text item) and `text` (what it means).
+- `shots`: the camera, `[{ "y": 122, "zoom": 1.3, "x": 12 }, …]` in the order you pass them: how near it is (1: the level fills the width) and which x it looks at (the middle) when the swarm is at that height. Between two shots it moves along. Without shots it stays at 1.
 - `lost`: what to say when too few are left.
 - `plan`: a way to win, `[[seconds, "P"], …]`. The tests replay it on four seeds.
 
@@ -43,7 +44,7 @@ What the editor saves and the game plays. JSON; lengths in grid units (g), y dow
 - `colour`: `P` | `M` | `A` (alternating; `period` = block length in g).
 - `pts`: the inner edge; the band lies `widths[i]` away on `side`. Widths ½, 1, 2; one step at every 90° bend.
 - `corners`: `inner` / `outer` edge treatments, which must differ.
-- `conduit`, per segment: `both` | `outer` | `inner` | `none` (open: the flow acts here, e.g. a membrane).
+- `conduit`, per segment: `both` | `outer` | `inner` | `none` (open: the flow acts here, e.g. a membrane) | `outer-open` | `inner-open` (a wall on that side, and it acts on the other).
 - `pulse` (optional): `{ "on": 6, "off": 3 }`, blocks of charge that long with that much between them (the dotted head and tail are drawn in the gap). `speed`: g per second (14), in the direction of `pts`.
 - `dead`: drawn as an outline (a stopped flow).
 
@@ -62,10 +63,10 @@ Every item has `id`, `type`, and (except `mass`) `x`, `y`.
 | `grate` | `dir`: `h` or `v`, `len`, `depth` (the wall weight), `lean`: 1 drain / -1 source, `colour`; (x, y) is its start on the wall's back |
 | `observer` | `dir` (degrees, 90 = down), `sweep` (degrees), `reach` |
 | `emitter` | the third's radiation |
-| `checkpoint` | `d`: 12, `entries`: list of angles (degrees) where the ring opens |
+| `checkpoint` | `d`: 12, `entries`: list of angles (degrees) where the ring opens, `entry`: how wide (3; the width of the tunnel), `count`: a circle for each particle round it, filled as they arrive (it needs black ground) |
 | `cargo` | `charge`: `P` or `M` |
 | `stone`, `core` | — |
-| `text` | script: `text` (syllables split by spaces, words by ` · `: `KA RE · SU`), `size`, `colour`: `X` graffiti, `P`, `M`, `T` (the third) |
+| `text` | script: `text` (syllables split by spaces, words by ` · `: `KA RE · SU`), `size`, `colour`: `X` graffiti, `P`, `M`, `T` (the third); `down`: one syllable under the other, `bold`: heavy strokes, `banner`: `colour` | `frame` | `black`, a sheet round it, `caption`: what it says in English, small and in ink under it |
 | `poster` | a halftone picture of a charge: `charge`, `size` |
 
 The engine does not play everything yet: `Quanta.world(level).unplayed` lists what it leaves out.

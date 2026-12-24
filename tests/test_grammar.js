@@ -32,7 +32,7 @@ console.log('geometry');
   // beside an open stretch the skin wraps the bend and stops where the open straight begins
   const door = G.sampleLevel().floors[0].flows.find((f) => f.id === 'door'), open = Object.assign({}, door, { conduit: ['both', 'none', 'both', 'inner'] });
   const innerEdge = G.edge(door.pts, door.corners, door.side, 0, (c) => c.inner || 'R'), bendEnd = innerEdge[innerEdge.straight[1][0]][1];
-  ok(G.conduitShapes(open).every((P) => !P.some((p) => p[1] > bendEnd + 0.01 && p[1] < door.pts[2][1] - 2 && Math.abs(p[0] - door.pts[1][0]) < 3)), 'a conduit wall wraps the bend into an open stretch and stops there');
+  ok(G.conduitShapes(open).every((P) => !P.some((p) => p[1] > bendEnd + 1.2 && p[1] < door.pts[2][1] - 3.2 && Math.abs(p[0] - door.pts[1][0]) < 3)), 'a conduit wall wraps the bend into an open stretch and stops where its longer corner ends');
   // crossing into a tunnel: the skin runs through the wall and ends flush with its face; inside the tunnel the flow is open
   const TW = (id, pts) => ({ id, pts, weight: 'std', side: -1, corners: [] });
   const tunnel = [TW('t', [[-1, 8], [27, 8]]), TW('b', [[27, 14], [-1, 14]])];
@@ -51,7 +51,11 @@ console.log('geometry');
   ok(G.grateBridge(Object.assign({}, gr, { colour: 'P' }), lv.flows).join() === '0,0', 'a grate does not join a flow of the other colour');
   // through bends and width steps the skin keeps its thickness: no point of the wall comes nearer the flow than the gap
   const all = Object.assign({}, door, { conduit: door.pts.slice(1).map(() => 'both') }), band = G.flowShape(all);
-  ok(G.conduitShapes(all).slice(0, -2).every((P) => P.every((p) => G.distToShape(p, band) > C.GAP - 1e-3 && G.distToShape(p, band) < (C.GAP + C.CTW) / Math.cos(Math.PI / 8) + 1e-3)), 'conduit walls keep a gap and a thin wall from the flow everywhere (mitred joints at slants)');
+  ok(G.conduitShapes(all).slice(0, -2).every((P) => P.every((p) => G.distToShape(p, band) > C.GAP - 1e-3 && G.distToShape(p, band) < C.GAP + 3 * C.CTW)), 'conduit walls keep a gap from the flow everywhere, and stay thin');
+  // at a bend the two sides of a conduit wall differ, as a wall's do: many points on the round side, two on the slanted one
+  { const bend = { id: 'b', colour: 'P', side: 1, pts: [[0, 20], [0, 0], [20, 0]], widths: [2, 1], corners: [{ R: 2, inner: 'R', outer: 'S' }] }, band = G.flowShape(bend);
+    ok(G.conduitShapes(bend).slice(0, 2).every((P) => Math.max(...P.map((p) => G.distToShape(p, band))) > C.GAP + 1.3 * C.CTW), 'at a bend a conduit wall is round on one side and slanted on the other: the black gathers there');
+    ok(G.conduitShapes(Object.assign({}, bend, { conduit: ['inner-open', 'both'] })).length === G.conduitShapes(Object.assign({}, bend, { conduit: ['inner', 'both'] })).length, 'a wall on one side is drawn the same whether the other side acts or not'); }
 }
 
 console.log('walls');
@@ -195,6 +199,19 @@ ok(has({ walls: [W('a', [[0, 0], [20, 0]])], items: [{ id: 'p', type: 'pipe', x:
 ok(!has({ walls: [W('a', [[0, 0], [20, 0]])], items: [{ id: 'p', type: 'pipe', x: 5, y: 3, d: 2 }] }, 'pipe-wall'), 'a pipe with its paper ring is fine');
 ok(has({ items: [0, 1, 2, 3].map((i) => ({ id: 'i' + i, type: 'stone', x: 5 + i * 0.3, y: 5 })) }, 'anchor'), 'four elements on one anchor point are forbidden');
 ok(!has({ items: [0, 1, 2].map((i) => ({ id: 'i' + i, type: 'stone', x: 5 + i * 0.3, y: 5 })) }, 'anchor'), 'three are fine');
+
+console.log('words on the ground');
+{
+  require('../src/grammar/script.js'); require('../src/grammar/render.js');
+  const box = (o) => { const N = [...G.script.svg('MA I NA SU', 0, 10, 6, '#000', 'M', o).matchAll(/(-?[\d.]+),(-?[\d.]+)/g)].map((m) => [+m[1], +m[2]]), r = (k) => Math.max(...N.map((p) => p[k])) - Math.min(...N.map((p) => p[k])); return [r(0), r(1)]; };
+  const across = box({}), down = box({ down: true }), heavy = box({ down: true, bold: true });
+  ok(across[0] > 3 * across[1] && down[1] > 3 * down[0], 'syllables run across, or one under the other'); ok(heavy[0] > down[0], 'heavy strokes are wider');
+  const it = { id: 't', type: 'text', x: 0, y: 10, text: 'MA I NA SU', size: 6, colour: 'M', caption: 'MINUS', down: true }, c = G.script.caption(it);
+  ok(c.y > 10 + 3 * 6 && c.x < 2, 'the English stands under the last syllable, from the same left edge');
+  const lv = { id: 'F1', walls: [], flows: [], items: [it] }; ok(G.render.floorSvg(lv, {}).includes('>MINUS<') && !G.render.floorSvg(lv, { play: true }).includes('>MINUS<'), 'the editor draws it, the game writes it itself');
+  for (const banner of ['colour', 'frame', 'black']) { const B = G.script.banner(Object.assign({}, it, { banner })), bb = G.script.svg(it.text, it.x, it.y, it.size, '#000', 'M', it), N = [...bb.matchAll(/(-?[\d.]+),(-?[\d.]+)/g)].map((m) => [+m[1], +m[2]]); ok(N.every((p) => G.inside(p, B.in)) && G.inside([c.x, c.y], B.in), `a ${banner} banner holds the whole word and its English`); }
+  const cp = { type: 'checkpoint', x: 16, y: 14, d: 12, entries: [90], entry: 6 }, H = G.render.halo(cp, 18); ok(H.length === 18 && H.every(([x, y, r], k) => !(y > 14 && Math.abs(x - 16) < 3 + r) && (!k || Math.hypot(x - H[k - 1][0], y - H[k - 1][1]) > 2 * r)), 'the count: a circle for each, apart, and none in the way in');
+}
 
 console.log(failed ? `\n${failed} FAILED` : '\nall grammar tests passed');
 process.exit(failed ? 1 : 0);

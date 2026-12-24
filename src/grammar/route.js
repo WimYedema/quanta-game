@@ -26,7 +26,7 @@
       if (r) put([it.x - r, it.y - r, it.x + r, it.y + r], (p) => Math.hypot(p[0] - it.x, p[1] - it.y) < r + BODY, SOLID, it.id);
       if (it.type === 'checkpoint') {
         const R = (it.d || 12) / 2, us = (it.entries || []).map((e) => [Math.cos(e * Math.PI / 180), Math.sin(e * Math.PI / 180)]);
-        put([it.x - R - 2, it.y - R - 2, it.x + R + 2, it.y + R + 2], (p) => { const d = [p[0] - it.x, p[1] - it.y], L = Math.hypot(d[0], d[1]); return L > R - BODY && L < R + 2 + BODY && !us.some((u) => G.v.dot(d, u) > 0 && Math.abs(G.v.cross(d, u)) < 1.5 - BODY + 1e-6); }, SOLID, it.id);
+        put([it.x - R - 2, it.y - R - 2, it.x + R + 2, it.y + R + 2], (p) => { const d = [p[0] - it.x, p[1] - it.y], L = Math.hypot(d[0], d[1]); return L > R - BODY && L < R + 2 + BODY && !us.some((u) => G.v.dot(d, u) > 0 && Math.abs(G.v.cross(d, u)) < (it.entry || 3) / 2 - BODY + 1e-6); }, SOLID, it.id);
       }
     }
     const at = (p) => { const a = Math.floor((p[0] - x0) / Q), b = Math.floor((p[1] - y0) / Q); return a < 0 || b < 0 || a >= nx || b >= ny ? -1 : b * nx + a; };

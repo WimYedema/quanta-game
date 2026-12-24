@@ -1,6 +1,6 @@
 /* Quanta — from a level (docs/LEVEL_FORMAT.md) to what the engine works with. Everything stays in grid units.
  *   Q.world(level) → { box, start, goal: { x, y, r }, solids: [{ P, bb, id }], charges, flows, play, unplayed }
- * charges: every straight piece of flow whose conduit is open, as a line of charge: { flow, a, u, n, w, len, s0 } (it runs from a
+ * charges: every straight piece of flow whose conduit is open (on one side or both), as a line of charge: { flow, a, u, n, w, len, s0 } (it runs from a
  * along u for len, w wide). Which way it runs, or whether a wall is near, is nobody's business here: the rules treat them alike.
  * `unplayed`: elements in the level that the engine does not know yet. */
 (function (root) {
@@ -20,7 +20,7 @@
       const ws = G.flowWidths(f), side = f.side || 1, A = G.edge(f.pts, f.corners || [], side, 0, (c) => c.inner || 'R');
       const flow = { id: f.id, q: f.colour === 'M' ? -1 : 1, speed: f.speed || SPEED, pulse: f.pulse || null, dead: !!f.dead }; flows.push(flow);
       f.pts.slice(1).forEach((b, i) => {
-        if ((f.conduit || [])[i] !== 'none') return;
+        if (!/none|-open$/.test((f.conduit || [])[i] || 'both')) return;
         const a = f.pts[i], u = unit(sub(b, a)), n = mul(rnorm(u), side), w = ws[i], L = len(sub(b, a)); if (L < 1e-6 || flow.dead) return;
         // s0: where this piece begins, measured along the edge the pulses are measured on
         charges.push({ flow, a: add(a, mul(n, w / 2)), u, n, w, len: L, s0: G.plProj(A, mul(add(a, b), 0.5)) - L / 2 });
@@ -43,7 +43,7 @@
   };
   // a checkpoint's wall: the ring between its openings, in pieces
   function ring(it) {
-    const r = (it.d || 12) / 2, out = [], n = 48, open = (a) => (it.entries || []).some((e) => { const d = Math.abs(((a * 180 / Math.PI - e) % 360 + 540) % 360 - 180); return d < 90 && r * Math.sin(d * Math.PI / 180) < 1.5; }), p = (R, t) => [it.x + R * Math.cos(t), it.y + R * Math.sin(t)];
+    const r = (it.d || 12) / 2, out = [], n = 48, half = (it.entry || 3) / 2, open = (a) => (it.entries || []).some((e) => { const d = Math.abs(((a * 180 / Math.PI - e) % 360 + 540) % 360 - 180); return d < 90 && r * Math.sin(d * Math.PI / 180) < half - 1e-6; }), p = (R, t) => [it.x + R * Math.cos(t), it.y + R * Math.sin(t)];
     for (let k = 0; k < n; k++) { const a = k * 2 * Math.PI / n, b = (k + 1) * 2 * Math.PI / n; if (!open(a) && !open(b)) out.push([p(r, a), p(r + 2, a), p(r + 2, b), p(r, b)]); }
     return out;
   }

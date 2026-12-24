@@ -8,44 +8,38 @@
     "startMass": 18,
     "needMass": 12,
     "plan": [[3, "P"]],
-    "lines": [
-      { "t": 0.2, "voice": "M", "script": "RI NO · KA", "text": "You are Minus: orange. The blue wave pulls you off." },
-      { "y": 112, "voice": "P", "script": "HA SU · RE", "text": "Now change sides: tap, or press Space. As blue you ride ahead of the wave." }
-    ],
-    "lost": "Blue takes the orange that touches it. Let the wave pull you off, then be blue before you reach the flow across the tunnel."
+    "lost": "Blue takes the orange that touches it. Let the wave pull you off, then be blue before you reach the flow across the tunnel.",
+    "shots": [{ "y": 122, "zoom": 1.3, "x": 12 }, { "y": 98, "zoom": 1 }, { "y": 34, "zoom": 1 }, { "y": 16, "zoom": 1.4 }]
   },
   "floors": [
     {
       "id": "F1",
       "walls": [
-        { "id": "left", "pts": [[16, 128], [13, 128], [13, 28.5], [14.5, 27], [14.5, 20]], "weight": "std", "side": -1, "corners": [{ "R": 2, "face": "R", "back": "S" }, { "R": 2, "face": "S", "back": "R" }, { "R": 2, "face": "R", "back": "S" }] },
-        { "id": "right", "pts": [[16, 128], [19, 128], [19, 28.5], [17.5, 27], [17.5, 20]], "weight": "std", "side": 1, "corners": [{ "R": 2, "face": "R", "back": "S" }, { "R": 2, "face": "S", "back": "R" }, { "R": 2, "face": "R", "back": "S" }] }
+        { "id": "left", "pts": [[16, 128], [13, 128], [13, 19.5]], "weight": "std", "side": -1, "corners": [{ "R": 2, "face": "R", "back": "S" }] },
+        { "id": "right", "pts": [[16, 128], [19, 128], [19, 19.5]], "weight": "std", "side": 1, "corners": [{ "R": 2, "face": "R", "back": "S" }] }
       ],
       "flows": [
-        { "id": "left-flow", "colour": "P", "side": 1, "pts": [[9.666667, 134], [9.666667, 42], [0, 42]], "widths": [2, 1], "corners": [{ "R": 2, "inner": "R", "outer": "S" }], "conduit": ["none", "both"], "pulse": { "on": 12, "off": 42 }, "speed": 16 },
-        { "id": "right-flow", "colour": "P", "side": -1, "pts": [[22.333333, 134], [22.333333, 42], [32, 42]], "widths": [2, 1], "corners": [{ "R": 2, "inner": "R", "outer": "S" }], "conduit": ["none", "both"], "pulse": { "on": 12, "off": 42 }, "speed": 16 },
+        { "id": "left-flow", "colour": "P", "side": 1, "pts": [[9.666667, 134], [9.666667, 42], [0, 42]], "widths": [2, 1], "corners": [{ "R": 2, "inner": "R", "outer": "S" }], "conduit": ["inner-open", "both"], "pulse": { "on": 12, "off": 42 }, "speed": 16 },
+        { "id": "right-flow", "colour": "P", "side": -1, "pts": [[22.333333, 134], [22.333333, 42], [32, 42]], "widths": [2, 1], "corners": [{ "R": 2, "inner": "R", "outer": "S" }], "conduit": ["inner-open", "both"], "pulse": { "on": 12, "off": 42 }, "speed": 16 },
         { "id": "crossing", "colour": "P", "side": 1, "pts": [[0, 33], [11.5, 33], [22, 33], [27, 33], [27, 0]], "widths": [1, 1, 1, 2], "corners": [{ "R": 2, "inner": "R", "outer": "S" }, { "R": 2, "inner": "R", "outer": "S" }, { "R": 4, "inner": "S", "outer": "R" }], "conduit": ["both", "none", "both", "both"], "speed": 16 }
       ],
       "items": [
         { "id": "start", "type": "start", "x": 16, "y": 124 },
-        { "id": "exit", "type": "checkpoint", "x": 16, "y": 14, "d": 12, "entries": [90] },
+        { "id": "exit", "type": "checkpoint", "x": 16, "y": 14, "d": 12, "entries": [90], "entry": 6, "count": true },
         { "id": "end", "type": "end", "x": 16, "y": 14 },
-        { "id": "poster-minus", "type": "poster", "x": 4.5, "y": 118, "size": 6.5, "charge": "M" },
-        { "id": "poster-plus", "type": "poster", "x": 4.5, "y": 98, "size": 7.5, "charge": "P" },
-        { "id": "voice-minus", "type": "text", "x": 1.5, "y": 125, "text": "RI NO · KA", "size": 1.8, "colour": "M" },
-        { "id": "voice-plus", "type": "text", "x": 1.5, "y": 105.5, "text": "HA SU · RE", "size": 1.8, "colour": "P" },
-        { "id": "third", "type": "text", "x": 13.2, "y": 12, "text": "TO MA RE", "size": 2, "colour": "X" }
+        { "id": "minus", "type": "text", "x": 1.3, "y": 108.2, "text": "MA I NA SU", "size": 5.7, "colour": "M", "caption": "MINUS", "down": true, "bold": true, "banner": "colour" },
+        { "id": "switch", "type": "text", "x": 13.4, "y": 78, "text": "SU I TI", "size": 3.8, "colour": "M", "caption": "SWITCH", "down": true, "bold": true },
+        { "id": "plus", "type": "text", "x": 24.3, "y": 55.6, "text": "PU RA SU", "size": 5.7, "colour": "P", "caption": "PLUS", "down": true, "bold": true, "banner": "colour" },
+        { "id": "third", "type": "text", "x": 13.2, "y": 12.6, "text": "TO MA RE", "size": 2, "colour": "X", "caption": "STOP" },
+        { "id": "ground", "type": "mass", "pts": [[22.8, 134], [22.8, 109.2], [32, 100], [32, 134]] },
+        { "id": "night-left", "type": "mass", "pts": [[0, 0], [16, 0], [16, 7], [15.233, 7.042], [14.475, 7.168], [13.735, 7.376], [13.023, 7.664], [12.347, 8.029], [11.714, 8.465], [11.134, 8.968], [10.612, 9.532], [10.154, 10.149], [9.768, 10.813], [9.456, 11.515], [9.223, 12.247], [9.072, 13.001], [9.004, 13.766], [9.02, 14.534], [9.121, 15.296], [9.304, 16.042], [9.568, 16.763], [9.91, 17.451], [10.325, 18.098], [10.808, 18.695], [11.354, 19.236], [11.956, 19.714], [12.606, 20.122], [12.6, 34.667], [0, 34.667]] },
+        { "id": "night-right", "type": "mass", "pts": [[15.5, 0], [32, 0], [32, 34.667], [19.4, 34.667], [19.394, 20.122], [20.044, 19.714], [20.646, 19.236], [21.192, 18.695], [21.675, 18.098], [22.09, 17.451], [22.432, 16.763], [22.696, 16.042], [22.879, 15.296], [22.98, 14.534], [22.996, 13.766], [22.928, 13.001], [22.777, 12.247], [22.544, 11.515], [22.232, 10.813], [21.846, 10.149], [21.388, 9.532], [20.866, 8.968], [20.286, 8.465], [19.653, 8.029], [18.977, 7.664], [18.265, 7.376], [17.525, 7.168], [16.767, 7.042], [16, 7]] },
+        { "id": "turn-left", "type": "mass", "pts": [[12.5, 35.5], [12.5, 46], [9, 46], [7, 40.5], [7, 40.333], [7, 40.333], [7.49, 40.309], [7.975, 40.237], [8.451, 40.118], [8.913, 39.952], [9.357, 39.743], [9.778, 39.49], [10.172, 39.198], [10.536, 38.869], [10.865, 38.505], [11.157, 38.111], [11.41, 37.69], [11.619, 37.246], [11.785, 36.784], [11.904, 36.308], [11.976, 35.823], [12, 35.333]] },
+        { "id": "turn-right", "type": "mass", "pts": [[19.5, 35.5], [19.5, 46], [23, 46], [25, 40.5], [25, 40.333], [25, 40.333], [24.51, 40.309], [24.025, 40.237], [23.549, 40.118], [23.087, 39.952], [22.643, 39.743], [22.222, 39.49], [21.828, 39.198], [21.464, 38.869], [21.135, 38.505], [20.843, 38.111], [20.59, 37.69], [20.381, 37.246], [20.215, 36.784], [20.096, 36.308], [20.024, 35.823], [20, 35.333]] },
+        { "id": "under-left", "type": "mass", "pts": [[9.2, 42.5], [9.2, 47.2], [9, 47.2], [4.467, 42.667], [4.467, 42.5]] },
+        { "id": "under-right", "type": "mass", "pts": [[22.8, 42.5], [22.8, 47.2], [23, 47.2], [27.533, 42.667], [27.533, 42.5]] },
+        { "id": "foot", "type": "mass", "pts": [[12, 125], [12.6, 125], [13.2, 127.5], [14, 128.4], [18, 128.4], [18.8, 127.5], [19.4, 125], [20, 125], [20, 134], [12, 134]] }
       ]
-    },
-    {
-      "id": "F2",
-      "walls": [
-        { "id": "f2-a", "pts": [[2, 134], [2, 96], [9, 89], [9, 76], [32, 76]], "weight": "std", "side": -1, "corners": [{ "R": 4, "face": "R", "back": "S" }, { "R": 4, "face": "S", "back": "R" }, { "R": 4, "face": "R", "back": "S" }] },
-        { "id": "f2-b", "pts": [[7, 134], [7, 98.5], [14, 91.5], [14, 81], [32, 81]], "weight": "std", "side": 1, "corners": [{ "R": 4, "face": "S", "back": "R" }, { "R": 4, "face": "R", "back": "S" }, { "R": 4, "face": "S", "back": "R" }] },
-        { "id": "f2-c", "pts": [[0, 24], [8, 24], [8, 0]], "weight": "heavy", "side": -1, "corners": [{ "R": 4, "face": "R", "back": "S" }] }
-      ],
-      "flows": [],
-      "items": []
     }
   ]
 }
