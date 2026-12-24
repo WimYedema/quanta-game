@@ -15,6 +15,7 @@ What the editor saves and the game plays. JSON; lengths in grid units (g), y dow
 
 - `startState` (`M` or `P`), `startMass` (particles), `needMass` (how many must reach the exit).
 - `lines`: the voices. `{ "t": seconds }` or `{ "y": height the swarm passes }`, with `voice` (`P`, `M`, or `T` the third), `script` (syllables, as in a text item) and `text` (what it means).
+- `shots`: the camera, `[{ "y": 122, "zoom": 1.3, "x": 12 }, …]` in the order you pass them: how near it is (1: the level fills the width) and which x it looks at (the middle) when the swarm is at that height. Between two shots it moves along. Without shots it stays at 1.
 - `lost`: what to say when too few are left.
 - `plan`: a way to win, `[[seconds, "P"], …]`. The tests replay it on four seeds.
 
@@ -65,7 +66,7 @@ Every item has `id`, `type`, and (except `mass`) `x`, `y`.
 | `checkpoint` | `d`: 12, `entries`: list of angles (degrees) where the ring opens |
 | `cargo` | `charge`: `P` or `M` |
 | `stone`, `core` | — |
-| `text` | script: `text` (syllables split by spaces, words by ` · `: `KA RE · SU`), `size`, `colour`: `X` graffiti, `P`, `M`, `T` (the third) |
+| `text` | script: `text` (syllables split by spaces, words by ` · `: `KA RE · SU`), `size`, `colour`: `X` graffiti, `P`, `M`, `T` (the third); `down`: one syllable under the other, `bold`: heavy strokes, `caption`: what it says in English, small and in ink under it |
 | `poster` | a halftone picture of a charge: `charge`, `size` |
 
 The engine does not play everything yet: `Quanta.world(level).unplayed` lists what it leaves out.

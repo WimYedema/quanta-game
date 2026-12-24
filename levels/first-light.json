@@ -9,10 +9,11 @@
     "needMass": 12,
     "plan": [[3, "P"]],
     "lines": [
-      { "t": 0.2, "voice": "M", "script": "RI NO · KA", "text": "You are Minus: orange. The blue wave pulls you off." },
-      { "y": 112, "voice": "P", "script": "HA SU · RE", "text": "Now change sides: tap, or press Space. As blue you ride ahead of the wave." }
+      { "t": 0.2, "voice": "M", "script": "MA I NA SU", "text": "You are Minus. The blue wave pulls you along." },
+      { "y": 104, "voice": "M", "script": "SU I TI", "text": "Switch: tap, or press Space." }
     ],
-    "lost": "Blue takes the orange that touches it. Let the wave pull you off, then be blue before you reach the flow across the tunnel."
+    "lost": "Blue takes the orange that touches it. Let the wave pull you off, then be blue before you reach the flow across the tunnel.",
+    "shots": [{ "y": 122, "zoom": 1.3, "x": 12 }, { "y": 98, "zoom": 1 }, { "y": 34, "zoom": 1 }, { "y": 16, "zoom": 1.4 }]
   },
   "floors": [
     {
@@ -30,21 +31,21 @@
         { "id": "start", "type": "start", "x": 16, "y": 124 },
         { "id": "exit", "type": "checkpoint", "x": 16, "y": 14, "d": 12, "entries": [90] },
         { "id": "end", "type": "end", "x": 16, "y": 14 },
-        { "id": "poster-minus", "type": "poster", "x": 4.5, "y": 118, "size": 6.5, "charge": "M" },
-        { "id": "poster-plus", "type": "poster", "x": 4.5, "y": 98, "size": 7.5, "charge": "P" },
-        { "id": "voice-minus", "type": "text", "x": 1.5, "y": 125, "text": "RI NO · KA", "size": 1.8, "colour": "M" },
-        { "id": "voice-plus", "type": "text", "x": 1.5, "y": 105.5, "text": "HA SU · RE", "size": 1.8, "colour": "P" },
-        { "id": "third", "type": "text", "x": 13.2, "y": 12, "text": "TO MA RE", "size": 2, "colour": "X" }
+        { "id": "minus", "type": "text", "x": 0.5, "y": 103.6, "text": "MA I NA SU", "size": 6.4, "colour": "M", "caption": "MINUS", "down": true, "bold": true },
+        { "id": "switch", "type": "text", "x": 12.9, "y": 75.4, "text": "SU I TI", "size": 5.4, "colour": "M", "caption": "SWITCH", "down": true, "bold": true },
+        { "id": "plus", "type": "text", "x": 24.4, "y": 54, "text": "PU RA SU", "size": 6.8, "colour": "P", "caption": "PLUS", "down": true, "bold": true },
+        { "id": "third", "type": "text", "x": 13.2, "y": 12.6, "text": "TO MA RE", "size": 2, "colour": "X", "caption": "STOP" },
+        { "id": "ground", "type": "mass", "pts": [[24.67, 134], [24.67, 107.33], [32, 100], [32, 134]] },
+        { "id": "night-left", "type": "mass", "pts": [[0, 0], [16, 0], [16, 7], [15.162, 7.05], [14.336, 7.201], [13.534, 7.449], [12.768, 7.791], [12.048, 8.222], [11.385, 8.737], [10.788, 9.327], [10.266, 9.985], [9.827, 10.7], [9.476, 11.463], [9.219, 12.262], [9.06, 13.086], [9, 13.924], [9.042, 14.762], [9.183, 15.59], [9.422, 16.394], [9.756, 17.164], [10.18, 17.889], [10.687, 18.558], [11.271, 19.161], [11.923, 19.69], [12.633, 20.137], [13.392, 20.496], [14.188, 20.761], [13.8, 21], [13.8, 26], [12.6, 28.5], [12.6, 34.33], [0, 34.33]] },
+        { "id": "night-right", "type": "mass", "pts": [[15.5, 0], [32, 0], [32, 34.33], [19.4, 34.33], [19.4, 28.5], [18.2, 26], [18.2, 21], [17.812, 20.761], [18.608, 20.496], [19.367, 20.137], [20.077, 19.69], [20.729, 19.161], [21.313, 18.558], [21.82, 17.889], [22.244, 17.164], [22.578, 16.394], [22.817, 15.59], [22.958, 14.762], [23, 13.924], [22.94, 13.086], [22.781, 12.262], [22.524, 11.463], [22.173, 10.7], [21.734, 9.985], [21.212, 9.327], [20.615, 8.737], [19.952, 8.222], [19.232, 7.791], [18.466, 7.449], [17.664, 7.201], [16.838, 7.05], [16, 7]] }
       ]
     },
     {
       "id": "F2",
-      "walls": [
-        { "id": "f2-a", "pts": [[2, 134], [2, 96], [9, 89], [9, 76], [32, 76]], "weight": "std", "side": -1, "corners": [{ "R": 4, "face": "R", "back": "S" }, { "R": 4, "face": "S", "back": "R" }, { "R": 4, "face": "R", "back": "S" }] },
-        { "id": "f2-b", "pts": [[7, 134], [7, 98.5], [14, 91.5], [14, 81], [32, 81]], "weight": "std", "side": 1, "corners": [{ "R": 4, "face": "S", "back": "R" }, { "R": 4, "face": "R", "back": "S" }, { "R": 4, "face": "S", "back": "R" }] },
-        { "id": "f2-c", "pts": [[0, 24], [8, 24], [8, 0]], "weight": "heavy", "side": -1, "corners": [{ "R": 4, "face": "R", "back": "S" }] }
+      "walls": [],
+      "flows": [
+        { "id": "f2-minus", "colour": "M", "side": 1, "pts": [[-4, 44], [36, 84]], "widths": [2], "conduit": ["both"] }
       ],
-      "flows": [],
       "items": []
     }
   ]

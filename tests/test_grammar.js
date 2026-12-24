@@ -196,5 +196,17 @@ ok(!has({ walls: [W('a', [[0, 0], [20, 0]])], items: [{ id: 'p', type: 'pipe', x
 ok(has({ items: [0, 1, 2, 3].map((i) => ({ id: 'i' + i, type: 'stone', x: 5 + i * 0.3, y: 5 })) }, 'anchor'), 'four elements on one anchor point are forbidden');
 ok(!has({ items: [0, 1, 2].map((i) => ({ id: 'i' + i, type: 'stone', x: 5 + i * 0.3, y: 5 })) }, 'anchor'), 'three are fine');
 
+console.log('words on the ground');
+{
+  require('../src/grammar/script.js'); require('../src/grammar/render.js');
+  const box = (o) => { const N = [...G.script.svg('MA I NA SU', 0, 10, 6, '#000', 'M', o).matchAll(/(-?[\d.]+),(-?[\d.]+)/g)].map((m) => [+m[1], +m[2]]), r = (k) => Math.max(...N.map((p) => p[k])) - Math.min(...N.map((p) => p[k])); return [r(0), r(1)]; };
+  const across = box({}), down = box({ down: true }), heavy = box({ down: true, bold: true });
+  ok(across[0] > 3 * across[1] && down[1] > 3 * down[0], 'syllables run across, or one under the other'); ok(heavy[0] > down[0], 'heavy strokes are wider');
+  const it = { id: 't', type: 'text', x: 0, y: 10, text: 'MA I NA SU', size: 6, colour: 'M', caption: 'MINUS', down: true }, c = G.script.caption(it);
+  ok(c.y > 10 + 3 * 6 && c.x < 2, 'the English stands under the last syllable, from the same left edge');
+  const lv = { id: 'F1', walls: [], flows: [], items: [it] }; ok(G.render.floorSvg(lv, {}).includes('>MINUS<') && !G.render.floorSvg(lv, { play: true }).includes('>MINUS<'), 'the editor draws it, the game writes it itself');
+  const low = { id: 'F2', walls: [], flows: [{ id: 'x', colour: 'M', side: 1, pts: [[0, 0], [20, 20]], widths: [2] }], items: [] }; ok(G.render.floorSvg(lv, { below: low }).includes(G.C.COL.M), 'a flow on the floor below shows');
+}
+
 console.log(failed ? `\n${failed} FAILED` : '\nall grammar tests passed');
 process.exit(failed ? 1 : 0);

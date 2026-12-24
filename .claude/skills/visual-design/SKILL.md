@@ -14,7 +14,7 @@ Print, not screen: flat ink on paper. The Designers Republic, some art deco, 198
 1. **One idea a screen.** Decide what the player must see first, and give it the most contrast and the most room.
 2. **Tunnel first:** 8g if flows line both walls, else 3 to 8g. Make the two walls differ (weight, or which side is slanted). A place that matters changes width or shape.
 3. **Flows next.** They explain themselves by where they come from and where they go: bring them in from an edge and lead them off one. Thin outside (1g), wider where it matters (2g at a crossing).
-4. **Open ground last.** Leave most of it empty. At most one poster and one line of script a screen, beside the moment they are about: a poster shows the charge that helps there.
+4. **Open ground last.** Leave most of it empty. At most one poster or one large word with the lead a screen, beside the moment it is about.
 5. **Depth:** faint walls on the floor below, running against the direction of the tunnel.
 
 Asymmetry over symmetry; align to the grid, not to the centre. If a screen feels dull, enlarge or remove something. Do not add small things.

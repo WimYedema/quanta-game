@@ -1,7 +1,8 @@
 /* Quanta — the voices' script (docs/specimen/voices.html): syllables on a right-hand leg. The consonant is a shape on the leg,
  * the vowel is how the leg ends, voicing is a slant joined into its top. Plus writes in the Sweep face, leaning forward; Minus in
  * the Mincho face, upright strokes thick, cross-strokes hairline; the third writes upright, without word dots.
- *   G.script.svg(text, x, y, size, colour, face)   text: syllables split by spaces, words by ' · ' ("KA RE · SU"); y: the baseline
+ *   G.script.svg(text, x, y, size, colour, face, o)   text: syllables split by spaces, words by ' · ' ("KA RE · SU"); y: the baseline
+ *     o: { down: true (one syllable under the other, y: the first one's baseline), bold: true (for posters) }
  *   G.script.width(text, size) */
 (function (root) {
   'use strict';
@@ -28,25 +29,27 @@
     if (c0 === 'p') leg = leg.replace('M74,14', 'M48,18 Q46,-4 64,-4 Q74,-2 74,22'); else if (VOICED[c0]) leg = leg.replace('M74,14', 'M46,-2 Q70,2 74,26');
     return [{ pts: sample(leg), leg: true }].concat((CONS[c] || CONS['']).map((d) => ({ pts: sample(d) })));
   }
-  function outline(st, face) {
+  function outline(st, face, bold) {
     const P = st.pts, L = P[P.length - 1].s, tail = face === 'M' ? 0 : Math.min(st.leg ? 7 : 26, 0.36 * L);
     const w = (p) => (face === 'M' ? 1.7 + 4.5 * Math.pow(Math.abs(Math.sin(p.th)), 1.5) : 5.2 * (p.s < 5 ? 0.8 + 0.04 * p.s : 1) * (tail && L - p.s < tail ? Math.max(0.12, (L - p.s) / tail) : 1));
-    const side = (k) => P.map((p) => [p.x - Math.sin(p.th) * w(p) * k, p.y + Math.cos(p.th) * w(p) * k]);
+    const b = bold ? 1.75 : 1, side = (k) => P.map((p) => [p.x - Math.sin(p.th) * w(p) * b * k, p.y + Math.cos(p.th) * w(p) * b * k]);
     return side(1).concat(side(-1).reverse());
   }
   const words = (text) => String(text).toLowerCase().split('·').map((w) => w.trim().split(/\s+/).filter(Boolean)).filter((w) => w.length);
   // one syllable is 0.92 of the size wide, a word dot half
   function layout(text, dots) { const out = []; let x = 0; words(text).forEach((w, i) => { if (i) { if (dots) out.push({ dot: true, x: x + 0.05 }); x += 0.5; } for (const s of w) { out.push({ s, x }); x += 0.92; } }); return { out, w: x }; }
   const f = (v) => v.toFixed(3);
-  function svg(text, x, y, size, colour, face) {
+  function svg(text, x, y, size, colour, face, { down, bold } = {}) {
     const k = size / 100, lean = face === 'P' ? -0.16 : face === 'M' ? 0.16 : 0; let d = '';
     for (const o of layout(text, face !== 'T').out) {
-      const X = (a, b) => f(x + o.x * size + (a + lean * (b - 50)) * k) + ',' + f(y + (b - 94) * k);
+      const X = (a, b) => f(x + (down ? 0 : o.x * size) + (a + lean * (b - 50)) * k) + ',' + f(y + (down ? o.x / 0.92 * size : 0) + (b - 94) * k);
       if (o.dot) { d += `M${X(20, 45)} L${X(27, 52)} L${X(20, 59)} L${X(13, 52)} Z `; continue; }
-      for (const st of strokes(o.s)) d += 'M' + outline(st, face).map((p) => X(p[0], p[1])).join(' L') + ' Z ';
+      for (const st of strokes(o.s)) d += 'M' + outline(st, face, bold).map((p) => X(p[0], p[1])).join(' L') + ' Z ';
     }
     return `<path d="${d}" fill="${colour}"/>`;
   }
-  G.script = { svg, width: (t, size) => layout(t).w * size };
+  // where a text item's translation goes: under its last line, from the same left edge
+  const caption = (it) => { const size = it.size || 2, w = layout(it.text || '').w; return { x: it.x + 0.14 * size, y: it.y + (it.down ? (w / 0.92 - 1) * size : 0) + Math.max(1.1, 0.2 * size), size: Math.max(0.8, Math.min(1.2, 0.165 * size)) }; };
+  G.script = { svg, caption, width: (t, size) => layout(t).w * size };
   if (typeof module !== 'undefined' && module.exports) module.exports = G;
 })(typeof window !== 'undefined' ? window : globalThis);

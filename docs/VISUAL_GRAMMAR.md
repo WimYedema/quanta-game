@@ -90,13 +90,21 @@ Style: print, not glow. Flat ink on paper, two charge colours, information overl
 - **Radiation (the third):** a few growing rings from an emitter set in mass, thick near the source, thinning out. Rings ignore walls. Never a filled or hatched field.
 - **Observers (the system):** an eye in a wall casting **one** thin violet ray that sweeps on the beat across a marked arc. Walls stop rays; razor walls do not.
 - **The frame:** being chosen. The only square corners in the grammar, with crop marks. The swarm snaps to the grid in one state. A mixed swarm makes a dashed, unresolved frame (the hidden ending).
-- **Vias** go to another floor: a pipe with a plated ring (ink, paper, ink) and no teeth; floor named beside it. Lower floors show faintly through the paper.
+- **Vias** go to another floor: a pipe with a plated ring (ink, paper, ink) and no teeth; floor named beside it. Lower floors show through the paper: walls faint, flows as a line screen in their colour. Only where it helps the picture: a diagonal against an upright tunnel, never behind a word.
 - **Counting:** every membrane (and a charged sieve of pipes) is a read-out: a small tally in the Minus (record) face beside it.
 - **The paper layer:** the grid, plus sparse technical marks. Propaganda in the charge colours as static **halftone** on open ground (dots that vary in size; flows are solid and walled, with halftone only in a pulse's head and tail, inside the band, so the two never mix). The third's graffiti in its upright hand, now and then.
 
 ## The voices (script)
 
 See [specimen/voices.html](specimen/voices.html): a syllabary evolved from cuneiform into print. Plus speaks in the Sweep face, Minus in the Mincho face (the record face). Consonant = shape on a right-hand leg; vowel = how the leg ends; voicing = a slant joined into the top of the leg. Middle dot between words, stacked dots at a sentence end. Voices appear in script, then translate to English. The hidden third writes upright, without dots, each word starting with a single syllable; it is never translated, only transliterable.
+
+**Words on the ground.** A word can be the largest thing in the picture: a poster in heavy strokes, one syllable under the other, 5 to 7g each, in the colour of the voice that says it. One word a screen has the lead. A word on the floor of the tunnel stands where it is about: you reach SWITCH when it is time to switch. For now every word has its English under it, small and in ink (paper on black), from the same left edge; the third's too.
+
+## The picture and the camera
+
+- **Black ground** is a shape in the composition, never a filling: it gives a side its weight, points the way with a 45° edge, or makes the one light place stand out (the chamber at the end). It meets a flow or a frame, or ends in a slant.
+- **The swarm has a thin paper edge**, so it never sinks into type or a band of its own colour.
+- **The camera** makes few, long moves, each for a reason: the whole level as a poster on the title; down to the swarm when you begin; near and off the middle while you wait; back as you gather speed, with the room ahead of you; near again on arrival. No shaking, no cuts, no zoom while you have to decide.
 
 ## Left out on purpose
 

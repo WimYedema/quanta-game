@@ -65,7 +65,7 @@
       let t = `<g transform="translate(${it.x} ${it.y}) rotate(${vert ? 90 : 0})"><rect x="0" y="${f(-h - bb * C.GAP)}" width="${L}" height="${f(h + (bb + bf) * C.GAP)}" fill="${colour(it.colour || 'M')}"/>`;
       for (let x = 0; x < L - 0.01; x += 2 / 3) t += k > 0 ? `<path d="M${f(x)},0 L${f(x + 1 / 3)},0 L${f(x + 1 / 3 + h * 2 / 3)},${-h} L${f(x + h * 2 / 3)},${-h} Z" fill="${K.ink}"/>` : `<path d="M${f(x + h * 2 / 3)},0 L${f(x + h * 2 / 3 + 1 / 3)},0 L${f(x + 1 / 3)},${-h} L${f(x)},${-h} Z" fill="${K.ink}"/>`;
       return t + '</g>'; },
-    text: (it) => G.script.svg(it.text || '', it.x, it.y, it.size || 2, it.colour === 'P' ? K.P : it.colour === 'M' ? K.M : it.colour === 'T' ? K.third : '#8A8070', it.colour === 'X' ? 'T' : it.colour),
+    text: (it) => G.script.svg(it.text || '', it.x, it.y, it.size || 2, it.colour === 'P' ? K.P : it.colour === 'M' ? K.M : it.colour === 'T' ? K.third : '#8A8070', it.colour === 'X' ? 'T' : it.colour, it) + (it.caption && !it.noCaption ? caption(it) : ''),
     poster: (it) => { // propaganda: a halftone picture of a charge, on the half grid
       const S = it.size || 10, R = S / 2, col = it.charge === 'M' ? K.M : K.P; let t = '';
       const on = (x, y) => { const bar = (a, b) => Math.min(1, Math.max(0, (0.21 * S - Math.abs(b)) / (0.05 * S))) * Math.min(1, Math.max(0, (R - Math.abs(a)) / (0.28 * S))); return it.charge === 'M' ? Math.min(1, Math.max(0, (R - Math.hypot(x, y)) / (0.16 * S))) * (Math.abs(y) < 0.1 * S ? 0 : 1) : Math.max(bar(x, y), bar(y, x)); };
@@ -78,21 +78,33 @@
     for (let k = 0; k < n; k++) { const a = k * 2 * Math.PI / n, w = Math.PI / n * 0.9, tw = lean * 0.5, P = (rr, aa) => `${f(it.x + rr * Math.cos(aa))},${f(it.y + rr * Math.sin(aa))}`; t += `<path d="M${P(r, a)} L${P(r, a + w)} L${P(ri, a + w + tw)} L${P(ri, a + tw)} Z" fill="${K.ink}"/>`; }
     return t + `<circle cx="${it.x}" cy="${it.y}" r="${f(ri)}" fill="${K.ink}"/>`;
   }
+  function caption(it) { const c = G.script.caption(it), e = String(it.caption).replace(/[&<]/g, (x) => (x === '&' ? '&amp;' : '&lt;')); return `<text x="${f(c.x)}" y="${f(c.y)}" font-family="Archivo, sans-serif" font-stretch="125%" font-weight="700" font-size="${f(c.size)}" fill="${K.ink}">${e}</text>`; }
   const label = (x, y, s) => `<text x="${f(x)}" y="${f(y)}" font-family="Archivo, sans-serif" font-stretch="125%" font-weight="700" font-size="0.62" letter-spacing="0.1" fill="${K.ink}">${s}</text>`;
 
-  /* svg markup for one floor. opts: { play: true (without the start and end marks), pulses: (see flowSvg), box:[x0,y0,x1,y1], grid:true, below: floor (drawn faintly), sel: id, marks: [{at:[x,y], level}] } */
+  // the floor below: its walls faint, its flows as a line screen in their colour (the one print screen nothing on your own floor uses)
+  function belowSvg(fl) {
+    let t = `<g opacity="0.13">${[...G.wallOutlines(fl).values()].map((S) => S.map((P) => `<path d="${path(P)}" fill="${K.ink}"/>`).join('')).join('')}</g>`;
+    (fl.flows || []).filter((x) => x.pts.length > 1).forEach((x, i) => {
+      const P = G.flowShape(x), ys = P.map((p) => p[1]), xs = P.map((p) => p[0]), id = 'lb' + i, col = colour(x.colour); let L = '';
+      for (let y = Math.ceil(Math.min(...ys) * 2) / 2; y <= Math.max(...ys); y += 0.5) L += `M${f(Math.min(...xs))},${f(y)} H${f(Math.max(...xs))} `;
+      t += `<clipPath id="${id}"><path d="${path(P)}"/></clipPath><path d="${L}" clip-path="url(#${id})" stroke="${col}" stroke-width="0.16" fill="none"/>`;
+    });
+    return t;
+  }
+
+  /* svg markup for one floor. opts: { play: true (without the start and end marks, and the captions: the game writes them in its own font), pulses: (see flowSvg), box:[x0,y0,x1,y1], grid:true, below: floor (drawn faintly), sel: id, marks: [{at:[x,y], level}] } */
   function floorSvg(floor, opts = {}) {
     const [x0, y0, x1, y1] = opts.box || [0, 0, 32, 70];
     let t = `<rect x="${x0}" y="${y0}" width="${x1 - x0}" height="${y1 - y0}" fill="${K.paper}"/>`;
     if (opts.grid !== false) t += grid(x0, y0, x1, y1);
-    if (opts.below) t += `<g opacity="0.13">${[...G.wallOutlines(opts.below).values()].map((S) => S.map((P) => `<path d="${path(P)}" fill="${K.ink}"/>`).join('')).join('')}</g>`;
+    if (opts.below) t += belowSvg(opts.below);
     const items = floor.items || [];
     for (const it of items.filter((i) => i.type === 'poster')) t += wrap(it, ITEM.poster(it), opts);
     for (const it of items.filter((i) => i.type === 'mass' && i.pts && i.pts.length > 2)) t += wrap(it, `<path d="${path(it.pts)}" fill="${K.ink}"/>`, opts);
     for (const it of items.filter((i) => i.type === 'checkpoint')) t += wrap(it, ITEM.checkpoint(it), opts);
     for (const [w, shapes] of G.wallOutlines(floor)) t += wrap(w, shapes.map((P) => `<path d="${path(P)}" fill="${K.ink}"/>`).join(''), opts);
     for (const fl of floor.flows || []) if (fl.pts.length > 1) t += wrap(fl, flowSvg(fl, floor.walls || [], items, opts.pulses === undefined ? 0 : opts.pulses), opts);
-    for (const it of items.filter((i) => i.type !== 'checkpoint' && i.type !== 'mass' && i.type !== 'poster' && !(opts.play && ['start', 'end'].includes(i.type)))) if (ITEM[it.type]) t += wrap(it, ITEM[it.type](it.type === 'grate' ? Object.assign({}, it, { bridge: G.grateBridge(it, floor.flows || []) }) : it), opts);
+    for (const it of items.filter((i) => i.type !== 'checkpoint' && i.type !== 'mass' && i.type !== 'poster' && !(opts.play && ['start', 'end'].includes(i.type)))) if (ITEM[it.type]) t += wrap(it, ITEM[it.type](opts.play && it.type === 'text' ? Object.assign({}, it, { noCaption: true }) : it.type === 'grate' ? Object.assign({}, it, { bridge: G.grateBridge(it, floor.flows || []) }) : it), opts);
     for (const m of opts.marks || []) t += `<circle cx="${f(m.at[0])}" cy="${f(m.at[1])}" r="1.2" fill="none" stroke="${m.level === 'error' ? '#D6331E' : '#C08A00'}" stroke-width="0.18"/>`;
     return t;
   }
