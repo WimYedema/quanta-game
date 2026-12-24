@@ -46,9 +46,10 @@ Style: print, not glow. Flat ink on paper, two charge colours, information overl
 - **Bends follow the same rule as walls:** the two edges of a flow get different treatments **(checked)**.
 - **Width changes only at bends:** one step at every 90° bend **(checked: no change is forbidden, skipping a step is forbidden)**; optional at 45°. Default: the outside of a bend widens, the inside narrows; a U-turn widens into the turn and narrows out of it.
 - **Alternating flows:** long blocks of blue and orange; every change is a thin dark tick with a paper gap either side, square across the band; blocks follow the band round its bends. Two or three ticks on screen at most.
-- **Pulsed flow:** blocks of one charge with paper between them, each led by a 45° slant that points where it travels; hairlines in the flow's colour keep its course where there is no charge. Pulses are at least 3g long, gaps at least 1g **(checked)**. In a bend a pulse is cut square.
+- **Pulsed flow:** blocks of one charge that fill the band and empty it again, in the direction the flow was drawn. Where there is no charge it is a dead flow, its outline: a conduit is never empty. Pulses are at least 3g long, gaps at least 1g **(checked)**.
+- **Head and tail of a pulse:** halftone in the flow's colour. The dots stay in place, ½g apart along the band and across it, and only change size: they grow until the charge reaches them, and shrink once it has passed. The head is 3g long on a 2g band and 2g on a 1g band, the tail twice that, so a still picture shows the direction; between two pulses with little room both are shorter. The edge of the solid band is always a row of whole dots. A ½g band has a semicircle for a head and a flat tail. Only the solid band is charge: the dots neither pull nor take.
 - **Dead flow:** a stopped flow keeps its shape as an outline in its colour. Nothing vanishes without trace.
-- Flows are never particle lattices (tried, rejected: weaker doors, lost cusps).
+- Flows are never particle lattices (tried, rejected: weaker doors, lost cusps). A pulse's dotted head and tail are no lattice: short, and inside the conduit.
 
 ## Where flows act
 
@@ -90,7 +91,7 @@ Style: print, not glow. Flat ink on paper, two charge colours, information overl
 - **The frame:** being chosen. The only square corners in the grammar, with crop marks. The swarm snaps to the grid in one state. A mixed swarm makes a dashed, unresolved frame (the hidden ending).
 - **Vias** go to another floor: a pipe with a plated ring (ink, paper, ink) and no teeth; floor named beside it. Lower floors show faintly through the paper.
 - **Counting:** every membrane (and a charged sieve of pipes) is a read-out: a small tally in the Minus (record) face beside it.
-- **The paper layer:** the grid, plus sparse technical marks. Propaganda in the charge colours as static **halftone** on open ground (dots that vary in size; flows are always solid and walled, so the two never mix). The third's graffiti in its upright hand, now and then.
+- **The paper layer:** the grid, plus sparse technical marks. Propaganda in the charge colours as static **halftone** on open ground (dots that vary in size; flows are solid and walled, with halftone only in a pulse's head and tail, inside the band, so the two never mix). The third's graffiti in its upright hand, now and then.
 
 ## The voices (script)
 

@@ -11,7 +11,7 @@
 
   // ------------------------------------------------------------------ the level
   function open(i) {
-    at = i; level = levels[i].level; world = Q.world(level); bands = floor().flows.filter((f) => f.pts.length > 1 && f.colour !== 'A').map((f) => ({ f, clip: new Path2D(G.render.path(G.flowShape(f))) }));
+    at = i; level = levels[i].level; world = Q.world(level); bands = floor().flows.filter((f) => f.pts.length > 1 && f.colour !== 'A').map((f) => ({ f, clip: new Path2D(G.render.path(G.flowShape(f))), band: f.pulse && G.pulseBand(f) }));
     still = null; stillFor = ''; begin(); cam = goalY(); draw();
   }
   const floor = () => level.floors.find((f) => f.items.some((i) => i.type === 'start')) || level.floors[0];
@@ -70,7 +70,11 @@
     ctx.setTransform(s * D, 0, 0, s * D, ox * D, -cam * s * D);
     ctx.fillStyle = K.paper; ctx.fillRect(x0, y0, x1 - x0, y1 - y0); if (still) ctx.drawImage(still, x0, y0, x1 - x0, y1 - y0);
     ctx.save(); ctx.beginPath(); ctx.rect(x0, y0, x1 - x0, y1 - y0); ctx.clip();
-    for (const { f, clip } of bands) if (f.pulse && !f.dead) { ctx.save(); ctx.clip(clip); ctx.fillStyle = COL(f.colour === 'M' ? -1 : 1); for (const P of G.pulses(f, (f.speed || 14) * sim.t).blocks) { if (Math.max(...P.map((p) => p[1])) < cam - 2 || Math.min(...P.map((p) => p[1])) > cam + viewH() + 2) continue; line(P); ctx.fill(); } ctx.restore(); }
+    for (const { f, clip, band } of bands) if (band && !f.dead) {
+      const { blocks, dots } = G.pulses(f, (f.speed || 14) * sim.t, band), top = cam - 2, end = cam + viewH() + 2; ctx.save(); ctx.clip(clip); ctx.fillStyle = COL(f.colour === 'M' ? -1 : 1);
+      for (const P of blocks) { if (Math.max(...P.map((p) => p[1])) < top || Math.min(...P.map((p) => p[1])) > end) continue; line(P); ctx.fill(); }
+      ctx.beginPath(); for (const [x, y, r] of dots) if (y > top && y < end) { ctx.moveTo(x + r, y); ctx.arc(x, y, r, 0, 7); } ctx.fill(); ctx.restore();
+    }
     if (overlay) overlay(ctx, { top: cam, bottom: cam + viewH(), px: 1 / s }); drawTallies(); drawSwarm(); ctx.restore();
     ctx.strokeStyle = K.ink; ctx.lineWidth = 2 / s; ctx.strokeRect(x0, y0, x1 - x0, y1 - y0);
     ctx.setTransform(D, 0, 0, D, 0, 0); drawWords(ox);
