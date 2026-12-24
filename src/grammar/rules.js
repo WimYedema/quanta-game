@@ -9,7 +9,7 @@
   const onHalfGrid = (x) => near(x * 2, Math.round(x * 2), 1e-6);
 
   function checkPolyline(o, kind, out) {
-    const V = o.pts, name = kind === 'wall' ? 'Wall' : 'Flow';
+    const V = o.pts, name = { wall: 'Wall', flow: 'Flow', current: 'Current' }[kind];
     if (kind === 'wall') for (const p of V) if (!onHalfGrid(p[0]) || !onHalfGrid(p[1])) { out.push({ level: 'warn', rule: 'grid', msg: `${name} point off the grid`, at: p, ref: o.id }); break; }
     for (let i = 1; i < V.length; i++) {
       const d = v.sub(V[i], V[i - 1]), a = Math.atan2(d[1], d[0]) * 4 / Math.PI;
@@ -95,6 +95,11 @@
 
       // pipes and rings stand clear of walls
       const wallShapes = [...G.wallOutlines(fl).values()].flat().map((P) => ({ P }));
+      // a current keeps to the open: its middle line meets no wall and no mass
+      for (const c of fl.currents || []) {
+        checkPolyline(c, 'current', out); const L = G.currentLine(c), solid = wallShapes.map((s) => s.P).concat(items.filter((i) => i.type === 'mass').map((i) => i.pts)), n = Math.ceil(G.plLen(L));
+        for (let k = 0; k <= n; k++) { const p = G.plAt(L, k * G.plLen(L) / n); if (solid.some((P) => G.inside(p, P))) { out.push({ level: 'error', rule: 'current-wall', msg: 'The current runs into a wall: its line follows the middle of the tunnel', at: p, ref: c.id }); break; } }
+      }
       for (const it of items) {
         const r = it.type === 'pipe' ? (it.d || 2) / 2 : it.type === 'drain' || it.type === 'source' ? (it.d || 3) / 2 : it.type === 'via' ? 1.25 : null;
         if (r == null) continue;

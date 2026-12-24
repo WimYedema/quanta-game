@@ -103,6 +103,7 @@
     for (const [w, shapes] of G.wallOutlines(floor)) t += wrap(w, shapes.map((P) => `<path d="${path(P)}" fill="${K.ink}"/>`).join(''), opts);
     for (const fl of floor.flows || []) if (fl.pts.length > 1) t += wrap(fl, flowSvg(fl, floor.walls || [], items, opts.pulses === undefined ? 0 : opts.pulses), opts);
     for (const it of items.filter((i) => i.type !== 'checkpoint' && i.type !== 'mass' && i.type !== 'poster' && !(opts.play && ['start', 'end'].includes(i.type)))) if (ITEM[it.type]) t += wrap(it, ITEM[it.type](opts.play && it.type === 'text' ? Object.assign({}, it, { noCaption: true }) : it.type === 'grate' ? Object.assign({}, it, { bridge: G.grateBridge(it, floor.flows || []) }) : it.type === 'via' && (floor.flows || []).some((f) => G.flowEnds(f).some((p) => Math.hypot(p[0] - it.x, p[1] - it.y) < 1)) ? Object.assign({}, it, { fed: true }) : it), opts);
+    if (!opts.play) for (const c of floor.currents || []) { const L = G.currentLine(c); for (let s = 6; s < G.plLen(L); s += 18) { const [a, b] = G.currentBar(c, L, s); t += `<path d="M${f(a[0])},${f(a[1])} L${f(b[0])},${f(b[1])}" stroke="${K.ink}" stroke-width="0.14"/>`; } }      // in the game they move: game.js draws them
     for (const m of opts.marks || []) t += `<circle cx="${f(m.at[0])}" cy="${f(m.at[1])}" r="1.2" fill="none" stroke="${m.level === 'error' ? '#D6331E' : '#C08A00'}" stroke-width="0.18"/>`;
     return t;
   }

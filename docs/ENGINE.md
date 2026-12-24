@@ -4,7 +4,7 @@
 
 ## The principle
 
-What happens to the swarm follows from what is around it: charge, mass and walls, under the same few rules everywhere (they are at the top of `sim.js`). There is no code for a situation. A new element adds charge, mass or a wall, or changes one of those; if a level plays badly, change the level, then a constant, never add a case. A test guards this. The swarm and its numbers come from the proof of concept, whose feel is the reference.
+What happens to the swarm follows from what is around it: charge, mass, walls and the current, under the same few rules everywhere (they are at the top of `sim.js`). There is no code for a situation. A new element adds charge, mass or a wall, or changes one of those; if a level plays badly, change the level, then a constant, never add a case. A test guards this. The swarm and its numbers come from the proof of concept, whose feel is the reference.
 
 Worth knowing when making a level (with the charge Wim tuned, and pulses of 12g on, 42g off, 16 g/s, 2g wide, behind the walls):
 
@@ -25,7 +25,11 @@ Tune in developer mode (key D in the game): decay, strength and reach are consta
 
 Worth knowing for a relay (one colour's waves hand you over to the other's): the waves beyond a crossing push back whoever is not yet in the other colour, so a thin crossing leaves a swarm that does nothing hanging before it. At 2g wide it takes them.
 
-Bends need no charge: walls are slippery, so a swarm that glides in at 16 g/s comes out of a 45° bend, a square one or a U-turn at some 11 g/s (`KEEP` in `sim.js`). Only what hits a wall nearly straight on stops. Nothing keeps a swarm going for ever, though: without charge it glides some 80g at most, bends or not. Time the waves for those who come from the level before (they lie some 3g behind the start), not only for a fresh swarm, and at the game's own step: at half the steps the same level can seem to run without a stall.
+Bends need no charge. Walls are slippery, so a swarm that glides in at 16 g/s comes out of a 45° bend, a square one or a U-turn at some 11 g/s (`KEEP` in `sim.js`); only what hits a wall nearly straight on stops.
+
+**The current** (rule 5) keeps a swarm going: some 10 g/s on a straight and 8 through a square bend, without any charge. It kicks on the beat (`TEMPO`), four times as hard just in front of a line as far away, and turns the swarm about two thirds of the way along a bend: the rest is up to the walls. Wim chose these values in a trial. Both levels can be won with the current alone, only slower, so waves are what makes a run fast. Everything runs on the one tempo; plans are in seconds, so after a change of `TEMPO` they need looking for again.
+
+Time the waves for those who come from the level before (they lie some 3g behind the start), not only for a fresh swarm, and at the game's own step: at half the steps the same level can seem to run without a stall.
 
 **Not yet**, roughly in the order the levels will want them:
 
@@ -35,7 +39,7 @@ Bends need no charge: walls are slippery, so a swarm that glides in at 16 g/s co
 4. **The record** carried along from level to level (the particles are). Then floors and vias.
 5. **Valves, flips, pockets, latches.**
 6. **Observers** and being chosen; the record that makes them alert.
-7. **The current** (scanlines), razor walls that let fast particles tunnel through, sieves, cargo.
+7. Razor walls that let fast particles tunnel through, sieves, cargo.
 8. **The third:** emitters, rogues. **Ion** and heavy Minus; later molecules.
 
 ## The editor next

@@ -45,8 +45,21 @@ What the editor saves and the game plays. JSON; lengths in grid units (g), y dow
 - `pts`: the inner edge; the band lies `widths[i]` away on `side`. Widths ½, 1, 2; one step at every 90° bend.
 - `corners`: `inner` / `outer` edge treatments, which must differ.
 - `conduit`, per segment: `both` | `outer` | `inner` | `none` (open: the flow acts here, e.g. a membrane) | `outer-open` | `inner-open` (a wall on that side, and it acts on the other).
-- `pulse` (optional): `{ "on": 6, "off": 3 }`, blocks of charge that long with that much between them (the dotted head and tail are drawn in the gap). `speed`: g per second (14), in the direction of `pts`.
+- `pulse` (optional): `{ "on": 6, "off": 3 }`, blocks of charge that long with that much between them (the dotted head and tail are drawn in the gap). `speed`: g per second (14), in the direction of `pts`, at 106.67 beats a minute (one beat is 9g at 16 g/s); it goes along with the tempo of the game (`S.C.TEMPO`).
 - `dead`: drawn as an outline (a stopped flow).
+
+## Currents
+
+```js
+{ "id": "current", "pts": [[16, 125], [16, 60], [58, 18]], "widths": [6], "corners": [ { "R": 8 } ] }
+```
+
+`floors[i].currents` (optional): what carries the swarm, whatever its charge. A level without one has still water.
+
+- `pts`: the middle of the tunnel, in the direction it runs, segments at 0°, 45° or 90°. Begin it behind where the swarm lies (a swarm behind its start is not carried) and end it inside the last chamber.
+- `widths`: the width of the tunnel, one for all or one per segment. `corners`: `R` 2, 4 or 8 (8 if left out).
+- Its lines start at the first point: one there at 0 s, one every 18g, 6g further on every beat. How hard it kicks is the same in every level (`S.C` in `sim.js`).
+- The editor shows it and keeps it, but cannot draw one yet: after moving a tunnel's walls, change its points in the file.
 
 ## Items
 

@@ -7,7 +7,7 @@
     "startState": "P",
     "startMass": 18,
     "needMass": 9,
-    "plan": [[3.4, "M"], [5.8, "P"]],
+    "plan": [[3.4, "M"], [6, "P"]],
     "lost": "A crossing takes the other colour. Be orange before the orange flow, and blue before the blue one.",
     "shots": [{ "y": 120, "zoom": 1.4 }, { "y": 98, "zoom": 1 }, { "y": 32, "zoom": 1 }, { "y": 18, "zoom": 1.1 }]
   },
@@ -22,10 +22,13 @@
         { "id": "orange-left", "colour": "M", "side": -1, "pts": [[6.666667, 110], [11.666667, 110], [11.666667, 88], [6.666667, 88]], "widths": [1, 2, 1], "corners": [{ "R": 2, "inner": "R", "outer": "S" }, { "R": 2, "inner": "R", "outer": "S" }], "conduit": ["both", "outer-open", "both"], "pulse": { "on": 16, "off": 20 }, "speed": 16 },
         { "id": "orange-right", "colour": "M", "side": 1, "pts": [[25.333333, 110], [20.333333, 110], [20.333333, 88], [25.333333, 88]], "widths": [1, 2, 1], "corners": [{ "R": 2, "inner": "R", "outer": "S" }, { "R": 2, "inner": "R", "outer": "S" }], "conduit": ["both", "outer-open", "both"], "pulse": { "on": 16, "off": 20 }, "speed": 16 },
         { "id": "orange-cross", "colour": "M", "side": 1, "pts": [[0, 78], [11, 78], [21.5, 78], [71, 78]], "widths": [2, 2, 2], "corners": [{ "R": 2, "inner": "R", "outer": "S" }, { "R": 2, "inner": "R", "outer": "S" }], "conduit": ["both", "none", "both"], "speed": 16 },
-        { "id": "blue-left", "colour": "P", "side": -1, "pts": [[5.978764, 57.978764], [8.807191, 60.807191], [26.807191, 42.807191], [23.271657, 39.271657]], "widths": [1, 2, 1], "corners": [{ "R": 2, "inner": "R", "outer": "S" }, { "R": 2, "inner": "R", "outer": "S" }], "conduit": ["both", "outer-open", "both"], "pulse": { "on": 16, "off": 10 }, "speed": 16 },
-        { "id": "blue-right", "colour": "P", "side": 1, "pts": [[26.728343, 62.728343], [23.192809, 59.192809], [33.192809, 49.192809], [36.728343, 52.728343]], "widths": [1, 2, 1], "corners": [{ "R": 2, "inner": "R", "outer": "S" }, { "R": 2, "inner": "R", "outer": "S" }], "conduit": ["both", "outer-open", "both"], "pulse": { "on": 16, "off": 10 }, "speed": 16 },
+        { "id": "blue-left", "colour": "P", "side": -1, "pts": [[5.978764, 57.978764], [8.807191, 60.807191], [26.807191, 42.807191], [23.271657, 39.271657]], "widths": [1, 2, 1], "corners": [{ "R": 2, "inner": "R", "outer": "S" }, { "R": 2, "inner": "R", "outer": "S" }], "conduit": ["both", "outer-open", "both"], "pulse": { "on": 16, "off": 11 }, "speed": 16 },
+        { "id": "blue-right", "colour": "P", "side": 1, "pts": [[26.728343, 62.728343], [23.192809, 59.192809], [33.192809, 49.192809], [36.728343, 52.728343]], "widths": [1, 2, 1], "corners": [{ "R": 2, "inner": "R", "outer": "S" }, { "R": 2, "inner": "R", "outer": "S" }], "conduit": ["both", "outer-open", "both"], "pulse": { "on": 16, "off": 11 }, "speed": 16 },
         { "id": "blue-cross", "colour": "P", "side": 1, "pts": [[-2, 2], [32.5, 36.5], [39.5, 43.5], [73, 77]], "widths": [1, 1, 1], "corners": [{ "R": 2, "inner": "R", "outer": "S" }, { "R": 2, "inner": "R", "outer": "S" }], "conduit": ["both", "none", "both"], "speed": 16 },
         { "id": "level-1", "colour": "P", "side": 1, "pts": [[0, 139], [27, 139], [27, 114], [71, 114]], "widths": [1, 2, 1], "corners": [{ "R": 4, "inner": "S", "outer": "R" }, { "R": 2, "inner": "S", "outer": "R" }], "conduit": ["both", "both", "both"], "speed": 16 }
+      ],
+      "currents": [
+        { "id": "current", "pts": [[16, 125], [16, 60], [58, 18]], "widths": [6], "corners": [{ "R": 8 }] }
       ],
       "items": [
         { "id": "start", "type": "start", "x": 16, "y": 120 },

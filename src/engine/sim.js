@@ -7,6 +7,8 @@
  *  3. The swarm: neighbours hold together loosely and keep some air between them, more between equal charges. It spreads, and it can tear.
  *  4. Walls are slippery: they stop what comes straight at them, turn what comes in at an angle, and break what hits them too hard.
  *     Nothing else slows you down much.
+ *  5. The current, where a level has one, takes all charges alike. It is not steady: on every beat it kicks, hardest just in front of its lines, like
+ *     waves on a shore. It turns you along where its bed bends, but not all the way: who comes in fast still swings wide, into the wall.
  * There is no code for a situation (a tunnel, a crossing, a way in or out): if one plays badly, change the level or a constant below.
  * The swarm comes from the proof of concept (branch legacy-poc, src/sim.js; 20 px there is 1g here). Wim tuned charge, hold and
  * drag in developer mode, for waves you can surf.
@@ -26,6 +28,11 @@
     FADE: 3, DRIFT: 10, STILL: 1.5,           //    a stray that lies still fades in this time (s), one that moves lasts so much longer; what counts as still (g/s)
     DRAG: 0.2,                                // coasting slows down, 1/s
     KEEP: 0.9, BOUNCE: 0.25, HARD: 19,        // 4: walls: how much of the speed a glancing hit keeps by turning along the wall, bounce, and the speed that breaks off a quarter (g/s)
+    TEMPO: 320 / 3,                           // beats a minute: the one clock. Levels give the speed of their flows at 320 / 3, and all of it speeds up along
+    CUR: 8, GAIN: 0.45, RUSH: 11,             // 5: the glide the current brings you to (g/s), how much of what is missing a kick gives, the rush on top of it that is gone in a moment (g/s)
+    HIT: 0.05, EBB: 0.11,                     //    how long a kick takes, how fast the rush ebbs away (s)
+    STEP: 6, GAP: 18, REACH: 7, FAR: 0.25,    //    the lines: how far they go in a beat, how far they are apart, how far in front of one the kick is strong (g), and what is left of it far away
+    STEER: 0.65, MID: 4,                      //    how much of a bend it turns you along, and the pull back from its edge to the middle (g/s²)
     TURN: 0.35,                               // changing sides runs through the swarm particle by particle, within this time (s)
     LINGER: 2.5, REST: 2.2,                   // the exit waits this long for stragglers; those who are in come to rest
   };
@@ -34,10 +41,10 @@
 
   // carry: those who come from the level before, as they lay in its last chamber ([{ x, y, m }, …]); without it the level's own number starts
   function create(world, seed = 1, carry = null) {
-    const r = rng(seed), q = world.play.startState === 'P' ? 1 : -1, parts = [], one = (i, x, y, m) => parts.push({ id: i, x, y, vx: 0, vy: 0, m, q, to: q, wait: 0, away: 0, home: false });
+    const r = rng(seed), q = world.play.startState === 'P' ? 1 : -1, parts = [], one = (i, x, y, m) => parts.push({ id: i, x, y, vx: 0, vy: 0, m, q, to: q, wait: 0, away: 0, home: false, bed: null, rush: 0, kick: 0, gain: 0, left: 0 });
     if (carry) carry.forEach((p, i) => one(i, p.x, p.y, p.m || 1));
     else for (let i = 0; i < world.play.startMass; i++) { const a = i * 2.39996, d = 0.5 * Math.sqrt(i); one(i, world.start[0] + Math.cos(a) * d + (r() - 0.5) * 0.1, world.start[1] + Math.sin(a) * d + (r() - 0.5) * 0.1, 1); }
-    const sim = { world, t: 0, acc: 0, status: 'play', parts, q, r, home: 0, lost: 0, taken: 0, broken: 0, turns: 0, enough: null, cx: null, cy: null, vx: 0, vy: 0, tally: world.charges.map(() => ({ P: 0, M: 0 })), events: [] };
+    const sim = { world, t: 0, acc: 0, status: 'play', parts, q, r, home: 0, lost: 0, taken: 0, broken: 0, turns: 0, enough: null, cx: null, cy: null, vx: 0, vy: 0, rx: 0, ry: 0, tally: world.charges.map(() => ({ P: 0, M: 0 })), events: [] };
     centre(sim); return sim;
   }
   const copy = (sim) => Object.assign({}, sim, { parts: sim.parts.map((p) => Object.assign({}, p)), tally: sim.tally.map((t) => Object.assign({}, t)), events: [], r: rng((sim.t * 1000 + sim.turns) | 0) });
@@ -46,14 +53,39 @@
     const P = sim.parts.filter((p) => !p.home); if (!P.length) return; const mean = (k) => P.reduce((a, p) => a + p[k], 0) / P.length;
     let x = sim.cx == null ? mean('x') : sim.cx, y = sim.cy == null ? mean('y') : sim.cy;
     for (let i = 0; i < 3; i++) { let w = 0, sx = 0, sy = 0; for (const p of P) { const d = hyp(p.x - x, p.y - y) / 7.5, k = 1 / (1 + d * d * d * d); w += k; sx += p.x * k; sy += p.y * k; } if (w < P.length * 0.05) { x = mean('x'); y = mean('y'); } else { x = sx / w; y = sy / w; } }
-    let n = 0, vx = 0, vy = 0; for (const p of P) { p.stray = hyp(p.x - x, p.y - y) > C.STRAY; if (!p.stray) { n++; vx += p.vx; vy += p.vy; } }
-    sim.cx = x; sim.cy = y; if (n) { sim.vx = vx / n; sim.vy = vy / n; }
+    let n = 0, vx = 0, vy = 0, rx = 0, ry = 0; for (const p of P) { p.stray = hyp(p.x - x, p.y - y) > C.STRAY; if (!p.stray) { n++; vx += p.vx; vy += p.vy; if (p.bed) { rx += p.rush * p.bed[0]; ry += p.rush * p.bed[1]; } } }
+    sim.cx = x; sim.cy = y; if (n) { sim.vx = vx / n; sim.vy = vy / n; sim.rx = rx / n; sim.ry = ry / n; }      // rx, ry: the part of it that is a rush
   }
   // is there charge at place s along a flow, at time t? (0..1: a pulse's ends are ½g soft for the pull, sharp for the touch)
   function chargeAt(f, s, t, soft = 0.5) {
-    if (!f.pulse) return 1; const { on, off } = f.pulse, per = on + off, x = (((s - f.speed * t) % per) + per) % per, d = x < on ? -Math.min(x, on - x) : Math.min(x - on, per - x);
+    if (!f.pulse) return 1; const { on, off } = f.pulse, per = on + off, x = (((s - f.speed * pace() * t) % per) + per) % per, d = x < on ? -Math.min(x, on - x) : Math.min(x - on, per - x);
     return soft ? clamp(0.5 - d / (2 * soft), 0, 1) : d < 0 ? 1 : 0;
   }
+  const beat = () => 60 / C.TEMPO, pace = () => C.TEMPO * 3 / 320;
+  // 5: where (x, y) is in the current: s along it, r off the middle (0..1), u the way it runs, n the way to the middle
+  function water(W, x, y) {
+    let best = null, bd = Infinity;
+    for (const c of W.currents) for (const p of c.pieces) {
+      const rx = x - p.a[0], ry = y - p.a[1], al = rx * p.u[0] + ry * p.u[1]; if ((al < 0 && p.first) || (al > p.len && p.last)) continue;      // it is open at its two ends only
+      const k = clamp(al, 0, p.len), dx = p.a[0] + p.u[0] * k - x, dy = p.a[1] + p.u[1] * k - y, d = hyp(dx, dy);
+      if (d < bd && d < p.half) { bd = d; best = { s: p.s0 + k, r: d / p.half, u: p.u, n: d > 1e-6 ? [dx / d, dy / d] : [0, 0] }; }
+    }
+    return best;
+  }
+  // how strong a kick is at s along the current: full just in front of a line, less further ahead of it. n: the beats so far
+  function crest(s, n) { const d = (((s - n * C.STEP + 1) % C.GAP) + C.GAP) % C.GAP; return C.FAR + (1 - C.FAR) * (d < 1 ? d : Math.exp(-(((d - 1) / C.REACH) ** 2))); }
+  // a step in the current, for one particle. n: the beat that begins now, or null. → the pull to the middle
+  function ride(W, p, h, n) {
+    const c = W.currents.length && !p.home ? water(W, p.x, p.y) : null; if (!c) { p.bed = null; p.rush = p.kick = p.left = 0; return [0, 0]; }
+    if (p.bed) { const a = C.STEER * Math.atan2(p.bed[0] * c.u[1] - p.bed[1] * c.u[0], p.bed[0] * c.u[0] + p.bed[1] * c.u[1]), co = Math.cos(a), si = Math.sin(a), x = p.vx * co - p.vy * si; p.vy = p.vx * si + p.vy * co; p.vx = x; }
+    p.bed = c.u; const al = p.vx * c.u[0] + p.vy * c.u[1]; let push = 0;
+    if (n != null) { const w = crest(c.s, n); p.kick = w * C.RUSH; p.gain = w * C.GAIN * Math.max(0, C.CUR - (al - p.rush)); p.left = 1; }
+    if (p.left > 0) { const k = Math.min(p.left, h / C.HIT); p.left -= k; push = k * (p.kick + p.gain); p.rush += k * p.kick; }
+    else { const off = p.rush * (1 - Math.exp(-h / C.EBB)); p.rush -= off; push = -Math.min(off, Math.max(0, al)); }      // the rush is taken back; it never turns you round
+    p.vx += push * c.u[0]; p.vy += push * c.u[1]; const m = C.MID * c.r * c.r * c.r; return [m * c.n[0], m * c.n[1]];
+  }
+  // how far the lines of a current have come at time t, for drawing: quick to start, softer to stop, then they wait for the next beat
+  function lines(t) { const n = Math.floor(t / beat()), u = Math.min(1, (t / beat() - n) * 1.65), a = 0.3; return (n + (u < a ? u * u / a : 1 - (1 - u) * (1 - u) / (1 - a))) * C.STEP; }
   // the open flows as they are now: a grain of charge for every g of them
   function grains(W, t) {
     const out = []; for (const c of W.charges) { const n = Math.max(1, Math.round(c.len)), l = c.len / n; for (let i = 0; i < n; i++) { const s = (i + 0.5) * l, k = chargeAt(c.flow, c.s0 + s, t); if (k > 0) out.push(c.a[0] + c.u[0] * s, c.a[1] + c.u[1] * s, k * l * c.w * c.flow.q * C.CHARGE); } }
@@ -84,10 +116,11 @@
 
   function tick(sim, h) {
     if (sim.status !== 'play') return;
-    const W = sim.world, P = sim.parts, t = sim.t += h, E = grains(W, t), drag = Math.exp(-C.DRAG * h);
+    const W = sim.world, P = sim.parts, t = sim.t += h, E = grains(W, t), drag = Math.exp(-C.DRAG * h), n = Math.floor((t - h / 2) / beat()), now = n !== Math.floor((t - h * 1.5) / beat()) ? n : null;
     for (const p of P) {
       if (p.q !== p.to && (p.wait -= h) <= 0) p.q = p.to;
       let [ax, ay] = bond(sim, p); const [ex, ey] = field(E, p.x, p.y); ax += p.q * ex; ay += p.q * ey;
+      const [mx, my] = ride(W, p, h, now); ax += mx; ay += my;
       if (p.home) { ax -= C.REST * p.vx; ay -= C.REST * p.vy; }
       const a = hyp(ax, ay); if (a > C.MAX) { ax *= C.MAX / a; ay *= C.MAX / a; }
       p.vx = (p.vx + ax * h) * drag; p.vy = (p.vy + ay * h) * drag; p.x += p.vx * h; p.y += p.vy * h;
@@ -127,6 +160,6 @@
   // play a plan ([[seconds, 'P'], …]) to its end
   function replay(world, plan, seed = 1, maxT = 90) { const sim = create(world, seed); let i = 0; while (sim.status === 'play' && sim.t < maxT) { while (i < plan.length && sim.t >= plan[i][0] - 1e-6) turn(sim, plan[i++][1] === 'P' ? 1 : -1); tick(sim, C.H); sim.events.length = 0; } return sim; }
 
-  Q.sim = { C, create, copy, step, turn, chargeAt, grains, field, bond, replay };
+  Q.sim = { C, create, copy, step, turn, beat, pace, lines, chargeAt, grains, field, bond, replay };
   if (node) module.exports = Q.sim;
 })(typeof window !== 'undefined' ? window : globalThis);

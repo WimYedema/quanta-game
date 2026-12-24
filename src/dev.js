@@ -9,8 +9,9 @@
     ['DECAY', 'Decay: 1 = with distance, 2 = with its square', 0.5, 3, 0.1, 'C'], ['CHARGE', 'Strength', 1, 100, 1, 'C'], ['RANGE', 'Felt up to (g)', 6, 40, 1, 'C'], ['SOFT', 'Softness close by (g)', 0.3, 5, 0.1, 'C'],
     ['on', 'Pulse (g)', 2, 24, 1, 'F'], ['off', 'Gap (g)', 2, 60, 1, 'F'], ['speed', 'Speed (g/s)', 3, 25, 0.5, 'F'],
     ['HOLD', 'The swarm holds together', 0.05, 2, 0.05, 'C'], ['DRAG', 'Drag', 0, 1.5, 0.05, 'C'],
+    ['TEMPO', 'Beats a minute (all flows go along)', 90, 140, 1, 'C'], ['CUR', 'Glide it brings you to (g/s)', 0, 16, 1, 'C'], ['RUSH', 'Rush on a kick (g/s)', 0, 24, 1, 'C'], ['STEER', 'Turns you along in bends', 0, 1, 0.05, 'C'],
   ];
-  const HEADS = { DECAY: 'Charge, for the whole game', on: 'Pulses, for this level', HOLD: 'The swarm, for the whole game' };
+  const HEADS = { DECAY: 'Charge, for the whole game', on: 'Pulses, for this level', HOLD: 'The swarm, for the whole game', TEMPO: 'The beat and the current, for the whole game' };
   const PRESETS = [['The game now', null], ['Shorter, stronger pulse', { CHARGE: 10, on: 7 }]];
   const SHOW = [['field', 'Pull on you: arrows and shading'], ['wave', 'The wave: pull along the middle'], ['forces', 'Forces on each particle']];
   let box = null, tag = null, own = null, now = {}, show = { field: true, wave: true, forces: true }, cells = null, cellsOf = null, timer = 0;
@@ -38,7 +39,7 @@
     body.push(copy);
     box = el('details', { id: 'dev', open: true }, [el('summary', { textContent: 'Developer mode' }), el('style', { textContent: css }), ...body]); document.body.append(box); sync();
   }
-  function sync() { for (const i of box.querySelectorAll('input[type=range]')) { const v = now[i.dataset.k]; i.disabled = v == null; if (v != null) { i.value = v; i.parentNode.querySelector('b').textContent = v; } } for (const b of box.querySelectorAll('#devtime button')) b.className = +b.dataset.v === game().time ? 'on' : ''; }
+  function sync() { for (const i of box.querySelectorAll('input[type=range]')) { const v = now[i.dataset.k]; i.disabled = v == null; if (v != null) { i.value = v; i.parentNode.querySelector('b').textContent = +(+v).toFixed(2); } } for (const b of box.querySelectorAll('#devtime button')) b.className = +b.dataset.v === game().time ? 'on' : ''; }
   // how the ride goes, a few times a second
   function report() {
     const s = game().sim, P = s.parts.filter((p) => !p.home), n = P.length || 1, near = P.filter((p) => Math.hypot(p.x - s.cx, p.y - s.cy) < 4).length, wall = P.filter((p) => s.world.solids.some((q) => p.x > q.bb[0] - 0.5 && p.x < q.bb[2] + 0.5 && p.y > q.bb[1] - 0.5 && p.y < q.bb[3] + 0.5 && G.distToShape([p.x, p.y], q.P) < 0.5)).length;
