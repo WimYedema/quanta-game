@@ -18,7 +18,8 @@
 
   const colour = (c) => (c === 'M' ? K.M : c === 'P' ? K.P : K.ink);
 
-  // at: how far the pulses have travelled (g); null: draw the band without them (the game draws them itself)
+  const discs = (D) => D.map(([x, y, r]) => `<circle cx="${f(x)}" cy="${f(y)}" r="${f(r)}"/>`).join('');
+  // at: how far the pulses, or the holes in a steady flow, have travelled (g); null: draw the band without them (the game draws them itself)
   function flowSvg(fl, walls = [], items = [], at = 0) {
     const shape = G.flowShape(fl);
     let t = `<path d="${path(shape)}" fill="${K.paper}" stroke="${K.paper}" stroke-width="${C.GAP * 2}" stroke-linejoin="round"/>`;
@@ -33,8 +34,11 @@
       t += '</g>';
     } else if (fl.pulse && !fl.dead) {           // pulses: charge that fills and empties the outline of the band, with dots for its head and tail
       const id = 'fp' + fl.id; t += `<path d="${path(shape)}" fill="none" stroke="${colour(fl.colour)}" stroke-width="0.13"/>`;
-      if (at !== null) { const { blocks, dots } = G.pulses(fl, at); t += `<clipPath id="${id}"><path d="${path(shape)}"/></clipPath><g clip-path="url(#${id})" fill="${colour(fl.colour)}">${blocks.map((b) => `<path d="${path(b)}"/>`).join('')}${dots.map(([x, y, r]) => `<circle cx="${f(x)}" cy="${f(y)}" r="${f(r)}"/>`).join('')}</g>`; }
-    } else t += `<path d="${path(shape)}" fill="${colour(fl.colour)}"${fl.dead ? ' fill-opacity="0"' : ''}/>` + (fl.dead ? `<path d="${path(shape)}" fill="none" stroke="${colour(fl.colour)}" stroke-width="0.13"/>` : '');
+      if (at !== null) { const { blocks, dots } = G.pulses(fl, at); t += `<clipPath id="${id}"><path d="${path(shape)}"/></clipPath><g clip-path="url(#${id})" fill="${colour(fl.colour)}">${blocks.map((b) => `<path d="${path(b)}"/>`).join('')}${discs(dots)}</g>`; }
+    } else {
+      t += `<path d="${path(shape)}" fill="${colour(fl.colour)}"${fl.dead ? ' fill-opacity="0"' : ''}/>` + (fl.dead ? `<path d="${path(shape)}" fill="none" stroke="${colour(fl.colour)}" stroke-width="0.13"/>` : '');
+      if (at !== null && !fl.dead) t += `<clipPath id="fh${fl.id}"><path d="${path(shape)}"/></clipPath><g clip-path="url(#fh${fl.id})" fill="${K.paper}">${discs(G.holes(fl, at))}</g>`;
+    }
     for (const sk of G.conduitShapes(fl, walls, items)) t += `<path d="${path(sk)}" fill="${K.ink}"/>`;
     return t;
   }

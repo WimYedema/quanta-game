@@ -20,6 +20,7 @@
     RADII: [2, 4, 8],            // allowed arc radii
     FLOW_WIDTHS: [0.5, 1, 2],    // allowed flow widths
     DOT: { STEP: 0.5, R: 0.4, MIN: 0.75 },   // the dots of a pulse's head and tail: apart, full size, and the narrowest band that has them
+    HOLE: { R: 0.2, OPEN: 2, CLOSE: 7, EVERY: 30, SPEED: 6 },   // the holes in a steady flow: radius, how far a wave opens and closes, one wave every, g per second
     CHANNEL: { min: 3, max: 8, chamber: 12 },
     RAZOR_MAX: 4,                // longest razor stretch
     PER_ANCHOR: 3,               // elements on one anchor point
@@ -277,9 +278,10 @@
     return { ticks: cuts.map((s, i) => [plAt(A, s), plAt(B, bs[i])]), blocks };
   };
 
-  /* A band laid out for pulses: how its two edges run together, and the places of the dots of a head or tail. Square across on the
+  /* A band laid out for what moves in it: how its two edges run together, and the places of its dots (a pulse's ends, or holes). Square across on the
    * straights, spread evenly round the bends, so nothing jumps as a pulse comes round. knots: [along the middle, along A, along B, width].
-   * The dots stay where they are: every ½g along the band (on the half grid where it is straight), in rows ½g apart around its middle. */
+   * The dots stay where they are: every ½g along the band (on the half grid where it is straight), in rows ½g apart around its middle
+   * (row: which side of the middle, and how far). */
   G.pulseBand = (flow) => {
     const V = flow.pts, cs = flow.corners || [], side = flow.side || 1, ws = G.flowWidths(flow), knots = [], fixed = [], STEP = C.DOT.STEP;
     const A = edge(V, cs, side, 0, (c) => c.inner || 'R'), B = edge(V, cs, side, ws, (c) => c.outer || 'S'), LA = plLen(A), LB = plLen(B);
@@ -297,9 +299,9 @@
     const ms = []; [...fixed, (LA + LB) / 2].forEach((m, i) => { const l = i ? ms[ms.length - 1] : 0, n = Math.round((m - l) / STEP); for (let k = 1; k < n; k++) ms.push(l + (m - l) * k / n); if (i < fixed.length) ms.push(m); });
     const dots = [];
     for (const m of ms) {
-      const [, a, b, w] = at(m, 0); if (w < C.DOT.MIN) continue;
+      const [, a, b, w] = at(m, 0);
       const p = plAt(A, a), q = plAt(B, b), mid = mul(add(p, q), 0.5), n = unit(sub(q, p)), half = len(sub(q, p)) / 2;
-      for (let r = STEP / 2; r < half; r += STEP) for (const e of [-r, r]) dots.push({ p: add(mid, mul(n, e)), s: a, w });
+      for (let r = STEP / 2; r < half + 1e-6; r += STEP) for (const e of [-r, r]) dots.push({ p: add(mid, mul(n, e)), m, s: a, w, row: e });
     }
     return { edges: [A, B], LA, dots, across: (a) => at(a, 1) };
   };
@@ -316,11 +318,29 @@
       if (w < C.DOT.MIN && s + on < LA) { const p = plAt(A, a1), q = plAt(B, b1); dots.push([(p[0] + q[0]) / 2, (p[1] + q[1]) / 2, len(sub(q, p)) / 2]); }
     }
     for (const { p, s, w } of band.dots) {
+      if (w < C.DOT.MIN) continue;
       const x = mod(s - at), head = Math.min(w + 1, off / 3), ahead = x - on, behind = per - x;       // little room between two pulses: shorter
       const k = x < on ? (Math.min(x, on - x) < 1 ? 1 : 0) : Math.max(1 - ahead / head, 1 - behind / (2 * head));
       if (k > 0.05) dots.push([p[0], p[1], C.DOT.R * k]);
     }
     return { blocks, dots };
+  };
+
+  /* Holes in a steady flow, which show that it moves: [x, y, radius], to draw in paper. They stay in place, and open and close as a wave
+   * comes by: quickly at its front, slowly behind it. A wave keeps to one row beside the middle, some with a fainter one further out where
+   * the band is wide enough. `at`: how far the waves have come (C.HOLE.SPEED). Which row, and how far apart, looks random but is
+   * fixed for each flow, and two flows do not run alike. */
+  G.holes = (flow, at = 0, band = G.pulseBand(flow)) => {
+    const H = C.HOLE, out = [], seed = [...String(flow.id)].reduce((a, c) => (a * 31 + c.charCodeAt(0)) % 997, 7), pick = (n, k) => { const x = Math.sin(n * 12.9898 + k * 78.233 + seed) * 43758.5453; return x - Math.floor(x); }, end = band.dots.length ? band.dots[band.dots.length - 1].m : 0;
+    at += pick(0, 4) * H.EVERY;
+    for (let n = Math.floor(-at / H.EVERY) - 1; n * H.EVERY + at < end + H.CLOSE; n++) {
+      const front = (n + 0.6 * pick(n, 1)) * H.EVERY + at, side = pick(n, 2) < 0.5 ? -1 : 1, second = pick(n, 3) < 0.4 ? 0.6 : 0;
+      for (const { p, m, row } of band.dots) {
+        const d = front - m, far = Math.abs(row) > C.DOT.STEP; if (d < -H.OPEN || d > H.CLOSE || row * side < 0 || Math.abs(row) > 2 * C.DOT.STEP) continue;
+        const r = H.R * (far ? second : 1) * (d < 0 ? 1 + d / H.OPEN : 1 - d / H.CLOSE); if (r > 0.02) out.push([p[0], p[1], r]);
+      }
+    }
+    return out;
   };
 
   /* A conduit: on each side, a gap and a thin wall, both measured from the flow's own edge on that side (true offsets, so the
