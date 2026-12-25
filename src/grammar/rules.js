@@ -3,10 +3,18 @@
 (function (root) {
   'use strict';
   const G = root.QuantaGrammar || (typeof require !== 'undefined' ? require('./geometry.js') : null);
+  if (!G.script && typeof require !== 'undefined') require('./script.js');
   const C = G.C, v = G.v;
   const deg = (r) => Math.round(r * 180 / Math.PI);
   const near = (a, b, e = 1e-6) => Math.abs(a - b) <= e;
   const onHalfGrid = (x) => near(x * 2, Math.round(x * 2), 1e-6);
+
+  // do two shapes share ground?
+  function overlap(P, Q) {
+    if (P.some((p) => G.inside(p, Q)) || Q.some((q) => G.inside(q, P))) return true;
+    const side = (a, b, p) => Math.sign(v.cross(v.sub(b, a), v.sub(p, a)));
+    return P.some((a, i) => { const b = P[(i + 1) % P.length]; return Q.some((c, j) => { const d = Q[(j + 1) % Q.length]; return side(a, b, c) * side(a, b, d) < 0 && side(c, d, a) * side(c, d, b) < 0; }); });
+  }
 
   function checkPolyline(o, kind, out) {
     const V = o.pts, name = { wall: 'Wall', flow: 'Flow', current: 'Current' }[kind];
@@ -105,6 +113,9 @@
         if (r == null) continue;
         for (const { P } of wallShapes) if (G.distToShape([it.x, it.y], P) < r + C.GAP - 1e-6) { out.push({ level: 'error', rule: 'pipe-wall', msg: 'A pipe touches a wall: it needs its paper ring', at: [it.x, it.y], ref: it.id }); break; }
       }
+      // a banner lies on open ground, clear of walls and flows
+      const bands = flows.filter((f) => f.pts.length > 1).map((f) => G.flowShape(f)).concat(wallShapes.map((s) => s.P));
+      for (const it of items) if (it.type === 'text' && it.banner) { const B = G.script.box(it); if (bands.some((P) => overlap(B, P))) out.push({ level: 'warn', rule: 'banner', msg: 'A banner stands on open ground, clear of walls and flows', at: [(B[0][0] + B[3][0]) / 2, (B[0][1] + B[3][1]) / 2], ref: it.id }); }
       for (const it of items) if (it.type === 'checkpoint' && it.d && it.d !== 12) out.push({ level: 'warn', rule: 'checkpoint', msg: 'Checkpoints are round chambers, Ø 12g', at: [it.x, it.y], ref: it.id });
 
       // three elements per anchor at most

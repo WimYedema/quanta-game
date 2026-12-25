@@ -205,6 +205,55 @@
     }
     return null;
   };
+  // ------------------------------------------------------------------ currents: the middle of a tunnel
+  // from p along d: how far to the first of these shapes (Infinity: none; 0: p lies in one)
+  function reach(p, d, shapes) {
+    let m = Infinity;
+    for (const P of shapes) {
+      if (G.inside(p, P)) return 0;
+      P.forEach((a, k) => { const e = sub(P[(k + 1) % P.length], a), cr = cross(d, e); if (Math.abs(cr) < 1e-9) return; const t = cross(sub(a, p), e) / cr, s = cross(sub(a, p), d) / cr; if (t > 0 && t < m && s > -1e-9 && s < 1 + 1e-9) m = t; });
+    }
+    return m;
+  }
+  const solids = (floor) => [...G.wallOutlines(floor).values()].flat().concat((floor.items || []).filter((i) => i.type === 'mass' && i.pts.length > 2).map((i) => i.pts));
+  /* The tunnel a stretch a → b runs through, felt out to both sides in a few places: { shift: how far its middle lies to the
+   * right, w: how wide it is (in whole half g) }, or null in the open (nothing within 9g across). */
+  E.tunnelAt = (floor, a, b, shapes = solids(floor)) => {
+    const d = sub(b, a); if (len(d) < 1e-6) return null;
+    const n = rnorm(unit(d)), found = [0.2, 0.35, 0.5, 0.65, 0.8].map((k) => { const p = add(a, mul(d, k)), r = reach(p, n, shapes), l = reach(p, mul(n, -1), shapes); return { shift: (r - l) / 2, w: r + l, ok: r > 0 && l > 0 && r + l <= 9 }; }).filter((x) => x.ok).sort((x, y) => x.w - y.w);
+    if (!found.length) return null; const m = found[found.length >> 1]; return { shift: m.shift, w: Math.floor(m.w * 2 + 1e-6) / 2 };
+  };
+  // the roundest corners a current has room for
+  E.currentCorners = (pts) => pts.slice(2).map((_, i) => { const t = G.turnAt(pts, i + 1), room = Math.min(...[i, i + 1].map((k) => len(sub(pts[k + 1], pts[k])) / (k === 0 || k === pts.length - 2 ? 1 : 2))); return { R: [8, 4].find((R) => Math.abs(R * Math.tan(t / 2)) <= room + 1e-6) || 2 }; });
+  /* A current brought to the middle of the tunnel it runs through, as near as the half grid allows, as wide as the tunnel.
+   * only: one stretch. Returns { pts, widths }; in the open a stretch keeps its place and its width. */
+  E.centreCurrent = (floor, c, only = null) => {
+    const shapes = solids(floor), n = c.pts.length - 1, was = c.widths && c.widths.length ? c.widths : [6]; let pts = c.pts.map((p) => p.slice());
+    for (let i = 0; i < n; i++) if (only == null || i === only) { const t = E.tunnelAt(floor, pts[i], pts[i + 1], shapes); if (!t || Math.abs(t.shift) < 1e-6) continue; const r = E.dragStretch(pts, pts.slice(2).map(() => ({ R: 2 })), i, t.shift, 0.5); if (!r.added.length) pts = r.pts; }
+    const widths = pts.slice(1).map((p, i) => { const t = E.tunnelAt(floor, pts[i], p, shapes); return t ? t.w : was[Math.min(i, was.length - 1)]; });
+    return { pts, widths: widths.every((w) => w === widths[0]) ? [widths[0]] : widths };
+  };
+
+  // ------------------------------------------------------------------ black ground round a checkpoint
+  // the masses that lie against its ring
+  E.groundOf = (floor, cp) => (floor.items || []).filter((it) => it.type === 'mass' && it.pts.filter((p) => Math.abs(len(sub(p, [cp.x, cp.y])) - (cp.d || 12) / 2 - 1) < 0.02).length > 4);
+  /* Black from the edges of the level up to the ring, on all sides but the one its tunnel arrives from: two masses that meet
+   * behind the chamber. Returns { left, right } (points) or { why }. */
+  E.groundRound = (box, cp) => {
+    const es = cp.entries || []; if (es.length !== 1) return { why: 'it needs one opening' };
+    const r = (cp.d || 12) / 2, R = r + 1, T = r - 0.55, a = es[0] * Math.PI / 180, u = [Math.cos(a), Math.sin(a)], n = rnorm(u), c = [cp.x, cp.y], at = (s, t) => add(c, add(mul(u, s), mul(n, t)));
+    if (T >= Math.sqrt(R * R - (cp.entry || 3) * (cp.entry || 3) / 4)) return { why: 'its opening is too narrow' };
+    for (const p of [at(-R, 0), at(0, R), at(0, -R), at(T, 0)]) if (p[0] < box[0] || p[1] < box[1] || p[0] > box[2] || p[1] > box[3]) return { why: 'the chamber is too near the edge of the level' };
+    const clip = (P, g) => P.flatMap((p, i) => { const q = P[(i + 1) % P.length], x = g(p), y = g(q); return (x >= 0 ? [p] : []).concat(x * y < 0 ? [add(p, mul(sub(q, p), x / (x - y)))] : []); });
+    const piece = (k, lap) => {                                  // lap: a little over the middle line, so no seam shows
+      const off = (p) => dot(sub(p, c), n) * k + lap, P = clip(clip([[box[0], box[1]], [box[2], box[1]], [box[2], box[3]], [box[0], box[3]]], off), (p) => T - dot(sub(p, c), u));
+      const i = P.reduce((m, p, j) => (len(sub(p, at(T, -k * lap))) < len(sub(P[m], at(T, -k * lap))) ? j : m), 0), Q = P.slice(i + 1).concat(P.slice(0, i));
+      const f0 = Math.acos(T / R), arc = Array.from({ length: 21 }, (_, j) => { const f = f0 + (Math.PI - f0) * j / 20; return at(R * Math.cos(f), k * R * Math.sin(f)); }); if (lap) arc.push(at(-R, -k * lap));
+      return (Math.abs(off(Q[0])) < 1e-6 ? Q.concat(arc) : Q.concat(arc.reverse())).map((p) => p.map((x) => Math.round(x * 1000) / 1000));
+    };
+    return { left: piece(-1, 0), right: piece(1, 0.5) };
+  };
+
   // make one wall of two that meet at an end. Returns { wall } (keeping a's id) or { why }
   E.joinWalls = (a, ea, b, eb) => {
     const A = ea ? a : G.reverseWall(a), B = eb ? G.reverseWall(b) : b;
