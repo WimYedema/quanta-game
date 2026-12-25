@@ -81,6 +81,8 @@
     for (let k = 0; k < n; k++) { const a = k * 2 * Math.PI / n, w = Math.PI / n * 0.9, tw = lean * 0.5, P = (rr, aa) => `${f(it.x + rr * Math.cos(aa))},${f(it.y + rr * Math.sin(aa))}`; t += `<path d="M${P(r, a)} L${P(r, a + w)} L${P(ri, a + w + tw)} L${P(ri, a + tw)} Z" fill="${K.ink}"/>`; }
     return t + `<circle cx="${it.x}" cy="${it.y}" r="${f(ri)}" fill="${K.ink}"/>`;
   }
+  // a current standing still: its scanlines, one every 18g
+  function currentSvg(c) { const L = G.currentLine(c); let t = ''; for (let s = 6; s < G.plLen(L); s += 18) { const [a, b] = G.currentBar(c, L, s); t += `<path d="M${f(a[0])},${f(a[1])} L${f(b[0])},${f(b[1])}" stroke="${K.ink}" stroke-width="0.14"/>`; } return t; }
   const captionColour = (it) => (it.banner === 'colour' || it.banner === 'black' ? K.paper : K.ink);
   /* The count round a checkpoint: a blank circle for each of n particles, from one side of the entry round to the other. → [[x, y, r], …] */
   function halo(it, n) {
@@ -103,12 +105,12 @@
     for (const [w, shapes] of G.wallOutlines(floor)) t += wrap(w, shapes.map((P) => `<path d="${path(P)}" fill="${K.ink}"/>`).join(''), opts);
     for (const fl of floor.flows || []) if (fl.pts.length > 1) t += wrap(fl, flowSvg(fl, floor.walls || [], items, opts.pulses === undefined ? 0 : opts.pulses), opts);
     for (const it of items.filter((i) => i.type !== 'checkpoint' && i.type !== 'mass' && i.type !== 'poster' && !(opts.play && ['start', 'end'].includes(i.type)))) if (ITEM[it.type]) t += wrap(it, ITEM[it.type](opts.play && it.type === 'text' ? Object.assign({}, it, { noCaption: true }) : it.type === 'grate' ? Object.assign({}, it, { bridge: G.grateBridge(it, floor.flows || []) }) : it.type === 'via' && (floor.flows || []).some((f) => G.flowEnds(f).some((p) => Math.hypot(p[0] - it.x, p[1] - it.y) < 1)) ? Object.assign({}, it, { fed: true }) : it), opts);
-    if (!opts.play) for (const c of floor.currents || []) { const L = G.currentLine(c); for (let s = 6; s < G.plLen(L); s += 18) { const [a, b] = G.currentBar(c, L, s); t += `<path d="M${f(a[0])},${f(a[1])} L${f(b[0])},${f(b[1])}" stroke="${K.ink}" stroke-width="0.14"/>`; } }      // in the game they move: game.js draws them
+    if (!opts.play) for (const c of floor.currents || []) if (c.pts.length > 1) t += wrap(c, currentSvg(c), opts);      // in the game they move: game.js draws them
     for (const m of opts.marks || []) t += `<circle cx="${f(m.at[0])}" cy="${f(m.at[1])}" r="1.2" fill="none" stroke="${m.level === 'error' ? '#D6331E' : '#C08A00'}" stroke-width="0.18"/>`;
     return t;
   }
   const wrap = (o, inner, opts) => `<g data-id="${o.id}"${opts.sel === o.id ? ' class="sel"' : ''}>${inner}</g>`;
 
-  G.render = { floorSvg, grid, path, line, ITEM, halo, captionColour };
+  G.render = { floorSvg, grid, path, line, ITEM, currentSvg, halo, captionColour };
   if (typeof module !== 'undefined' && module.exports) module.exports = G;
 })(typeof window !== 'undefined' ? window : globalThis);

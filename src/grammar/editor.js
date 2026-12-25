@@ -29,25 +29,31 @@
   // ------------------------------------------------------------------ tools
   const TOOLS = [
     ['select', 'Select', 'V'], ['hand', 'Pan', 'H'], null,
-    ['wall', 'Wall', 'W'], ['flow', 'Flow', 'F'], ['mass', 'Mass', 'M'], null,
+    ['wall', 'Wall', 'W'], ['flow', 'Flow', 'F'], ['current', 'Current', 'C'], ['mass', 'Mass', 'M'], null,
     ['pipe', 'Pipe', 'P'], ['drain', 'Drain', 'D'], ['source', 'Source', 'S'], ['via', 'Via', 'I'], ['grate', 'Grate', 'G'], null,
     ['observer', 'Eye', 'O'], ['emitter', 'Third', 'E'], ['checkpoint', 'Check', 'K'], null,
-    ['stone', 'Stone', 'T'], ['cargo', 'Cargo', 'A'], ['core', 'Core', 'R'], ['start', 'Start', 'B'], ['end', 'End', 'N'], ['poster', 'Poster', 'U'], ['text', 'Text', 'X'],
+    ['stone', 'Stone', 'T'], ['cargo', 'Cargo', 'A'], ['core', 'Core', 'R'], ['start', 'Start', 'B'], ['end', 'End', 'N'], null,
+    ['slogan', 'Slogan', 'L'], ['poster', 'Poster', 'U'], ['text', 'Text', 'X'],
   ];
   const HINTS = {
-    select: 'Drag a part of a wall or flow to move that part; its cross handle (or Shift-drag) moves all of it. Drag a round end to make it longer or shorter. Double-click a part to add a point; Delete removes the picked point, or the selection. Alt: no snapping, and connected walls stay behind.',
+    select: 'Drag a part of a wall, flow or current to move that part; its cross handle (or Shift-drag) moves all of it. Drag a round end to make it longer or shorter. Double-click a part to add a point; Delete removes the picked point, or the selection. Alt: no snapping, and connected walls stay behind.',
     hand: 'Drag to pan. Pinch (or Ctrl+wheel) zooms.',
     wall: 'Click to add points: walls run at 0°, 45° or 90° on the grid. Start on the end of a wall to carry that wall on; reaching another wall or a checkpoint opening connects and finishes (hold Alt not to snap). Enter or double-click finishes, Esc cancels. The back goes on the side set in the panel.',
     flow: 'Click to add points along a wall: a straight stretch snaps to a ⅓g gap from the wall or grate beside it, and its end to a grate\'s end or a drain (hold Alt not to). Widths step at 90° bends by themselves. Enter or double-click finishes.',
     grate: 'Click on a straight stretch of wall: the grate takes its direction and weight (hold Alt to place freely).',
     observer: 'Click on the face of a wall: the eye looks away from it (hold Alt to place freely).',
     end: 'Where the level ends, for testing: the side panel then says whether Start reaches it. One per level.',
-    mass: 'Click the corners of a black mass. Enter finishes.',
+    current: 'Click along the middle of a tunnel, the way the swarm should be carried: each part settles in the middle and takes the tunnel\'s width (hold Alt not to). Begin behind the Start, end inside the last chamber. Enter or double-click finishes.',
+    mass: 'Click the corners of a black mass; Enter finishes. With Select, drag its corners, double-click its edge to add one, Delete removes the picked one. For the black round a chamber, select the chamber: its panel has a button.',
+    slogan: 'A large word in a banner: click where its top left goes, on open ground. Choose the word, whose voice it is and the kind of banner in the panel.',
+    poster: 'A halftone picture of a charge, on open ground: click where its middle goes.',
+    text: 'The third\'s small writing, or a hint on the tunnel\'s floor. For a large word, use Slogan.',
   };
   const ITEM_DEFAULTS = {
     pipe: { d: 2 }, drain: { d: 3, colour: 'M' }, source: { d: 3, colour: 'P' }, via: { to: 'F2', hidden: false },
     grate: { dir: 'h', len: 4, depth: 1, lean: 1, colour: 'M' }, observer: { dir: 90, sweep: 120, reach: 6 }, emitter: {}, checkpoint: { d: 12, entries: [180] },
-    stone: {}, cargo: { charge: 'P' }, core: {}, start: {}, end: {}, text: { text: 'KA RE · SU', size: 2, colour: 'X' }, poster: { charge: 'P', size: 10 },
+    stone: {}, cargo: { charge: 'P' }, core: {}, start: {}, end: {}, text: { text: 'KA RE · SU', size: 2, colour: 'X' },
+    slogan: { type: 'text', text: 'SU I TI', caption: 'SWITCH', size: 6, colour: 'P', down: true, bold: true, banner: 'colour' }, poster: { charge: 'P', size: 10 },
   };
   function buildTools() {
     const nav = $('tools'); nav.innerHTML = '';
@@ -167,27 +173,32 @@
     return null;
   }
   // an element's fields when it is put at p: grates and observers go onto walls
-  function placeItem(it, p) {
+  function placeItem(it, p, at0 = false) {
     if (!noSnap && it.type === 'grate') { const g = E.grateOn(floor(), p, it.len || 4); if (g) return Object.assign({ on: g.id }, g.set); }
     if (!noSnap && it.type === 'observer') { const o = E.observerOn(floor(), p); if (o) { const off = Math.abs((((it.dir != null ? it.dir : 90) - o.dir) % 360 + 540) % 360 - 180); return Object.assign({ on: o.id, x: o.x, y: o.y }, off < 90 && drag ? {} : { dir: o.dir }); } }
-    const q = snapTo(p, 0.5); return { x: q[0], y: q[1] };
+    const q = snapTo(p, 0.5); return { x: q[0], y: q[1] + (at0 && it.banner ? Math.round(1.24 * it.size * 2) / 2 : 0) };      // a banner hangs from the point you click
   }
 
   // ------------------------------------------------------------------ hit testing
   function hit(p) {
     const fl = floor(), tol = Math.max(0.5, Math.min(1, 7 / view.s)), outlines = G.wallOutlines(fl);
-    for (const it of (fl.items || []).slice().reverse()) {
-      if (it.type === 'mass') { if (it.pts && G.inside(p, it.pts)) return { kind: 'item', id: it.id }; continue; }
-      const r = it.type === 'checkpoint' ? (it.d || 12) / 2 + 2 : it.type === 'grate' ? 0 : it.type === 'end' ? 2 : it.type === 'poster' ? (it.size || 10) * 0.4 : 1.2;
+    const items = (fl.items || []).slice().reverse(), ground = (it) => it.type === 'mass' || it.type === 'poster';
+    for (const it of items) {
+      if (ground(it)) continue;
+      if (it.type === 'text') { if (G.inside(p, G.script.box(it))) return { kind: 'item', id: it.id }; continue; }
+      const r = it.type === 'checkpoint' ? (it.d || 12) / 2 + 2 : it.type === 'grate' ? 0 : it.type === 'end' ? 2 : 1.2;
       if (it.type === 'grate') { const L = it.len || 4, h = it.depth || 1, v = it.dir === 'v'; const x0 = v ? it.x : it.x, y0 = v ? it.y : it.y - h, w = v ? h : L, hh = v ? L : h; if (p[0] >= x0 - 0.3 && p[0] <= x0 + w + 0.3 && p[1] >= y0 - 0.3 && p[1] <= y0 + hh + 0.3) return { kind: 'item', id: it.id }; continue; }
       const d = Math.hypot(p[0] - it.x, p[1] - it.y);
       if (it.type === 'checkpoint' ? Math.abs(d - (it.d || 12) / 2 - 1) < 1.2 : d < r) return { kind: 'item', id: it.id };
     }
     for (const f of (fl.flows || []).slice().reverse()) if (f.pts.length > 1 && (G.inside(p, G.flowShape(f)) || G.distToPolyline(p, f.pts) < tol)) return { kind: 'flow', id: f.id };
     for (const w of (fl.walls || []).slice().reverse()) if (w.pts.length > 1 && (outlines.get(w).some((P) => G.inside(p, P)) || G.distToPolyline(p, w.pts) < tol)) return { kind: 'wall', id: w.id };
+    for (const c of (fl.currents || []).slice().reverse()) if (c.pts.length > 1 && G.distToPolyline(p, G.currentLine(c)) < tol) return { kind: 'current', id: c.id };
+    for (const it of items) if (it.type === 'mass' && it.pts && G.inside(p, it.pts)) return { kind: 'item', id: it.id };        // the ground lies under everything
+    for (const it of items) if (it.type === 'poster' && Math.hypot(p[0] - it.x, p[1] - it.y) < (it.size || 10) * 0.5) return { kind: 'item', id: it.id };
     return null;
   }
-  const isLine = (q) => q.kind === 'wall' || q.kind === 'flow';      // edited part by part; a mass moves as a whole
+  const isLine = (q) => q.kind === 'wall' || q.kind === 'flow' || q.kind === 'current';      // edited part by part; a mass moves as a whole
   // the stretch of a polyline nearest to p
   function stretchAt(pts, p) { let b = 0, bd = Infinity; for (let i = 0; i < pts.length - 1; i++) { const d = G.distToPolyline(p, [pts[i], pts[i + 1]]); if (d < bd - 1e-9) { bd = d; b = i; } } return b; }
   // the cross handle that moves a whole wall or flow: off the middle of its longest stretch, on the open side
@@ -196,7 +207,7 @@
     const a = o.pts[k], b = o.pts[k + 1], n = G.v.mul(G.v.rnorm(G.v.unit(G.v.sub(b, a))), -(o.side || 1));
     return G.v.add(G.v.mul(G.v.add(a, b), 0.5), G.v.mul(n, 20 / view.s));
   }
-  const findObj = (s) => { if (!s) return null; const fl = floor(); return (s.kind === 'wall' ? fl.walls : s.kind === 'flow' ? fl.flows : fl.items).find((o) => o.id === s.id) || null; };
+  const findObj = (s) => { if (!s) return null; const fl = floor(); return (s.kind === 'wall' ? fl.walls : s.kind === 'flow' ? fl.flows : s.kind === 'current' ? fl.currents || [] : fl.items).find((o) => o.id === s.id) || null; };
 
   // ------------------------------------------------------------------ drawing
   function render() {
@@ -206,26 +217,32 @@
     const box = level.box || [0, 0, 32.5, 70];
     let t = G.render.floorSvg(floor(), { box, below: showBelow ? level.floors[fi + 1] : null, sel: sel && sel.id, marks: findings });
     t += `<rect x="${box[0]}" y="${box[1]}" width="${box[2] - box[0]}" height="${box[3] - box[1]}" fill="none" stroke="${C.COL.ink}" stroke-width="${2 / view.s}"/>`;
+    for (const c of floor().currents || []) if (c.pts.length > 1) {          // a current's middle line, so you can see where it runs and take hold of it
+      const L = G.currentLine(c), n = G.plLen(L), e = G.plAt(L, n), d = G.v.unit(G.v.sub(e, G.plAt(L, Math.max(0, n - 0.5)))), q = G.v.rnorm(d), k = 7 / view.s, P = (s) => G.v.add(G.v.sub(e, G.v.mul(d, k)), G.v.mul(q, s * k * 0.7));
+      t += `<path d="${G.render.line(L)} ${G.render.line([P(-1), e, P(1)])}" fill="none" stroke="${C.COL.ink}" stroke-width="${1 / view.s}" opacity="0.45"/>`;
+    }
+    if (!sel && level.play) for (const k of level.play.shots || []) t += `<path d="M${box[0] - 10 / view.s},${k.y} H${box[0]}" stroke="${C.COL.ink}" stroke-width="${2 / view.s}"/><text x="${box[0] - 13 / view.s}" y="${k.y + 4 / view.s}" text-anchor="end" font-family="Archivo, sans-serif" font-weight="600" font-size="${11 / view.s}" fill="${C.COL.ink}">${k.zoom || 1}×</text>`;
     const o = findObj(sel);
     if (o && o.pts) {                                            // handles on the selected polyline
-      const px = 1 / view.s, open = isLine(sel), V = C.COL.system;
+      const px = 1 / view.s, open = isLine(sel), V = C.COL.system, b = (o.pts.length > 14 ? 3 : 4.5) * px;
       t += `<path d="${G.render.line(o.pts)}" fill="none" stroke="${V}" stroke-width="${1.5 * px}" stroke-dasharray="${4 * px} ${3 * px}"/>`;
       const part = drag && drag.seg != null ? drag.seg : !drag && over && over.seg != null ? over.seg : null;      // the part a drag would move
       if (open && part != null && o.pts[part + 1]) t += `<path d="${G.render.line([o.pts[part], o.pts[part + 1]])}" fill="none" stroke="${V}" stroke-width="${4 * px}" opacity="0.75"/>`;
       o.pts.forEach((p, i) => {
         const fill = sel.vertex === i ? V : C.COL.paper, st = `fill="${fill}" stroke="${V}" stroke-width="${1.5 * px}"`;
-        t += open && (i === 0 || i === o.pts.length - 1) ? `<circle cx="${p[0]}" cy="${p[1]}" r="${6 * px}" ${st}/>` : `<rect x="${p[0] - 4.5 * px}" y="${p[1] - 4.5 * px}" width="${9 * px}" height="${9 * px}" ${st}/>`;
+        t += open && (i === 0 || i === o.pts.length - 1) ? `<circle cx="${p[0]}" cy="${p[1]}" r="${6 * px}" ${st}/>` : `<rect x="${p[0] - b}" y="${p[1] - b}" width="${2 * b}" height="${2 * b}" ${st}/>`;
       });
       if (open) { const m = moveHandle(o), r = 9 * px, a = 5 * px; t += `<circle cx="${m[0]}" cy="${m[1]}" r="${r}" fill="${C.COL.paper}" stroke="${V}" stroke-width="${1.5 * px}"/><path d="M${m[0] - a},${m[1]} H${m[0] + a} M${m[0]},${m[1] - a} V${m[1] + a}" stroke="${V}" stroke-width="${2 * px}"/>`; }
     }
     if (route) t += routeSvg();
     let dot = hover;
     if (draft && draft.pts.length) {
-      const pts = !hover ? draft.pts : draft.kind === 'flow' ? flowSnapDraft(draft.pts.concat([hover]), draft.obj.side || 1) : draft.kind === 'wall' ? draft.next || draft.pts : draft.pts.concat([hover]);
+      const pts = !hover ? draft.pts : draft.kind === 'flow' ? flowSnapDraft(draft.pts.concat([hover]), draft.obj.side || 1) : draft.kind === 'wall' ? draft.next || draft.pts : draft.kind === 'current' ? currentDraft(draft.pts.concat([hover])) : draft.pts.concat([hover]);
       dot = hover && pts[pts.length - 1];
       if (pts.length > 1) {
         if (draft.kind === 'wall') { const w = draftWall(pts); if (w.pts.length > 1) t += `<g opacity="0.55">${G.wallOutlines({ walls: floor().walls.filter((x) => x.id !== w.id).concat([w]) }).get(w).map((P) => `<path d="${G.render.path(P)}" fill="${C.COL.ink}"/>`).join('')}</g>`; }
         if (draft.kind === 'flow') { const f = Object.assign({}, draft.obj, { pts, widths: autoWidths(pts), corners: cornersFor('flow', pts, draft.obj.corners), id: 'draft' }); t += `<path d="${G.render.path(G.flowShape(f))}" fill="${f.colour === 'M' ? C.COL.M : C.COL.P}" opacity="0.55"/>`; }
+        if (draft.kind === 'current') t += G.render.currentSvg(currentFrom(pts));
         if (draft.kind === 'mass') t += `<path d="${G.render.path(pts)}" fill="${C.COL.ink}" opacity="0.4"/>`;
       }
       t += `<path d="${G.render.line(pts)}" fill="none" stroke="${C.COL.system}" stroke-width="${1.5 / view.s}"/>`;
@@ -235,6 +252,7 @@
       const it = Object.assign({ type: tool }, ITEM_DEFAULTS[tool]), at = placeItem(it, hoverRaw || hover); Object.assign(it, at); dot = [it.x, it.y];
       if (at.on) t += `<g opacity="0.55">${G.render.ITEM[tool](it)}</g>`;
     }
+    if (hover && (tool === 'slogan' || tool === 'poster')) { const it = Object.assign({ type: tool }, ITEM_DEFAULTS[tool]); Object.assign(it, placeItem(it, hover, true)); if (!o || o.x !== it.x || o.y !== it.y) t += `<g opacity="0.45">${G.render.ITEM[it.type](it)}</g>`; }
     if (target) t += `<circle cx="${target.p[0]}" cy="${target.p[1]}" r="${9 / view.s}" fill="none" stroke="${C.COL.system}" stroke-width="${2.5 / view.s}"/>`;
     if (hover && tool !== 'select' && tool !== 'hand') t += `<circle cx="${dot[0]}" cy="${dot[1]}" r="${3 / view.s}" fill="${C.COL.system}"/>`;
     svg.innerHTML = t;
@@ -259,7 +277,7 @@
     for (const b of route.blocks) line('f ' + (b.razor ? 'warn' : 'error'), `${level.floors[b.floor].id}: ${b.ref ? (b.razor ? 'razor wall ' : 'blocked by ') + b.ref : 'here'}`, () => { fi = b.floor; sel = selFor(b.ref); centre(b.at); render(); });
     line('ok', 'Looks at space only: 1g wide, ignoring charge and observers.');
   }
-  const selFor = (id) => { const k = ['walls', 'flows', 'items'].find((q) => floor()[q].some((x) => x.id === id)); return k ? { kind: { walls: 'wall', flows: 'flow', items: 'item' }[k], id } : null; };
+  const selFor = (id) => { const k = ['walls', 'flows', 'currents', 'items'].find((q) => (floor()[q] || []).some((x) => x.id === id)); return k ? { kind: { walls: 'wall', flows: 'flow', currents: 'current', items: 'item' }[k], id } : null; };
 
   function renderFloors() {
     const el = $('floors'); el.innerHTML = '';
@@ -321,7 +339,7 @@
       game.levelProps(props);
       return;
     }
-    const head = { wall: 'Wall', flow: 'Flow' }[sel.kind] || o.type;
+    const head = { wall: 'Wall', flow: 'Flow', current: 'Current' }[sel.kind] || o.type;
     props.append(el('h3', { textContent: head + ' · ' + o.id }));
     if (sel.kind === 'wall') {
       props.append(fieldSel(o, 'weight', 'Weight', [['razor', 'razor (tunnelling)'], ['thin', 'thin'], ['std', 'standard'], ['heavy', 'heavy']], 'std'));
@@ -349,6 +367,20 @@
         if (c) { const pair = { v: (c.inner || 'R') + (c.outer || 'S') }; box.append(fieldSel(pair, 'v', 'Bend after', PAIRS_FLOW, 'RS', (v) => { c.inner = v[0]; c.outer = v[1]; })); box.append(fieldSel(c, 'R', 'Radius', [[2, '2g'], [4, '4g'], [8, '8g']], 2)); }
         props.append(box);
       });
+    } else if (sel.kind === 'current') {
+      const ws = o.widths && o.widths.length ? o.widths : [6];
+      props.append(el('p', { className: 'muted', textContent: 'It carries the swarm, whatever its charge, toward the arrow. A swarm that lies behind its first point is not carried.' }));
+      props.append(el('div', { className: 'row' }, [el('button', { textContent: 'To the middle of the tunnel', title: 'After you moved the walls: its place and width follow the tunnel again', on: { click: () => { const r = E.centreCurrent(floor(), o); if (JSON.stringify([r.pts, r.widths]) === JSON.stringify([o.pts, ws])) { say('It runs in the middle already, as near as the half grid allows.'); render(); return; } commit(); Object.assign(o, r); changed(); } } }), el('button', { textContent: 'Reverse', on: { click: () => { commit(); o.pts.reverse(); if (o.corners) o.corners.reverse(); if (o.widths) o.widths.reverse(); changed(); } } })]));
+      props.append(fieldNum({ get v() { return o.glide || 8; }, set v(x) { if (x > 0) o.glide = x; else delete o.glide; } }, 'v', 'Keeps a slow swarm at (g/s)', 8, 1));
+      const width = (i, label) => fieldNum({ get v() { return ws[i]; }, set v(x) { if (x > 0) { ws[i] = x; o.widths = ws; } } }, 'v', label, 6);
+      if (ws.length === 1) props.append(width(0, 'Width (g)'));
+      o.pts.slice(1).forEach((_, i) => {
+        const c = i < o.pts.length - 2 && ((o.corners || [])[i] || { R: 8 }); if (ws.length === 1 && !c) return;
+        const box = el('div', { className: 'corner' }, [el('div', { className: 'muted', textContent: ws.length === 1 ? `Corner ${i + 1}` : `Part ${i + 1}` })]);
+        if (ws.length > 1) box.append(width(Math.min(i, ws.length - 1), 'Width (g)'));
+        if (c) box.append(fieldSel({ R: c.R }, 'R', 'Radius', [[2, '2g'], [4, '4g'], [8, '8g']], 8, (R) => { o.corners = o.pts.slice(2).map((__, k) => (o.corners || [])[k] || { R: 8 }); o.corners[i].R = R; }));
+        props.append(box);
+      });
     } else {
       const t = o.type;
       if (t === 'cargo' || t === 'poster') props.append(fieldSel(o, 'charge', 'Charge', [['P', 'Plus'], ['M', 'Minus']], 'P'));
@@ -358,8 +390,10 @@
       if (t === 'via') { props.append(fieldText(o, 'to', 'To floor')); props.append(fieldBool(o, 'hidden', 'Unmarked (an escape)')); }
       if (t === 'grate') { props.append(fieldSel(o, 'dir', 'Runs', [['h', 'horizontally'], ['v', 'vertically']], 'h')); props.append(fieldNum(o, 'len', 'Length (g)', 4, 1)); props.append(fieldNum(o, 'depth', 'Depth (wall weight)', 1, 1)); props.append(fieldSel(o, 'lean', 'Teeth lean', [[1, '/ drain: into the wall'], [-1, '\\ source: out of the wall']], 1)); }
       if (t === 'observer') { props.append(fieldNum(o, 'dir', 'Looks (°, 90 = down)', 90, 15)); props.append(fieldNum(o, 'sweep', 'Sweep (°)', 120, 15)); props.append(fieldNum(o, 'reach', 'Ray length (g)', 6, 0.5)); }
-      if (t === 'checkpoint') { props.append(fieldNum(o, 'entry', 'Entry width (g)', 3, 1), el('label', {}, ['Count who arrives, round it', el('input', { type: 'checkbox', checked: !!o.count, on: { change: (e) => { commit(); o.count = e.target.checked || undefined; changed(); } } })])); const e = { v: (o.entries || [180]).join(',') }; const i = el('input', { type: 'text', value: e.v }); i.addEventListener('change', () => { commit(); o.entries = i.value.split(',').map((x) => parseFloat(x)).filter((x) => !isNaN(x)); changed(); }); props.append(el('label', {}, ['Entries (° list)', i])); }
-      if (t === 'text') { props.append(fieldText(o, 'text', 'Syllables')); props.append(fieldText(o, 'caption', 'In English, under it')); props.append(fieldNum(o, 'size', 'Size (g)', 2, 0.25)); for (const [k, label] of [['down', 'One under the other'], ['bold', 'Heavy, for a poster']]) props.append(el('label', {}, [label, el('input', { type: 'checkbox', checked: !!o[k], on: { change: (e) => { commit(); o[k] = e.target.checked || undefined; changed(); } } })])); props.append(fieldSel(o, 'banner', 'Banner', [['', 'none'], ['colour', 'in its colour'], ['frame', 'thin border'], ['black', 'black']], '')); props.append(fieldSel(o, 'colour', 'Voice', [['X', 'graffiti (grey)'], ['P', 'Plus'], ['M', 'Minus'], ['T', 'the third']], 'X')); }
+      if (t === 'checkpoint') { props.append(fieldNum(o, 'entry', 'Entry width (g)', 3, 1), el('label', {}, ['Count who arrives, round it', el('input', { type: 'checkbox', checked: !!o.count, on: { change: (e) => { commit(); o.count = e.target.checked || undefined; changed(); } } })])); const e = { v: (o.entries || [180]).join(',') }; const i = el('input', { type: 'text', value: e.v }); i.addEventListener('change', () => { commit(); o.entries = i.value.split(',').map((x) => parseFloat(x)).filter((x) => !isNaN(x)); changed(); }); props.append(el('label', {}, ['Entries (° list)', i]));
+        const old = E.groundOf(floor(), o); props.append(el('div', { className: 'row' }, [el('button', { textContent: old.length ? 'Fit the black round it again' : 'Black ground round it', title: 'Black from the edges of the level up to the chamber, open where the tunnel arrives', on: { click: () => blackRound(o) } })])); }
+      if (t === 'mass') props.append(el('p', { className: 'muted', textContent: 'A solid wall to the swarm. Drag a corner to move it, double-click the edge to add one; Delete removes the picked corner.' }));
+      if (t === 'text') { const W = G.script.WORDS, k = W.findIndex((w) => w[0] === o.text && w[1] === o.caption); props.append(fieldSel({ w: k }, 'w', 'Word', [[-1, 'your own'], ...W.map((w, i) => [i, w[1]])], -1, (i) => { if (W[i]) [o.text, o.caption] = W[i]; })); props.append(fieldText(o, 'text', 'Syllables')); props.append(fieldText(o, 'caption', 'In English, under it')); props.append(fieldNum(o, 'size', 'Size (g)', 2, 0.25)); props.append(fieldNum({ get v() { return o.turn || 0; }, set v(x) { if (x) o.turn = x; else delete o.turn; } }, 'v', 'Turned (°, 45 in a slanted tunnel)', 0, 45)); for (const [k, label] of [['down', 'One under the other'], ['bold', 'Heavy, for a poster']]) props.append(el('label', {}, [label, el('input', { type: 'checkbox', checked: !!o[k], on: { change: (e) => { commit(); o[k] = e.target.checked || undefined; changed(); } } })])); props.append(fieldSel(o, 'banner', 'Banner', [['', 'none'], ['colour', 'in its colour'], ['frame', 'thin border'], ['black', 'black']], '')); props.append(fieldSel(o, 'colour', 'Voice', [['X', 'graffiti (grey)'], ['P', 'Plus'], ['M', 'Minus'], ['T', 'the third']], 'X')); }
       if (o.x != null) props.append(el('div', { className: 'muted', textContent: `at ${o.x}, ${o.y} g` }));
     }
     props.append(el('div', { className: 'row' }, [el('button', { textContent: 'Delete', on: { click: del } })]));
@@ -368,8 +402,18 @@
   // ------------------------------------------------------------------ building walls and flows
   function cornersFor(kind, pts, have = []) {
     const out = [];
-    for (let i = 1; i < pts.length - 1; i++) out.push(have[i - 1] || (kind === 'wall' ? { R: 2, face: 'R', back: 'S' } : { R: 2, inner: 'R', outer: 'S' }));
+    for (let i = 1; i < pts.length - 1; i++) out.push(have[i - 1] || newCorner(kind));
     return out;
+  }
+  const newCorner = (kind) => (kind === 'wall' ? { R: 2, face: 'R', back: 'S' } : kind === 'current' ? { R: 4 } : { R: 2, inner: 'R', outer: 'S' });
+  // a current being drawn: its last part settles in the middle of the tunnel, sliding the corner before it along
+  const currentDraft = (pts) => (noSnap || pts.length < 2 ? pts : E.centreCurrent(floor(), { pts }, pts.length - 2).pts);
+  const currentFrom = (pts) => { const c = { pts, widths: noSnap ? [6] : E.centreCurrent(floor(), { pts }, -1).widths }; if (pts.length > 2) c.corners = E.currentCorners(pts); return c; };
+  // black ground round a checkpoint, in the place of what lies there
+  function blackRound(cp) {
+    const r = E.groundRound(level.box || [0, 0, 32.5, 70], cp); if (r.why) { say(`No black ground: ${r.why}.`); render(); return; }
+    commit(); const fl = floor(), old = E.groundOf(fl, cp), at = old.length ? fl.items.indexOf(old[0]) : fl.items.length;
+    fl.items.splice(at, 0, ...['left', 'right'].map((k, i) => ({ id: (old[i] || { id: uid('ground-' + k) }).id, type: 'mass', pts: r[k] }))); fl.items = fl.items.filter((x) => !old.includes(x)); changed();
   }
   // a flow's widths by the rule: one step at every 90° bend (wider then narrower), free at 45°
   function autoWidths(pts, first = 1) {
@@ -391,6 +435,7 @@
       const fl = floor();
       if (draft.kind === 'wall') fl.walls.push(draftWall(pts));
       if (draft.kind === 'flow') fl.flows.push(Object.assign(draft.obj, { pts, widths: autoWidths(pts), corners: cornersFor('flow', pts), conduit: pts.slice(1).map(() => 'both') }));
+      if (draft.kind === 'current') fl.currents = (fl.currents || []).concat([Object.assign(draft.obj, currentFrom(pts))]);
       if (draft.kind === 'mass') fl.items.push({ id: draft.obj.id, type: 'mass', pts });
       sel = { kind: draft.kind === 'mass' ? 'item' : draft.kind, id: draft.obj.id };
       draft = null; changed();
@@ -398,23 +443,26 @@
   }
   // take the picked point out of a wall or flow
   function delPoint(o, i) {
+    if (o.type === 'mass') { if (o.pts.length < 4) { say('A mass needs three corners. Press Delete again to remove all of it.'); sel.vertex = null; render(); return; } commit(); o.pts.splice(i, 1); sel.vertex = null; changed(); return; }
     const n = o.pts.length, r = E.removePoint(o.pts, i);
-    if (!r) { say(n < 3 ? 'A wall needs two points. Press Delete again to remove all of it.' : 'Without this point a part would run at a free angle. Drag a part beside it instead.'); if (n < 3) sel.vertex = null; render(); return; }
+    if (!r) { say(n < 3 ? 'It needs two points. Press Delete again to remove all of it.' : 'Without this point a part would run at a free angle. Drag a part beside it instead.'); if (n < 3) sel.vertex = null; render(); return; }
     commit(); const k = r.removed[0], c = Math.max(0, Math.min((o.corners || []).length - 1, k - 1)), s = Math.min(k, n - 2);
     o.pts = r.pts; if (o.corners) o.corners.splice(c, 1);
-    for (const key of ['widths', 'conduit']) if (o[key]) o[key].splice(s, 1);
+    for (const key of ['widths', 'conduit']) if (o[key] && o[key].length > 1) o[key].splice(s, 1);
     sel.vertex = null; changed();
   }
   // put a point in stretch i of a wall or flow
   function addPoint(kind, o, i, p) {
-    o.corners = cornersFor(kind, o.pts, o.corners); o.corners.splice(i, 0, kind === 'wall' ? { R: 2, face: 'R', back: 'S' } : { R: 2, inner: 'R', outer: 'S' });
+    o.corners = cornersFor(kind, o.pts, o.corners); o.corners.splice(i, 0, newCorner(kind));
+    if (kind === 'current' && o.widths && o.widths.length > 1) o.widths.splice(i, 0, o.widths[i]);
     if (kind === 'flow') { o.widths = G.flowWidths(o); o.widths.splice(i, 0, o.widths[i]); if (o.conduit) o.conduit.splice(i, 0, o.conduit[i] || 'both'); }
     o.pts.splice(i + 1, 0, p);
   }
   function del() {
-    if (sel && sel.vertex != null) { const o = findObj(sel); if (o && isLine(sel)) { delPoint(o, sel.vertex); return; } }
+    if (sel && sel.vertex != null) { const o = findObj(sel); if (o && o.pts) { delPoint(o, sel.vertex); return; } }
     const o = findObj(sel); if (!o) return; commit();
-    const fl = floor(); for (const k of ['walls', 'flows', 'items']) fl[k] = fl[k].filter((x) => x !== o);
+    const fl = floor(); for (const k of ['walls', 'flows', 'currents', 'items']) if (fl[k]) fl[k] = fl[k].filter((x) => x !== o);
+    if (fl.currents && !fl.currents.length) delete fl.currents;
     sel = null; changed();
   }
 
@@ -454,24 +502,28 @@
           const at = E.pointOn(g.obj.pts, p, sel.kind === 'flow' ? 1 / 3 : 0.5);
           if (at && Math.min(...g.obj.pts.map((q) => Math.hypot(q[0] - at.p[0], q[1] - at.p[1]))) > 0.4) { commit(); addPoint(sel.kind, g.obj, at.seg, at.p); sel.vertex = at.seg + 1; changed(); say('Point added. Drag the part on either side of it to make a jog, or drag the point itself.'); render(); lastTap = null; return; }
         }
+        if (dbl && kept && g.obj.type === 'mass') {                   // on the edge of a mass: a new corner
+          const ring = g.obj.pts.concat([g.obj.pts[0]]), at = G.distToPolyline(p, ring) < 12 / view.s && E.pointOn(ring, p, 0.5);
+          if (at) { commit(); g.obj.pts.splice(at.seg + 1, 0, at.p); sel.vertex = at.seg + 1; changed(); say('Corner added. Drag it where you want it.'); render(); lastTap = null; return; }
+        }
         drag = pl && !ev.shiftKey && g.seg != null ? { seg: g.seg, seg0: g.seg } : { move: g.obj }; drag.obj = g.obj;
       } else { sel = null; render(); return; }
       Object.assign(drag, { from: p, orig: JSON.parse(JSON.stringify(drag.obj)), before, f0, cursor: g.cursor });
       render(); return;
     }
-    if (tool === 'wall' || tool === 'flow' || tool === 'mass') {
+    if (tool === 'wall' || tool === 'flow' || tool === 'current' || tool === 'mass') {
       if (tool === 'wall') { wallClick(p, ev.detail >= 2); return; }
       const q = tool === 'flow' ? 1 / 3 : 0.5;
-      let pt = draft && draft.pts.length && tool === 'flow' ? constrain(draft.pts[draft.pts.length - 1], p, q) : snapTo(p, q);
-      if (!draft) draft = { kind: tool, pts: [], obj: tool === 'flow' ? { id: uid('f'), colour: 'P', side: 1 } : { id: uid('m') } };
+      let pt = draft && draft.pts.length && tool !== 'mass' ? constrain(draft.pts[draft.pts.length - 1], p, q) : snapTo(p, q);
+      if (!draft) draft = { kind: tool, pts: [], obj: tool === 'flow' ? { id: uid('f'), colour: 'P', side: 1 } : { id: uid(tool === 'mass' ? 'm' : 'current') } };
       const last = draft.pts[draft.pts.length - 1];
       if (last && Math.hypot(last[0] - pt[0], last[1] - pt[1]) < 1e-6) { if (ev.detail >= 2) finishDraft(); return; }
-      if (draft.kind === 'flow') draft.pts = flowSnapDraft(draft.pts.concat([pt]), draft.obj.side || 1); else draft.pts.push(pt);
+      if (draft.kind === 'flow') draft.pts = flowSnapDraft(draft.pts.concat([pt]), draft.obj.side || 1); else if (draft.kind === 'current') draft.pts = currentDraft(draft.pts.concat([pt])); else draft.pts.push(pt);
       if (ev.detail >= 2) finishDraft(); else render();
       return;
     }
     if (ITEM_DEFAULTS[tool]) {                                  // place an element
-      commit(); const it = Object.assign({ id: uid(tool), type: tool, x: 0, y: 0 }, JSON.parse(JSON.stringify(ITEM_DEFAULTS[tool]))), at = placeItem(it, p); delete at.on; Object.assign(it, at);
+      commit(); const it = Object.assign({ id: uid(tool), type: tool, x: 0, y: 0 }, JSON.parse(JSON.stringify(ITEM_DEFAULTS[tool]))), at = placeItem(it, p, true); delete at.on; Object.assign(it, at);
       if (tool === 'start' || tool === 'end') for (const f of level.floors) f.items = f.items.filter((x) => x.type !== tool);   // one per level
       floor().items.push(it); sel = { kind: 'item', id: it.id }; changed();
     }
@@ -502,7 +554,7 @@
       if (isLine(sel)) { const m = moveHandle(o); if (Math.hypot(m[0] - p[0], m[1] - p[1]) < Math.max(r, 11 / view.s)) return { sel, obj: o, cursor: 'move' }; }
     }
     // the selected wall or flow keeps hold where it overlaps another
-    const mine = o && isLine(sel) && (G.distToPolyline(p, o.pts) < Math.min(r, 0.7) || G.inside(p, sel.kind === 'wall' ? G.wallShape(o) : G.flowShape(o))), h = mine ? { kind: sel.kind, id: sel.id } : hit(p), ob = findObj(h);
+    const mine = o && isLine(sel) && (G.distToPolyline(p, o.pts) < Math.min(r, 0.7) || (sel.kind !== 'current' && G.inside(p, sel.kind === 'wall' ? G.wallShape(o) : G.flowShape(o)))), h = mine ? { kind: sel.kind, id: sel.id } : hit(p), ob = findObj(h);
     if (!ob) return null;
     if (!isLine(h)) return { sel: h, obj: ob, cursor: 'move' };
     const seg = stretchAt(ob.pts, p), d = G.v.unit(G.v.sub(ob.pts[seg + 1], ob.pts[seg]));
@@ -516,6 +568,9 @@
     if (kind === 'flow' && !noSnap && Math.abs(t) > 0.05) {              // a flow's part settles a gap from the wall beside it
       const w = G.flowWidths(O)[i], mv = G.v.mul(n, t), s = G.flowSnapAcross({ a: G.v.add(O.pts[i], mv), b: G.v.add(O.pts[i + 1], mv), side: O.side || 1, w }, G.guides(floor()));
       if (s) { const r2 = E.moveStretch(O.pts, O.corners, i, t + s.shift * (Math.abs(n[0]) > 0.5 ? n[0] : n[1])); if (r2) r = r2; }
+    }
+    if (kind === 'current' && !noSnap && Math.abs(t) > 0.05) {           // a current's part settles in the middle of the tunnel
+      const mv = G.v.mul(n, t), s = E.tunnelAt(floor(), G.v.add(O.pts[i], mv), G.v.add(O.pts[i + 1], mv)); if (s && Math.abs(s.shift) < 1.5) r = E.dragStretch(O.pts, O.corners, i, t + s.shift, 0.5);
     }
     // jogs: a point more on one or both sides
     const lo = r.added.includes(i + 1), hi = r.added.some((k) => k > i + 1);
@@ -542,7 +597,7 @@
     if (kind === 'flow') {
       flowSnapEndVertex(o, i);
       if (end != null && !noSnap) { const ws = G.flowWidths(o), m = o.pts.length, seg = end ? { a: o.pts[m - 2], b: o.pts[m - 1], side: o.side || 1, w: ws[m - 2] } : { a: o.pts[1], b: o.pts[0], side: -(o.side || 1), w: ws[0] }, d = E.flowEndOn(floor(), seg, p); if (d) { const Q = E.placeEnd(O.pts, O.corners, end, d.p, true); if (Q) { o.pts = Q; target = { p: d.p, kind: 'drain' }; } } }
-    } else if (!noSnap) E.follow(floor(), drag.f0, o.id);
+    } else if (kind === 'wall' && !noSnap) E.follow(floor(), drag.f0, o.id);
   }
   const turnsOk = (P) => P.every((_, k) => k === 0 || k === P.length - 1 || Math.abs(G.turnAt(P, k)) < Math.PI / 2 + 0.01);
   const touches2 = (w, q) => [0, 1].some((e) => { const x = G.wallEnd(w, e); return Math.hypot(x[0] - q[0], x[1] - q[1]) < 1e-6; });
@@ -575,7 +630,7 @@
     target = null; hoverRaw = p;
     if (tool === 'select') { const g = grab(p, 10); over = g && { cursor: g.cursor, seg: g.vertex == null && g.sel && sel && g.sel.id === sel.id ? g.seg : null }; }
     if (tool === 'wall') { const n = nextWallPoint(p); hover = n.pts[n.pts.length - 1]; target = n.target; if (draft) draft.next = n.pts; render(); return; }
-    if (tool === 'wall' || tool === 'flow' || tool === 'mass') { const q = tool === 'flow' ? 1 / 3 : 0.5; hover = draft && draft.pts.length && tool === 'flow' ? constrain(draft.pts[draft.pts.length - 1], p, q) : snapTo(p, q); }
+    if (tool === 'flow' || tool === 'current' || tool === 'mass') { const q = tool === 'flow' ? 1 / 3 : 0.5; hover = draft && draft.pts.length && tool !== 'mass' ? constrain(draft.pts[draft.pts.length - 1], p, q) : snapTo(p, q); }
     else hover = snapTo(p, 0.5);
     render();
   });
