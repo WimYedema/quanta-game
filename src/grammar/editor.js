@@ -521,7 +521,7 @@
         drag = pl && !ev.shiftKey && g.seg != null ? { seg: g.seg, seg0: g.seg } : { move: g.obj }; drag.obj = g.obj;
       } else {
         const to = world.on() && world.at(p, fi); sel = null;               // something of another level: go there
-        if (to) { world.go(to.id); sel = to.sel; save(); checkRoute(); }
+        if (to) { world.go(to.id); sel = to.sel; }
         render(); return;
       }
       Object.assign(drag, { from: p, orig: JSON.parse(JSON.stringify(drag.obj)), before, f0, cursor: g.cursor });
@@ -740,8 +740,8 @@
   function openWorld(go) { commit(); sel = null; draft = null; route = null; go(); setTool('select'); save(); checkRoute(); fit(); }
   function fit(box = level.box || [0, 0, 32.5, 70]) { const r = svg.getBoundingClientRect(), top = world.on() ? 34 : 0; view.s = Math.max(1, Math.min(40, r.width / (box[2] - box[0] + 4), (r.height - top) / (box[3] - box[1] + 4))); view.x = Math.min(box[0] - 2, (box[0] + box[2]) / 2 - r.width / view.s / 2); view.y = box[1] - 2 - top / view.s; render(); }
   svg.innerHTML = '<g></g><g></g>'; const [back, front] = svg.children;      // what lies round the level in hand (drawn when the world changes), and that level
-  world = G.editorWorld({ level: () => level, take: (l) => { level = l; fi = Math.max(0, Math.min(fi, l.floors.length - 1)); if (sel && !findObj(sel)) sel = null; }, render, say, hit, el, select: fieldSel });
-  world.onReport = (id) => { sel = null; world.go(id); save(); checkRoute(); fit(); };
+  world = G.editorWorld({ level: () => level, went: () => { route = null; note = ''; save(); checkRoute(); }, take: (l) => { level = l; fi = Math.max(0, Math.min(fi, l.floors.length - 1)); if (sel && !findObj(sel)) sel = null; }, render, say, hit, el, select: fieldSel });
+  world.onReport = (id) => { sel = null; world.go(id); fit(); };
   game = G.editorGame({ level: () => level, world, open: openLevel, openWorld, commit, changed, render, el, num: fieldNum, select: fieldSel, text: fieldText });
 
   // expose for headless checks

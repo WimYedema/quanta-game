@@ -1,7 +1,7 @@
 /* Quanta — the part of the editor that is about the world: all levels in their places, one of them in your hands. editor.js edits that one
  * level (Q.levels.view with { world: true }), this file puts it back into the world after every change, draws what lies round it, and
  * watches the other levels that a change reaches. editor.js calls G.editorWorld(ed) with what it shares:
- * { level(), take(level), changed(), render(), say(text), hit(p, floor), el, select }. While no world is open (a loose level) it does nothing. */
+ * { level(), take(level), went() (to another level), changed(), render(), say(text), hit(p, floor), el, select }. While no world is open (a loose level) it does nothing. */
 (function () {
   'use strict';
   const G = window.QuantaGrammar, L = window.Quanta.levels, Q = window.Quanta, C = G.C, KEY = 'quanta.grammar.world', IN = { world: true };
@@ -30,7 +30,7 @@
     }
     // a world from a file, or the game's with a level that you changed before the editor knew the world
     function use(world, id) { game = L.loaded || game; set(world, id); save(); check(); }
-    function go(id) { if (id === cur) return; cur = id; take(); save(); }
+    function go(id) { if (id === cur) return; cur = id; take(); save(); ed.went(); }
     // after a change to the level in hand
     function sync() {
       try { W = L.put(W, cur, ed.level(), IN); } catch (e) { ed.say(e.message + '.'); }
