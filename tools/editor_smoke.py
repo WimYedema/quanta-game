@@ -105,9 +105,9 @@ def interactions(pg, at, check, out):
     pg.locator('aside button', has_text='Does it win').click(); pg.wait_for_timeout(200); check('its way to win is tried', 'Yes: it wins' in pg.locator('aside').inner_text())
     pg.click('#propose'); pg.wait_for_timeout(200); check('unchanged, there is nothing to propose', 'nothing to propose' in pg.locator('dialog').inner_text()); pg.click('dialog .x')
     pg.keyboard.press('u'); click(5, 60); check('a poster is placed', F()['items'][-1]['type'] == 'poster'); pg.keyboard.press('v')
-    pg.click('#propose'); pg.wait_for_timeout(500); t = pg.locator('dialog').inner_text(); href = pg.locator('dialog a.btn').get_attribute('href'); check('a change is checked, saved as its file, and has a place to go', 'way to win works' in t and 'Save first-light.json' in t and href.endswith('/upload/main/levels'), t + href); pg.screenshot(path=out + '-propose.png')
+    pg.click('#propose'); pg.wait_for_timeout(500); t = pg.locator('dialog').inner_text(); href = pg.locator('dialog a.btn').get_attribute('href'); check('a change is checked, saved as its file, and has a place to go', 'way to win works' in t and 'Save world.json' in t and href.endswith('/upload/main/levels'), t + href); pg.screenshot(path=out + '-propose.png')
     with pg.expect_download() as d: pg.locator('dialog button', has_text='Save').click()
-    j = json.load(open(d.value.path())); check('the file is the level', d.value.suggested_filename == 'first-light.json' and 'id' not in j and j['floors'][0]['items'][-1]['type'] == 'poster'); pg.click('dialog .x')
+    j = json.load(open(d.value.path())); check('the file is the world, with the level changed', d.value.suggested_filename == 'world.json' and [l['id'] for l in j['levels']] == ['first-light', 'slant', 'junction'] and [i['in'] for i in j['floors'][0]['items'] if i['type'] == 'poster'] == ['first-light'], j['levels']); pg.click('dialog .x')
     # Start to End
     room = [wall('l', [[4, 4], [4, 36]]), wall('r', [[10, 36], [10, 4]]), wall('x', [[4, 20], [10, 20]])]
     ends = [{'id': 's', 'type': 'start', 'x': 7, 'y': 8}]

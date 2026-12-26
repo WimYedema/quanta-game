@@ -59,14 +59,24 @@
     async function propose() {
       await ready; const L = ed.level(), known = !!file(L.id);
       if (known && same()) { dialog('Propose a change', [el('p', { textContent: `${L.name} is the same as in the game: there is nothing to propose yet.` })]); return; }
-      let id = known ? L.id : (L.name || 'level').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'level'; while (!known && (file(id) || id === 'index')) id += '-2';
-      const name = id + '.json', body = text(L), li = (...k) => el('li', {}, k), link = (label, href) => el('a', { className: 'btn', href, target: '_blank', rel: 'noopener', textContent: label });
+      let id = known ? L.id : (L.name || 'level').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'level'; while (!known && file(id)) id += '-2';
+      let world, problems = []; try { world = Q.levels.put(Q.levels.loaded || { format: 'quanta-world/1', levels: [], floors: [{ id: 'F1', walls: [], flows: [], currents: [], items: [] }] }, id, copy(L)); problems = neighbours(world, id); } catch (e) { dialog('Propose a change', [el('p', { textContent: e.message })]); return; }
+      const name = 'world.json', body = Q.levels.worldText(world), li = (...k) => el('li', {}, k), link = (label, href) => el('a', { className: 'btn', href, target: '_blank', rel: 'noopener', textContent: label });
       const save = () => { const a = el('a', { href: URL.createObjectURL(new Blob([body], { type: 'application/json' })), download: name }); a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 2000); };
-      dialog(known ? `Propose your change to ${L.name}` : `Propose ${L.name || 'a new level'}`, [...checks().map((n) => el('div', { className: 'f ' + n[0], textContent: n[1] })), el('ol', {}, [
-        li(el('button', { textContent: 'Save ' + name, on: { click: save } }), ' Keep that file name.'),
-        li(link('Open the levels folder on GitHub', `${REPO}/upload/main/levels`), ` Drop the file on that page${known ? ': it takes the place of the old one' : ''}.`),
-        li('Choose ', el('b', { textContent: 'Create a new branch' }), ' and press ', el('b', { textContent: 'Propose changes' }), '. That is your pull request.'),
-        ...(known ? [] : [li(`A new level is in the game once "${id}" is listed in levels/index.json: ask for that in the pull request.`)])])]);
+      dialog(known ? `Propose your change to ${L.name}` : `Propose ${L.name || 'a new level'}`, [...checks().concat(problems).map((n) => el('div', { className: 'f ' + n[0], textContent: n[1] })), el('ol', {}, [
+        li(el('button', { textContent: 'Save ' + name, on: { click: save } }), ' It holds all the levels, with this one changed. Keep that file name.'),
+        li(link('Open the levels folder on GitHub', `${REPO}/upload/main/levels`), ' Drop the file on that page: it takes the place of the old one.'),
+        li('Choose ', el('b', { textContent: 'Create a new branch' }), ' and press ', el('b', { textContent: 'Propose changes' }), '. That is your pull request.')])]);
+    }
+    // the other levels that a change to this one reaches, because they share something: do they still win?
+    function neighbours(w, id) {
+      const out = [];
+      for (const f of files) if (f.id !== id) {
+        const l = Q.levels.view(w, f.id); if (text(l) === text(f.level)) continue;
+        const plan = (l.play || {}).plan || [], n = plan.length ? Q.solver.wins(Q.world(l), plan) : 0, r = G.route.check(l);
+        out.push(n < 4 || !r || !r.ok ? ['error', `${l.name} shares what you changed, and ${r && r.ok ? `its way to win now works on ${n} of 4 tries` : 'its exit can no longer be reached'}.`] : ['warn', `${l.name} shares what you changed. Its way to win still works.`]);
+      }
+      return out;
     }
     // what to know before proposing a level
     function checks() {

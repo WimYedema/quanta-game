@@ -30,7 +30,7 @@ Asymmetry over symmetry; align to the grid, not to the centre. If a screen feels
 Try to say it with what exists. If that fails: draw it in its allowed and forbidden form, give it one line in VISUAL_GRAMMAR.md, a rule in `rules.js` if it can be checked, then `render.js`. Show Wim the picture before it goes into the engine.
 
 ## Look at it
-- A level: `npm run render -- levels/<id>.json`, then view `/tmp/quanta-level.png`, cropped to a screen of 70g.
+- A level: `npm run render -- <id>` (or `world`: all of it), then view `/tmp/quanta-level.png`, cropped to a screen of 70g.
 - The game: `npm run smoke`, then `/tmp/editor-title.png` and `/tmp/editor-game.png`.
 
 Judge at phone size: can you tell in one second where you are, where you will be pulled, and what comes next? Zoom in on every place where two things meet. `rules.check` finds broken rules; it does not find a dull picture. You do.

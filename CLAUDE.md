@@ -16,7 +16,8 @@ Read the row for your task, not the whole repository. `npm run outline -- <file>
 | The game on screen: input, camera, words | `src/game.js`; sound: `audio.js` | `smoke` |
 | How the forces look, tuning them while playing | `src/dev.js` (developer mode, key D); Wim sends its copied values | `smoke` |
 | Editor: drawing, dragging, snapping | `src/grammar/edit.js` (operations, no DOM), `editor.js` | `grammar smoke` |
-| Editor: levels, settings, proposing | `src/grammar/editor_game.js`; the files: `src/levels.js` | `smoke` |
+| Editor: levels, settings, proposing | `src/grammar/editor_game.js` | `smoke` |
+| The world file; cutting a level out of it, putting it back | `src/levels.js`, `docs/LEVEL_FORMAT.md` | `engine` |
 | Does Start reach End; is a level winnable | `src/grammar/route.js`; `src/engine/solver.js` | `grammar`; `engine` |
 | What comes next | `docs/IDEAS.md` (the game), `docs/ENGINE.md` (the engine) | |
 
@@ -25,7 +26,7 @@ Read the row for your task, not the whole repository. `npm run outline -- <file>
 ```
 npm run check             # the suites your changes need, quiet: a line each, and only the failures
 npm run check -- engine   # these ones (grammar, engine: seconds · smoke: 1 min)
-npm run render            # a level → /tmp/quanta-level.png and its findings (add a .json level for another than the sample)
+npm run render            # a level → /tmp/quanta-level.png and its findings (add a level's id, `world` for all of it, or a .json level; without: the sample)
 npm start                 # the game and the editor on localhost:8000
 npm run bump -- 0.13.0    # the version, everywhere it is written
 ```
