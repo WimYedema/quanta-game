@@ -16,6 +16,7 @@
       if (e.k === 'turn') { tone(e.q > 0 ? 659 : 330, 0.22, 'square', 0.07); tone(e.q > 0 ? 330 : 165, 0.3, 'triangle', 0.25, { to: e.q > 0 ? 494 : 110 }); }
       else if (e.k === 'home') tone(UP[Math.min(7, Math.floor(e.n / 2.4))], 0.35, 'triangle', 0.1);
       else if (e.k === 'taken') tone(196, 0.25, 'sawtooth', 0.05, { to: 61 });
+      else if (e.k === 'late') tone(e.q > 0 ? 988 : 494, 0.16, 'triangle', 0.07, { to: e.q > 0 ? 1976 : 988 });      // a nova: small and short
       else if (e.k === 'hit') noise(0.02, Math.min(0.12, e.v * 0.008), 2500);
       else if (e.k === 'won') [220, 329.6, 440, 659.3, 880].forEach((x, i) => tone(x, 1.3, 'triangle', 0.16, { at: i * 0.09 }));
       else if (e.k === 'over') [330, 262, 220, 165].forEach((x, i) => tone(x, 0.5, 'triangle', 0.14, { at: i * 0.14 }));

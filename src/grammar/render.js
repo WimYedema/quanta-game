@@ -84,10 +84,13 @@
   // a current standing still: its scanlines, one every 18g
   function currentSvg(c) { const L = G.currentLine(c); let t = ''; for (let s = 6; s < G.plLen(L); s += 18) { const [a, b] = G.currentBar(c, L, s); t += `<path d="M${f(a[0])},${f(a[1])} L${f(b[0])},${f(b[1])}" stroke="${K.ink}" stroke-width="0.14"/>`; } return t; }
   const captionColour = (it) => (it.banner === 'colour' || it.banner === 'black' ? K.paper : K.ink);
-  /* The count round a checkpoint: a blank circle for each of n particles, from one side of the entry round to the other. → [[x, y, r], …] */
+  /* The count round a checkpoint: a blank circle for each of n particles, from one side of the entry round to the other; with more openings, in the arcs between them. → [[x, y, r], …] */
   function halo(it, n) {
-    const R = (it.d || 12) / 2 + 2.1, e = ((it.entries || [90])[0]) * Math.PI / 180, open = Math.asin(Math.min(1, (it.entry || 3) / 2 / R)) + 0.2, step = (2 * Math.PI - 2 * open) / Math.max(1, n - 1), r = Math.min(0.62, 0.22 * step * R + 0.02);
-    return Array.from({ length: n }, (_, k) => [it.x + R * Math.cos(e + open + k * step), it.y + R * Math.sin(e + open + k * step), r]);
+    const R = (it.d || 12) / 2 + 2.1, open = Math.asin(Math.min(1, (it.entry || 3) / 2 / R)) + 0.2, turn = 2 * Math.PI, ways = it.entries && it.entries.length ? it.entries : [90], first = ways[0] * Math.PI / 180;
+    const at = [...new Set(ways.map((a) => (((a - ways[0]) % 360) + 360) % 360))].sort((a, b) => a - b).map((a) => a * Math.PI / 180), arcs = at.map((a, i) => ({ from: a + open, len: (at[i + 1] || turn) - a - 2 * open, n: 0 })).filter((a) => a.len >= 0);
+    for (let k = 0; k < n; k++) arcs.reduce((a, b) => (b.len / (b.n + 1) > a.len / (a.n + 1) ? b : a)).n++;
+    const step = Math.min(...arcs.map((a) => a.len / Math.max(1, a.n - 1))), r = Math.min(0.62, 0.22 * step * R + 0.02);
+    return arcs.flatMap((a) => Array.from({ length: a.n }, (_, k) => { const t = first + a.from + (a.n > 1 ? k * a.len / (a.n - 1) : a.len / 2); return [it.x + R * Math.cos(t), it.y + R * Math.sin(t), r]; }));
   }
   function caption(it) { const c = G.script.caption(it), e = String(it.caption).replace(/[&<]/g, (x) => (x === '&' ? '&amp;' : '&lt;')); return `<text x="${f(c.x)}" y="${f(c.y)}" font-family="Archivo, sans-serif" font-stretch="125%" font-weight="700" font-size="${f(c.size)}" fill="${captionColour(it)}">${e}</text>`; }
   const label = (x, y, s) => `<text x="${f(x)}" y="${f(y)}" font-family="Archivo, sans-serif" font-stretch="125%" font-weight="700" font-size="0.62" letter-spacing="0.1" fill="${K.ink}">${s}</text>`;

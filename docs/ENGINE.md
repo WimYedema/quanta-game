@@ -29,6 +29,8 @@ Bends need no charge. Walls are slippery, so a swarm that glides in at 16 g/s co
 
 **The current** (rule 5) keeps a swarm going: some 10 g/s on a straight and 8 through a square bend, without any charge. It kicks on the beat (`TEMPO`), four times as hard just in front of a line as far away, and turns the swarm about two thirds of the way along a bend: the rest is up to the walls. Wim chose these values in a trial. Both levels can be won with the current alone, only slower, so waves are what makes a run fast. Everything runs on the one tempo; plans are in seconds, so after a change of `TEMPO` they need looking for again.
 
+**The clock** (rule 6) gives a level a window from its start to its stop, in bars. The pace that is in time does the whole current in the window less two beats (`HEAD`). A particle with 1.5 beats to spare (`FULL`) is full, one that is a beat short (`LATE`) is gone on the next beat. A chamber is safe. A tunnel back may only lead to an earlier chamber, never round in a loop: so what is left of the way is always one number, and a swarm that comes back gets a new window on the next bar, in the colour it began in. Split swarms: enough in the stop and nobody still coming wins; those who went back are left behind.
+
 Time the waves for those who come from the level before (they lie some 3g behind the start), not only for a fresh swarm, and at the game's own step: at half the steps the same level can seem to run without a stall.
 
 **Not yet**, roughly in the order the levels will want them:

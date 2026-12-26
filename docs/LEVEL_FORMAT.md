@@ -18,7 +18,7 @@ JSON; lengths in grid units (g), y down. All levels are part of one world, `leve
 
 - Every element says which level it is `"in"`: an id, or a list. A level has only what is in it, however near the rest lies: **a level feels only the flows that take part in it.**
 - `"quiet"`: the levels that see it as well. A flow is closed there (walls on both sides), so it does not act: First light's crossing runs on through Slant.
-- `back` (optional, no level has it yet): earlier stops that a tunnel of this level leads back to, `[{ "stop": "stop-1", "way": 180 }]`, also the one it began in. The file holds them and the level shows them; the game does not yet know what arriving there means.
+- `back` (optional): earlier stops that a tunnel of this level leads back to, `[{ "stop": "stop-1", "way": 180 }]`, also the one it began in. Give each such tunnel a current that ends in that chamber: that is how the game knows where it leads. Who comes back there starts again on the next bar, with a new window (`play.window`).
 - A **stop** is a checkpoint that a level names in `from`, `to` or `back`: stored once, without `in` and without `entries`. Each level opens it on its own side. `start` and `end` lie in its middle; a level that begins elsewhere has a `start` of its own.
 - Where two levels meet, their flows, tunnels and banners keep clear of each other (checked). Only the black ground may overlap: each level has its own round a stop, and it shows in that level alone.
 - Every element has a name (`id`) of its own in the whole world.
@@ -41,6 +41,7 @@ What the editor works on and the game plays.
 `play` is what the game needs to know:
 
 - `startState` (`M` or `P`), `startMass` (particles), `needMass` (how many must reach the exit).
+- `window` (optional): the time for the way from start to stop, in bars (a bar is four beats, 2.25 s). Who falls behind the pace gets emptier and swells, and is lost when too late. The pace comes from the length of the current that ends in the stop, so that current has to run the whole way. Without it there is no hurry. A good clean run needs about a bar less than the window.
 - `lines`: the voices. `{ "t": seconds }` or `{ "y": height the swarm passes }`, with `voice` (`P`, `M`, or `T` the third), `script` (syllables, as in a text item) and `text` (what it means).
 - `shots`: the camera, `[{ "y": 122, "zoom": 1.3, "x": 12 }, …]` in the order you pass them: how near it is (1: the level fills the width, or 32g of it when it is wider) and which x it looks at (the middle; in a wider level, where the swarm goes) when the swarm is at that height. Between two shots it moves along. Without shots it stays at 1.
 - `lost`: what to say when too few are left.

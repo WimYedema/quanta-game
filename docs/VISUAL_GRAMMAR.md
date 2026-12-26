@@ -78,6 +78,7 @@ Style: print, not glow. Flat ink on paper, two charge colours, information overl
 
 ## The swarm and things
 
+- **Behind time** (levels with a window): a hole opens in the disc and it swells, to 1.8 times its size, more the later it is; catching up or reaching a chamber fills it again. Only then: who is in time is a plain full disc. Too late, on the beat, it goes **nova**: eight short strokes in its colour fly a little way out and are gone in 0.4 s. Strokes, because rings are radiation.
 - **Size is mass, colour is charge.** Plus and Minus: filled ½g discs. Dense: a 1g grey nucleus. **Ion:** the nucleus, a gap, a charge shell; shells stack for higher charge (Ion ++). A heavy Minus has an orange shell.
 - **Changing state:** print misregistration — the old colour offset behind the new, sliding into register.
 - **Reach:** the swarm's own dashed circle; outside it a particle is a stray. **Fading:** a stray wears away like print (disc, ring, hairline, gone), never a soft fade.

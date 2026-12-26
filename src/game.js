@@ -4,21 +4,21 @@
 (async function () {
   'use strict';
   const Q = window.Quanta, G = window.QuantaGrammar, S = Q.sim, K = G.C.COL, DESK = '#DDD2BC', cv = document.getElementById('c'), ctx = cv.getContext('2d'), ask = new URLSearchParams(location.search);
-  const GATE = 1.2;                                              // seconds from the last arrival until the way on opens
+  const GATE = 0.7;                                              // seconds from the last arrival, at least, until the way on opens: on a bar, so the beat runs on
   const SPEAK = 3.6;                                             // seconds a voice stays
   const FONT = (w, s, x = 125) => { ctx.font = `${w} ${s}px Archivo, system-ui, sans-serif`; if ('fontStretch' in ctx) ctx.fontStretch = x > 112 ? 'expanded' : 'normal'; };
   const COL = (q) => (q > 0 ? K.P : K.M), line = (P) => { ctx.beginPath(); P.forEach((p, i) => (i ? ctx.lineTo(p[0], p[1]) : ctx.moveTo(p[0], p[1]))); };
   let W = 0, H = 0, D = 1, s = 12, still = null, carry = null, before = null, sim, world, level, bands = [], levels = [], at = 0;
   const LANE = 32;                                                // at zoom 1 the picture shows this much of a level across, at most; a wider one is followed sideways
   const cam = { x: 16, y: 0, z: 1 };                               // what the camera looks at: the middle of the picture in g, and the zoom (1: the level, or its lane, fills the width)
-  let from = null, mode = 'title', time = 1, overlay = null, ghosts = [], said = [], ring = 0, since = 0, newer = null, took = 0, gate = false, counted = 0, landed = -1e9;
+  let from = null, mode = 'title', time = 1, overlay = null, ghosts = [], said = [], ring = 0, since = 0, newer = null, took = 0, gate = false, opens = 0, counted = 0, rejoined = 0, landed = -1e9;
 
   // ------------------------------------------------------------------ the level
   // on: come from the level before. Its last chamber is the first of this one: the swarm, the camera and the picture stay where they are
   function open(i, on) {
     carry = before = null;
     if (on) {
-      const next = Q.world(levels[i].level), g = world.goal, dx = next.from ? next.from.x - g.x : 0, dy = next.from ? next.from.y - g.y : 0, P = sim.parts.filter((p) => p.home);
+      const next = Q.world(levels[i].level), g = world.goal, dx = next.from ? next.from.x - g.x : 0, dy = next.from ? next.from.y - g.y : 0, P = sim.parts.filter((p) => p.home && !p.back);
       carry = P.map((p) => ({ x: next.from ? p.x + dx : next.start[0] + p.x - g.x, y: next.from ? p.y + dy : next.start[1] + p.y - g.y, m: p.m }));
       if (next.from) { before = { still, dx, dy, box: level.box, all: many(), way: (exit().entries || [90])[0] }; cam.x += dx; cam.y += dy; }
     }
@@ -69,7 +69,8 @@
   const scale = () => s * cam.z, viewH = () => H / scale(), viewTop = () => cam.y - viewH() / 2, mix = (a, b, u) => a + (b - a) * u, soft = (u) => u * u * (3 - 2 * u), DIVE = 1.7;
   const shots = () => (level.play && level.play.shots) || [];
   // in a level wider than the lane the camera looks where the swarm goes, or at the exit once somebody is there
-  const ahead = () => (world.goal && sim.home ? world.goal.x : sim.cx + Math.max(-5, Math.min(5, (sim.vx - sim.rx) * 0.3)));
+  const there = () => world.goal && sim.home > 0 && (!world.play.window || sim.home * 2 >= sim.parts.length);      // with a window the others may still have a way to go
+  const ahead = () => (there() ? world.goal.x : sim.cx + Math.max(-5, Math.min(5, (sim.vx - sim.rx) * 0.3)));
   function shotAt(y) {                                           // between two shots: halfway by the swarm's height, without a jolt at either
     const b = level.box, L = shots(), mid = b[2] - b[0] > LANE + 1 ? ahead() : (b[0] + b[2]) / 2, of = (k) => ({ x: k.x == null ? mid : k.x, z: k.zoom || 1 }); if (!L.length) return { x: mid, z: 1 };
     const i = L.findIndex((k) => k.y < y); if (i === 0) return of(L[0]); if (i < 0) return of(L[L.length - 1]);
@@ -84,7 +85,7 @@
     look += (to - look) * (1 - Math.exp(-dt * 2.2));
   }
   function aim() {
-    const [x0, y0, x1, y1] = level.box, g = world.goal, home = g && sim.home, k = shotAt(home ? g.y : sim.cy), hh = H / (2 * s * k.z), hw = W / (2 * s * k.z);
+    const [x0, y0, x1, y1] = level.box, g = world.goal, home = there(), k = shotAt(home ? g.y : sim.cy), hh = H / (2 * s * k.z), hw = W / (2 * s * k.z);
     const y = home ? g.y + hh * 0.16 : sim.cy + look * hh * 0.32 - Math.max(-8, Math.min(6, (sim.ry - sim.vy) * 0.3));
     return { x: inside(k.x, x0 - 0.25, x1 + 0.25, hw), y: inside(y, y0 - 1, (before ? before.box[3] + before.dy : y1) + 1, hh), z: k.z };
   }
@@ -111,13 +112,13 @@
       const q0 = new Map(sim.parts.map((p) => [p.id, p.q]));
       S.step(sim, dt * time);
       for (const p of sim.parts) if (q0.get(p.id) !== p.q) p.turned = 0.24;                       // the old colour slides out from behind
-      for (const e of sim.events) if (['lost', 'taken', 'broken'].includes(e.k)) ghosts.push({ x: e.x, y: e.y, q: e.q, t: 0, taken: e.k === 'taken' });
-      if (sim.status !== 'play') { mode = 'done'; since = 0; took = sim.t; keep(); gate = onward(); }
+      for (const e of sim.events) if (['lost', 'taken', 'broken', 'late'].includes(e.k)) ghosts.push({ x: e.x, y: e.y, q: e.q, t: 0, k: e.k });
+      if (sim.status !== 'play') { mode = 'done'; since = 0; took = sim.t; keep(); gate = onward(); const bar = S.C.BAR * S.beat(); opens = Math.ceil((sim.t + GATE) / bar - 1e-9) * bar; }
       lookAlong(dt);
-    } else if (mode === 'title') sim.t += dt * time; else if (mode === 'dive') diving(dt); else if (sim.status === 'won') { sim.status = 'play'; sim.enough = Infinity; S.step(sim, dt); sim.status = 'won'; }
-    if (mode === 'done' && gate && since > GATE) { gate = false; open(at + 1, true); mode = 'play'; }
+    } else if (mode === 'title') sim.t += dt * time; else if (mode === 'dive') diving(dt); else if (sim.status === 'won') { sim.status = 'play'; S.step(sim, dt); sim.status = 'won'; }
+    if (mode === 'done' && gate && sim.t >= opens - 1e-6) { gate = false; open(at + 1, true); mode = 'play'; }
     Q.audio.frame(sim, mode === 'play');
-    for (const p of sim.parts) if (p.turned > 0) p.turned -= dt; for (const g of ghosts) g.t += dt; ghosts = ghosts.filter((g) => g.t < 0.9); ring = Math.max(0, ring - dt * 2.4);
+    for (const p of sim.parts) { if (p.turned > 0) p.turned -= dt; p.worn = (p.worn || 0) + (p.risk - (p.worn || 0)) * (1 - Math.exp(-dt * 4)); } for (const g of ghosts) g.t += dt; ghosts = ghosts.filter((g) => g.t < 0.9); ring = Math.max(0, ring - dt * 2.4);
     if (mode === 'play' || mode === 'done') { const a = aim(), k = 1 - Math.exp(-dt * 4.5), q = 1 - Math.exp(-dt * 2.6); cam.y += (a.y - cam.y) * k; cam.x += (a.x - cam.x) * q; cam.z *= Math.pow(a.z / cam.z, q); }
     draw(); requestAnimationFrame(frame);
   }
@@ -155,8 +156,9 @@
   function drawCaptions() { ctx.textAlign = 'left'; for (const it of floor().items) if (it.type === 'text' && it.caption) { const c = G.script.caption(it); FONT(700, c.size); ctx.fillStyle = G.render.captionColour(it); ctx.save(); if (it.turn) { ctx.translate(it.x, it.y); ctx.rotate(it.turn * Math.PI / 180); ctx.translate(-it.x, -it.y); } ctx.fillText(it.caption, c.x, c.y); ctx.restore(); } }
   // the count round the exit: a blank circle for each of you, filled as you arrive; the newest is a little larger for a moment
   function drawCount() {
-    const c = world.from; if (c && c.count) G.render.halo(c, before ? before.all : many()).forEach(([x, y, r], k) => { ctx.fillStyle = k < many() ? COL(world.play.startState === 'P' ? 1 : -1) : K.paper; disc(x, y, r); ctx.fill(); });      // where you come from it is full
-    const it = exit(); if (!it) return; const home = sim.parts.filter((p) => p.home);
+    const c = world.from, B = sim.parts.filter((p) => p.back), left = sim.rounds > 1 ? rejoined : many(), q0 = world.play.startState === 'P' ? 1 : -1; if (B.length) rejoined = B.length;
+    if (c && c.count) G.render.halo(c, before ? before.all : many()).forEach(([x, y, r], k) => { ctx.fillStyle = B.length ? (k < B.length ? COL(B[k].q) : K.paper) : k < left ? COL(q0) : K.paper; disc(x, y, r); ctx.fill(); });      // where you come from it is full; later it counts those who come back
+    const it = exit(); if (!it) return; const home = sim.parts.filter((p) => p.home && !p.back);
     if (home.length > counted) landed = time ? performance.now() : 0; counted = home.length; const fresh = Math.max(0, 1 - (performance.now() - landed) / 220);
     G.render.halo(it, many()).forEach(([x, y, r], k) => { ctx.fillStyle = k < home.length ? COL(home[k].q) : K.paper; disc(x, y, k === home.length - 1 ? r * (1 + 0.5 * fresh) : r); ctx.fill(); });
   }
@@ -168,7 +170,7 @@
   }
   const onBlack = (x, y) => floor().items.some((i) => i.type === 'mass' && G.inside([x, y], i.pts));
   // what a flow has counted, in the record's small print beside it
-  function drawTallies() { world.charges.forEach((X, i) => { const t = sim.tally[i]; if (!t.P && !t.M) return; ctx.save(); FONT(700, 0.8); const right = X.a[0] - 8 < level.box[0], x = right ? X.a[0] + X.u[0] * X.len + 2 : X.a[0] - 2, y = X.a[1] - X.w / 2 - 1.2; ctx.fillStyle = onBlack(x, y) ? K.paper : K.ink; ctx.textAlign = right ? 'left' : 'right'; ctx.fillText(`${t.P} + · ${t.M} −`, x, y); ctx.restore(); }); }
+  function drawTallies() { world.charges.forEach((X, i) => { const t = sim.tally[i]; if (!t.P && !t.M) return; ctx.save(); FONT(700, 0.8); const end = X.a[0] + X.u[0] * X.len, l = Math.min(X.a[0], end), right = l - 8 < level.box[0], x = right ? Math.max(X.a[0], end) + 2 : l - 2, y = X.a[1] - X.w / 2 - 1.2; ctx.fillStyle = onBlack(x, y) ? K.paper : K.ink; ctx.textAlign = right ? 'left' : 'right'; ctx.fillText(`${t.P} + · ${t.M} −`, x, y); ctx.restore(); }); }
   function disc(x, y, r) { ctx.beginPath(); ctx.arc(x, y, r, 0, 7); }
   function drawSwarm() {
     const R = S.C.R, P = sim.parts, out = P.filter((p) => !p.home);
@@ -179,9 +181,18 @@
     for (const p of P) {
       ctx.fillStyle = ctx.strokeStyle = COL(p.q);
       if (p.away > 0.1) { ctx.lineWidth = Math.max(0.05, 0.16 * (1 - p.away / S.C.FADE)); disc(p.x, p.y, R - 0.05); ctx.stroke(); }                // a stray wears away: ring, hairline, gone
-      else { disc(p.x, p.y, R * Math.sqrt(p.m)); ctx.fill(); }
+      else if (p.worn > 0.02) worn(p, R * Math.sqrt(p.m)); else { disc(p.x, p.y, R * Math.sqrt(p.m)); ctx.fill(); }
     }
-    for (const g of ghosts) { ctx.strokeStyle = COL(g.q); ctx.lineWidth = 0.05; disc(g.x, g.y, R + g.t * (g.taken ? 0.5 : 1.4)); ctx.globalAlpha = g.t > 0.6 ? 0 : 1; ctx.stroke(); ctx.globalAlpha = 1; }
+    for (const g of ghosts) if (g.k === 'late') nova(g); else { ctx.strokeStyle = COL(g.q); ctx.lineWidth = 0.05; disc(g.x, g.y, R + g.t * (g.k === 'taken' ? 0.5 : 1.4)); ctx.globalAlpha = g.t > 0.6 ? 0 : 1; ctx.stroke(); ctx.globalAlpha = 1; }
+  }
+
+  // behind time: a hole opens in it and it swells, more the later it is. Only the drawing swells: in the engine it keeps its size
+  const SWELL = 0.8;
+  function worn(p, R) { const r = R * (1 + SWELL * p.worn), w = Math.max(0.05, r * (1 - p.worn)); ctx.fillStyle = K.paper; disc(p.x, p.y, r + 0.1); ctx.fill(); ctx.lineWidth = w; disc(p.x, p.y, r - w / 2); ctx.stroke(); }
+  // too late, a nova: the ring breaks into eight short strokes that fly a little way out. No rings, those are radiation
+  function nova(g) {
+    const k = g.t / 0.4; if (k >= 1) return; const a = S.C.R * (1 + SWELL) + 0.6 * (1 - (1 - k) * (1 - k)), b = a + 0.36 * (1 - k); ctx.strokeStyle = COL(g.q); ctx.lineWidth = 0.13 * (1 - k) + 0.03; ctx.beginPath();
+    for (let i = 0; i < 8; i++) { const t = (i + 0.5) * Math.PI / 4, c = Math.cos(t), s = Math.sin(t); ctx.moveTo(g.x + c * a, g.y + s * a); ctx.lineTo(g.x + c * b, g.y + s * b); } ctx.stroke();
   }
 
   // ------------------------------------------------------------------ words
@@ -212,11 +223,11 @@
       }
     }
     if (mode === 'done' && !gate) {
-      const won = sim.status === 'won', n = sim.home, all = many(), rec = sim.tally.reduce((a, t) => [a[0] + t.P, a[1] + t.M], [0, 0]); const round = won && exit(), low = round ? 22 : 0;
+      const won = sim.status === 'won', late = sim.late > sim.taken + sim.lost + sim.broken, n = sim.home, all = many(), rec = sim.tally.reduce((a, t) => [a[0] + t.P, a[1] + t.M], [0, 0]); const round = won && exit(), low = round ? 22 : 0;
       const foot = round ? (Math.max(...G.render.halo(round, all).map(([, y, r]) => y + r)) - viewTop()) * scale() + 14 : 0, y = Math.max(20, Math.min(Math.max(H * 0.62, foot), H - 200 + low));      // clear of the circles
       plate(px, y, pw, 184 - low, COL(sim.q), 11);      // the count round the exit already shows who made it
-      ctx.fillStyle = K.ink; FONT(800, 26); ctx.fillText(won ? (n === all ? 'ALL OF YOU' : 'THROUGH') : 'TOO FEW', px + 30, y + 50);
-      FONT(500, 15, 100); const gone = [[sim.taken, 'taken'], [sim.lost, 'strayed'], [sim.broken, 'broken']].filter((x) => x[0]).map((x) => x.join(' ')).join(', '), T = won ? [`${n} of ${all} arrived in ${took.toFixed(1)} s` + (best && took >= best ? ` (best ${best.toFixed(1)} s)` : best ? ', your best yet' : ''), gone ? gone[0].toUpperCase() + gone.slice(1) : `On the record: ${rec[0]} as Plus, ${rec[1]} as Minus`] : wrap(world.play.lost || `${world.play.needMass} of ${all} must get through.`, pw - 60);
+      ctx.fillStyle = K.ink; FONT(800, 26); ctx.fillText(won ? (n === all ? 'ALL OF YOU' : 'THROUGH') : late ? 'TOO LATE' : 'TOO FEW', px + 30, y + 50);
+      FONT(500, 15, 100); const gone = [[sim.back, 'left behind'], [sim.late, 'too late'], [sim.taken, 'taken'], [sim.lost, 'strayed'], [sim.broken, 'broken']].filter((x) => x[0]).map((x) => x.join(' ')).join(', '), T = won ? [`${n} of ${all} arrived in ${took.toFixed(1)} s` + (best && took >= best ? ` (best ${best.toFixed(1)} s)` : best ? ', your best yet' : ''), gone ? gone[0].toUpperCase() + gone.slice(1) : `On the record: ${rec[0]} as Plus, ${rec[1]} as Minus`] : late ? wrap('Who falls behind the beat gets emptier. Too far behind, and it is gone.', pw - 60) : wrap(world.play.lost || `${world.play.needMass} of ${all} must get through.`, pw - 60);
       T.forEach((t, i) => ctx.fillText(t, px + 30, y + 80 + i * 21)); if (!round) for (let i = 0; i < all; i++) { ctx.fillStyle = i < n ? COL(sim.q) : K.paper; ctx.strokeStyle = K.ink; ctx.lineWidth = 1; disc(px + 35 + i * Math.min(16, (pw - 66) / all), y + 124, 5); ctx.fill(); if (i >= n) ctx.stroke(); }
       ctx.fillStyle = K.ink; FONT(700, 13); ctx.fillText(won && levels[at + 1] ? 'ON TO THE NEXT' : won && at ? 'FROM THE START' : 'AGAIN', px + 30, y + 160 - low);
     }

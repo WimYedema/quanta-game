@@ -243,6 +243,7 @@ console.log('words on the ground');
   const flat = G.script.box(it), up = G.script.box(Object.assign({}, it, { turn: 90 })); ok(Math.abs((Math.max(...up.map((p) => p[0])) - Math.min(...up.map((p) => p[0]))) - (Math.max(...flat.map((p) => p[1])) - Math.min(...flat.map((p) => p[1])))) < 1e-6, 'a turned word takes up the same ground, turned');
   ok(G.script.WORDS.every(([text, caption]) => { const w = Object.assign({}, it, { text, caption, banner: 'colour' }), c = G.script.caption(w); return G.inside([c.x + 0.94 * c.size * caption.length, c.y], G.script.banner(w).out); }), 'every word in the list fits an upright banner, its English too');
   const cp = { type: 'checkpoint', x: 16, y: 14, d: 12, entries: [90], entry: 6 }, H = G.render.halo(cp, 18); ok(H.length === 18 && H.every(([x, y, r], k) => !(y > 14 && Math.abs(x - 16) < 3 + r) && (!k || Math.hypot(x - H[k - 1][0], y - H[k - 1][1]) > 2 * r)), 'the count: a circle for each, apart, and none in the way in');
+  const two = G.render.halo(Object.assign({}, cp, { entries: [270, 180] }), 18); ok(two.length === 18 && two.every(([x, y, r]) => !(y < 14 && Math.abs(x - 16) < 3 + r) && !(x < 16 && Math.abs(y - 14) < 3 + r)), 'with two openings it keeps clear of both');
 }
 
 console.log(failed ? `\n${failed} FAILED` : '\nall grammar tests passed');
