@@ -122,7 +122,7 @@ console.log('the rules of play');
     const kick = (q, at) => { const s = still(q, { at }); S.step(s, 0.06); return up(s); }; ok(Math.abs(kick('P', 3) - kick('M', 3)) < 1e-9, 'it takes both charges alike'); ok(kick('P', 2) > 2.5 * kick('P', 15), `it is strongest just in front of a line (${kick('P', 2).toFixed(1)} against ${kick('P', 15).toFixed(1)} g/s)`);
     // round a square bend at 12 g/s: [seconds, how far the swarm is drawn out, knocks against the wall for each of them], over three runs
     const round = (steer) => { const old = S.C.STEER, sum = [0, 0, 0]; S.C.STEER = steer; const lv = make({ y: 78, play: { startState: 'P' } }); lv.floors[0].walls = [bend(-1, 8), bend(1, 4)]; lv.floors[0].currents = [{ id: 'c', pts: [[16, 100], [16, 50], [60, 50]], widths: [6] }];
-      for (const k of [1, 2, 3]) { const s = S.create(Q.world(lv), k); for (const p of s.parts) p.vy = -12; let wide = 0; while (s.cx < 42 && s.t < 12) { const was = s.parts.map((p) => [p.vx, p.vy]); S.step(s, 1 / 120); s.parts.forEach((p, i) => { if (p.left <= 0 && Math.hypot(p.vx - was[i][0], p.vy - was[i][1]) > 3) sum[2] += 1 / 36; wide = Math.max(wide, Math.hypot(p.x - s.cx, p.y - s.cy)); }); } sum[0] += s.t / 3; sum[1] += wide / 3; } S.C.STEER = old; return sum; };
+      for (const k of [1, 2, 3]) { const s = S.create(Q.world(lv), k); for (const p of s.parts) p.vy = -12; let wide = 0; while (s.cx < 42 && s.t < 12) { const was = s.parts.map((p) => [p.vx, p.vy]); S.step(s, 1 / 120); s.parts.forEach((p, i) => { if (p.push <= 0 && Math.hypot(p.vx - was[i][0], p.vy - was[i][1]) > 3) sum[2] += 1 / 36; wide = Math.max(wide, Math.hypot(p.x - s.cx, p.y - s.cy)); }); } sum[0] += s.t / 3; sum[1] += wide / 3; } S.C.STEER = old; return sum; };
     const w = round(S.C.STEER), f = round(0); ok(w[0] < f[0] && w[1] < f[1], `it takes a swarm round a bend together (${w[0].toFixed(1)} s and ${w[1].toFixed(1)} g wide, ${f[0].toFixed(1)} s and ${f[1].toFixed(1)} g without)`); ok(w[2] > 0.2, `and leaves room to swing into the wall (${w[2].toFixed(1)} knocks each)`);
     const old = S.C.TEMPO, at = (t) => S.chargeAt({ pulse: { on: 9, off: 9 }, speed: 16 }, 0, t, 0), slow = [0.3, 0.7, 1].map(at); S.C.TEMPO = old * 1.25; ok(slow.every((x, i) => at([0.3, 0.7, 1][i] / 1.25) === x) && Math.abs(S.beat() * 1.25 - b) < 1e-9, 'one tempo for everything: the pulses go along with the beat'); S.C.TEMPO = old;
     const glide = (g) => { const s = still('P'); s.world.currents.forEach((c) => { c.glide = g; }); S.step(s, 4 * b - 0.02); return up(s); }; ok(glide(12) > glide(null) + 1, `a current can bring you to a glide of its own (${glide(12).toFixed(1)} against ${glide(null).toFixed(1)} g/s)`);
@@ -133,6 +133,26 @@ console.log('the rules of play');
   // no way through a wall, however fast: throw swarms about in the sample and in the first level
   let inside = 0, bad = 0; for (const lv of [G.sampleLevel(), view(ids[0])]) { const W = Q.world(lv); for (let k = 0; k < 6; k++) { const s = S.create(W, k + 1); for (const p of s.parts) { p.vx = 40 * Math.cos(k); p.vy = 40 * Math.sin(k); } for (let i = 0; i < 40; i++) { S.step(s, 0.1); if (i % 7 === k) S.turn(s); for (const p of s.parts) { if (![p.x, p.y, p.vx, p.vy].every(Number.isFinite)) bad++; if (W.solids.some((x) => G.inside([p.x, p.y], x.P))) inside++; } } } }
   ok(!bad && inside === 0, `swarms thrown about at 40 g/s stay finite and out of the walls (${inside} inside)`);
+  console.log('the window');
+  {
+    // a straight tunnel up to the exit, with a current
+    const lv = (window, o = {}) => { const l = make({ y: 90, open: true, play: Object.assign({ startState: 'P', window }, o.play) }); l.floors[0].currents = [{ id: 'c', pts: [[16, 94], [16, 10]], widths: [6] }]; l.floors[0].items.push({ id: 'k', type: 'checkpoint', x: 16, y: 10, d: 12, entries: [90], entry: 6 }, { id: 'e', type: 'end', x: 16, y: 10 }); return l; };
+    const at = (s, y, v = 0) => { s.parts.forEach((p) => { p.y += y - s.cy; p.vy = v; }); s.cy = y; return s; }, risk = (s) => s.parts.reduce((a, p) => a + p.risk, 0) / s.parts.length;
+    const count = (s, secs, k) => { let n = 0; for (let i = 0; i < secs * 60; i++) { S.step(s, 1 / 60); n += s.events.filter((e) => e.k === k).length; s.events.length = 0; } return n; };
+    const W = Q.world(lv(4)), c = W.currents[0]; ok(c.into && c.into.goal && W.chambers.length >= 1, 'a current knows the chamber it ends in');
+    const slow = S.create(W, 1), b = S.beat(), seen = []; const hold = (s, t) => { while (s.t < t && s.parts.length) { S.step(s, 1 / 120); for (const p of s.parts) { p.vx = p.vy = 0; } } };
+    hold(slow, b); seen.push(risk(slow)); hold(slow, 4 * b); seen.push(risk(slow)); ok(seen[0] < 0.4 && seen[1] > seen[0], `who does not move gets emptier (${seen.map((x) => x.toFixed(2)).join(', ')})`);
+    const fast = S.create(W, 1); hold(fast, 4 * b); at(fast, 30); S.step(fast, 0.02); ok(risk(fast) === 0, 'and who has caught up is full again');
+    const gone = S.create(W, 1), when = []; while (gone.status === 'play' && gone.t < 12) { S.step(gone, 1 / 120); for (const p of gone.parts) p.vx = p.vy = 0; for (const e of gone.events) if (e.k === 'late') when.push(gone.t / b); gone.events.length = 0; }
+    ok(when.length === 12 && when.every((x) => Math.abs(x - Math.round(x)) < 0.05) && gone.late === 12 && gone.status === 'lost', `too late, it goes on the beat (${[...new Set(when.map((x) => x.toFixed(1)))].join(', ')})`);
+    const calm = S.create(Q.world(lv(undefined)), 1); hold(calm, 12); ok(calm.late === 0 && risk(calm) === 0, 'a level without a window knows no hurry');
+    const end = at(S.create(W, 1), 16, -10); ok(count(end, 8, 'won') === 1 && end.status === 'won', 'enough in the stop wins, and it is said once'); end.status = 'play'; ok(count(end, 2, 'won') === 0, 'also when the game runs on behind it');
+    // the way back: the third level's own. Who stays orange misses its fork
+    const J = Q.world(view('junction')), s = S.create(J, 1), P = J.play.plan; let i = 0, back = 0; while (s.status === 'play' && s.rounds === 1 && s.t < 40) { while (i < 1 && s.t >= P[i][0]) S.turn(s, P[i++][1] === 'P' ? 1 : -1); S.step(s, 1 / 120); back = Math.max(back, s.back); }
+    const bars = s.t0 / (S.C.BAR * b); ok(s.rounds === 2 && back >= J.play.needMass && Math.abs(bars - Math.round(bars)) < 1e-6, `who misses the fork comes back to the start (${back} of 18) and begins again on a bar (${bars.toFixed(2)})`);
+    ok(s.q === (J.play.startState === 'P' ? 1 : -1) && s.parts.every((p) => !p.back) && S.left(s) > J.play.window * S.C.BAR - 1, 'as it began: the same colour, a whole window');
+    for (const id of ids) { const w = Q.world(view(id)); ok(w.play.window > 0 && w.currents.some((x) => x.into && x.into.goal), id + ': has a window, and a current that ends in its stop'); }
+  }
 }
 console.log('files');
 {

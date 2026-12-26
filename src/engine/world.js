@@ -1,8 +1,9 @@
 /* Quanta — from a level (docs/LEVEL_FORMAT.md) to what the engine works with. Everything stays in grid units.
- *   Q.world(level) → { box, start, from: the chamber it lies in, goal: { x, y, r }, solids: [{ P, bb, id }], charges, currents, flows, play, unplayed }
+ *   Q.world(level) → { box, start, from: the chamber it lies in, goal: { x, y, r }, chambers, solids: [{ P, bb, id }], charges, currents, flows, play, unplayed }
  * charges: every straight piece of flow whose conduit is open (on one side or both), as a line of charge: { flow, a, u, n, w, len, s0 } (it runs from a
  * along u for len, w wide). Which way it runs, or whether a wall is near, is nobody's business here: the rules treat them alike.
- * currents: the middle line of each current, its corners round, in straight pieces: { line, pieces: [{ a, u, len, s0, half, first, last }] } (s0: how far along).
+ * currents: the middle line of each current, its corners round, in straight pieces: { line, pieces: [{ a, u, len, s0, half, first, last }], to, into } (s0: how far
+ *   along; into: the chamber it ends in, to: how far along that begins; null if it ends elsewhere). chambers: every checkpoint, { x, y, r, goal }.
  * `unplayed`: elements in the level that the engine does not know yet. */
 (function (root) {
   'use strict';
@@ -44,10 +45,15 @@
     }
     // an End in a checkpoint: the whole chamber is the exit
     if (goal) for (const c of items) if (c.type === 'checkpoint' && Math.hypot(c.x - goal.x, c.y - goal.y) < (c.d || 12) / 2) goal = { x: c.x, y: c.y, r: (c.d || 12) / 2, chamber: true };
+    const chambers = items.filter((c) => c.type === 'checkpoint').map((c) => ({ x: c.x, y: c.y, r: (c.d || 12) / 2, goal: !!goal && goal.chamber === true && c.x === goal.x && c.y === goal.y })); if (goal && !goal.chamber) chambers.push({ x: goal.x, y: goal.y, r: goal.r, goal: true });
+    for (const c of currents) {                                   // where it takes you, and how far that is
+      const all = G.plLen(c.line), far = (s, k) => { const p = G.plAt(c.line, s); return Math.hypot(p[0] - k.x, p[1] - k.y) - k.r; }, into = chambers.find((k) => far(all, k) < 0) || null; let to = all;
+      if (into) while (to > 0 && far(to, into) < 0) to -= 0.1; c.into = into; c.to = into ? Math.max(0, to) : null;
+    }
     const from = start && items.find((c) => c.type === 'checkpoint' && Math.hypot(c.x - start[0], c.y - start[1]) < (c.d || 12) / 2) || null;      // it starts where the level before ended
     const box = level.box || [0, 0, 32.5, 70];
     const play = Object.assign({ states: ['P', 'M'], startState: 'M', startMass: 18, needMass: 9 }, level.play);
-    return { box, start: start || [(box[0] + box[2]) / 2, box[3] - 6], from, goal, solids, charges, currents, flows, play, unplayed: [...unplayed] };
+    return { box, start: start || [(box[0] + box[2]) / 2, box[3] - 6], from, goal, chambers, solids, charges, currents, flows, play, unplayed: [...unplayed] };
   };
   // a checkpoint's wall: the ring between its openings, in pieces
   function ring(it) {

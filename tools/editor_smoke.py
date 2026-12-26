@@ -177,7 +177,7 @@ def game(pg, port, check, args):
     pg.wait_for_function('QuantaGame.sim.cy < 91', timeout=30000); pg.keyboard.press(' '); pg.wait_for_function('QuantaGame.sim.cy < 51', timeout=30000); pg.keyboard.press(' '); pg.wait_for_function("QuantaGame.mode === 'done'", timeout=40000); check('blue, orange, blue: that wins the second level', pg.evaluate('QuantaGame.sim.status') == 'won', pg.evaluate('[QuantaGame.sim.home, QuantaGame.sim.taken]')); pg.screenshot(path=args.out + '-second.png')
     # the third: orange through the crossing, blue at the fork, then orange, blue, orange
     pg.wait_for_function("QuantaGame.mode === 'play' && QuantaGame.level.name === 'Junction'", timeout=10000)
-    for where in ['s.cy < 144', 's.cy < 131', 's.cy < 96 && s.cx < 66', 's.cx < 27 && s.cy < 67', 's.cx < 27 && s.cy < 49']: pg.wait_for_function(f'(() => {{ const s = QuantaGame.sim; return {where}; }})()', timeout=30000); pg.keyboard.press(' ')
+    for where in ['s.cy < 146', 's.cy < 131.5', 's.cy < 84 && s.cx < 60', 's.cx < 27 && s.cy < 72', 's.cx < 27 && s.cy < 54']: pg.wait_for_function(f'(() => {{ const s = QuantaGame.sim; return {where}; }})()', timeout=30000); pg.keyboard.press(' ')
     pg.wait_for_function("QuantaGame.mode === 'done'", timeout=30000); check('past the fork and on: that wins the third level', pg.evaluate('QuantaGame.sim.status') == 'won', pg.evaluate('[QuantaGame.sim.home, QuantaGame.sim.taken]')); pg.screenshot(path=args.out + '-third.png')
     pg.goto(base); pg.wait_for_function('window.QuantaGame')
     # developer mode: the knobs work while you play, and closing it gives the game its values back
@@ -189,6 +189,13 @@ def game(pg, port, check, args):
     pg.wait_for_timeout(2500); pg.screenshot(path=args.out + '-dev.png'); pg.keyboard.press('d'); check('closed, your values stay, and it says so', val()[1] == 10 and not pg.locator('#dev').count() and pg.locator('button', has_text='Your own values').count() == 1, val())
     pg.keyboard.press('d'); pg.locator('#dev button', has_text='The game now').click(); pg.keyboard.press('d'); check('the game now gives its values back', val() == was and not pg.locator('button', has_text='Your own values').count(), val())
     pg.evaluate("async () => { const l = (await Quanta.levels.load())[0].level; l.name = 'Mine'; localStorage.setItem('quanta.grammar.level', JSON.stringify(l)); }"); pg.goto(base + '?play=1'); pg.wait_for_timeout(1500); check('the level from the editor plays', pg.evaluate("QuantaGame.mode === 'play' && QuantaGame.sim.t > 0.5"))
+    # the window: behind time they get emptier and then go; who misses the fork begins again where the level began
+    own = lambda i: (pg.evaluate("async (i) => localStorage.setItem('quanta.grammar.level', JSON.stringify((await Quanta.levels.load())[i].level))", i), pg.goto(base + '?play=1'), pg.wait_for_function("window.QuantaGame && QuantaGame.mode === 'play'"))
+    own(2); pg.wait_for_function('QuantaGame.sim.cy < 146', timeout=30000); pg.keyboard.press(' '); pg.wait_for_function('QuantaGame.sim.back > 9', timeout=30000); pg.screenshot(path=args.out + '-back.png')
+    pg.wait_for_function('QuantaGame.sim.rounds === 2', timeout=30000); check('past the fork the wrong way: back to the start, and a new window', pg.evaluate("QuantaGame.mode === 'play' && QuantaGame.sim.q === 1 && QuantaGame.sim.back === 0"))
+    pg.wait_for_function('QuantaGame.sim.cy < 146', timeout=30000); pg.keyboard.press(' '); pg.evaluate('QuantaGame.sim.t0 -= 1.6'); pg.wait_for_timeout(300); check('late: they get emptier', pg.evaluate('Math.max(...QuantaGame.sim.parts.map((p) => p.risk))') > 0.2, pg.evaluate('QuantaGame.sim.parts.map((p) => p.risk)')); pg.screenshot(path=args.out + '-late.png')
+    pg.evaluate('QuantaGame.sim.t0 -= 6'); pg.wait_for_function('QuantaGame.sim.late > 0', timeout=5000); pg.wait_for_timeout(60); pg.screenshot(path=args.out + '-nova.png')
+    pg.wait_for_function("QuantaGame.mode === 'done'", timeout=30000); check('too late: that loses', pg.evaluate('QuantaGame.sim.status') == 'lost'); pg.wait_for_timeout(900); pg.screenshot(path=args.out + '-toolate.png')
 
 def main():
     ap = argparse.ArgumentParser(); ap.add_argument('--out', default='/tmp/editor'); ap.add_argument('--part', choices=['editor', 'world', 'game'], help='one part only; without it all run, side by side'); args = ap.parse_args()
