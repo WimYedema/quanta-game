@@ -51,6 +51,14 @@ console.log('one world');
   w = L.put(world, 'new', next); const got = L.view(w, 'new'), l = w.levels[ids.length]; ok(l.from.stop === world.levels[ids.length - 1].to.stop && got.floors[0].walls.length === 1 && same(got.floors[0].walls[0].pts, next.floors[0].walls[0].pts) && got.floors[0].items.some((i) => i.type === 'start' && i.x === 16 && i.y === 50) && ids.every((id) => same(L.view(w, id).floors[0].walls, view(id).floors[0].walls)), 'a new level that starts in a chamber goes on from the last stop');
 }
 
+console.log('where the levels meet');
+{
+  const [f] = world.floors, side = (p, q, r) => Math.sign((q[0] - p[0]) * (r[1] - p[1]) - (q[1] - p[1]) * (r[0] - p[0])), cross = (s, t) => side(s.a, s.b, t.a) !== side(s.a, s.b, t.b) && side(t.a, t.b, s.a) !== side(t.a, t.b, s.b), shared = (s, t) => [].concat(s.e.in).some((id) => [].concat(t.e.in).includes(id));
+  const parts = [...f.flows, ...f.walls].flatMap((e) => e.pts.slice(1).map((b, i) => ({ e, a: e.pts[i], b }))), hits = parts.flatMap((s, i) => parts.slice(i + 1).filter((t) => !shared(s, t) && cross(s, t)).map((t) => `${s.e.id} and ${t.e.id}`));
+  ok(!hits.length, 'no flow or tunnel of one level runs through one of another' + (hits.length ? `: ${hits[0]}` : ''));
+  const open = { id: f.id, walls: f.walls, flows: f.flows, items: f.items.filter((i) => i.type === 'text') }, on = G.rules.check({ box: [-1e3, -1e3, 1e3, 1e3], floors: [open] }).filter((x) => x.rule === 'banner'); ok(!on.length, 'and no banner of one lies on them' + (on.length ? `: ${on[0].ref}` : ''));
+}
+
 console.log('the world in the editor');
 {
   const [a, b, c] = ids, IN = { world: true }, same = (x, y) => JSON.stringify(x) === JSON.stringify(y), el = (l, id) => l.floors.flatMap((f) => [...f.walls, ...f.flows, ...f.items]).find((e) => e.id === id), clone = (x) => JSON.parse(JSON.stringify(x)), throws = (f) => { try { f(); return false; } catch (e) { return true; } };

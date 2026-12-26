@@ -48,7 +48,10 @@
     function around(fi, force) {
       if (!force && drawn && drawn.W === W && drawn.cur === cur && drawn.fi === fi) return null; drawn = { W, cur, fi }; if (!on()) return '';
       const sheet = (b) => `<rect x="${b[0]}" y="${b[1]}" width="${b[2] - b[0]}" height="${b[3] - b[1]}" fill="${C.COL.paper}"/>`, box = views(cur).box;
-      back = W.levels.map((l) => sheet(l.box)).join('') + G.render.grid(...box) + `<g opacity="0.32">${others(fi).map((o) => G.render.floorSvg(o.floor, { box, paper: false, grid: false })).join('')}</g>`; return back;
+      // black ground first, so it covers no other level's tunnel; and none inside the frame in hand: each level has its own there
+      const X = [-1e4, -1e4, 1e4, 1e4], hole = `M${X[0]},${X[1]}H${X[2]}V${X[3]}H${X[0]}Z M${box[0]},${box[1]}H${box[2]}V${box[3]}H${box[0]}Z`, isGround = (i) => i.type === 'mass', svg = (floor) => G.render.floorSvg(floor, { box, paper: false, grid: false }), O = others(fi);
+      const ground = O.map((o) => svg({ id: 'ground', walls: [], flows: [], items: o.floor.items.filter(isGround) })).join(''), rest = O.map((o) => svg(Object.assign({}, o.floor, { items: o.floor.items.filter((i) => !isGround(i)) }))).join('');
+      back = W.levels.map((l) => sheet(l.box)).join('') + G.render.grid(...box) + `<clipPath id="outside"><path clip-rule="evenodd" d="${hole}"/></clipPath><g opacity="0.32"><g clip-path="url(#outside)">${ground}</g>${rest}</g>`; return back;
     }
     function frames(px) {
       let t = ''; const V = C.COL.system; for (const l of W.levels) {
