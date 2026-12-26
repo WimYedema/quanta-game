@@ -17,11 +17,15 @@
     // a voice, one a line: when, who, script | text. When: "2s" (seconds) or "y72" (the swarm passes that height)
     const linesText = (L) => (L || []).map((l) => `${l.y != null ? 'y' + l.y : (l.t || 0) + 's'} ${l.voice || 'T'} ${l.script} | ${l.text}`).join('\n');
     const parseLines = (s) => s.split('\n').map((x) => /^\s*(?:y([\d.]+)|([\d.]+)s)\s+([PMT])\s+(.*?)\s*\|\s*(.+?)\s*$/i.exec(x)).filter(Boolean).map((m) => Object.assign(m[1] != null ? { y: +m[1] } : { t: +m[2] }, { voice: VOICES[m[3].toUpperCase()], script: m[4].toUpperCase(), text: m[5] }));
+    // the camera, one shot a line: at which height, how near, and (if it is not the middle) which x it looks at
+    const shotsText = (S) => (S || []).map((k) => `y${k.y} ${k.zoom || 1}×${k.x != null ? ' x' + k.x : ''}`).join('\n');
+    const parseShots = (s) => s.split('\n').map((l) => /^\s*y?\s*(-?[\d.]+)[\s,]+([\d.]+)\s*[×x*]?(?:[\s,]+x\s*(-?[\d.]+))?\s*$/i.exec(l)).filter((m) => m && +m[2] > 0).map((m) => Object.assign({ y: +m[1], zoom: +m[2] }, m[3] != null ? { x: +m[3] } : {}));
     function area(label, value, rows, set) { const t = el('textarea', { value, rows }); t.addEventListener('change', () => { ed.commit(); set(t.value); ed.changed(); }); return el('label', { className: 'tall' }, [label, t]); }
     function levelProps(box) {
       const L = ed.level(), p = L.play || {}, own = () => L.play || (L.play = {}), field = (k, d) => ({ get v() { return p[k] != null ? p[k] : d; }, set v(x) { own()[k] = x; } });
       box.append(el('h3', { textContent: 'In the game' }), ed.select(field('startState', 'M'), 'v', 'Starts as', STATES, 'M'), ed.num(field('startMass', 18), 'v', 'Particles', 18, 1), ed.num(field('needMass', 9), 'v', 'Must reach the exit', 9, 1));
       box.append(area('Voices, one a line: when, who, script | text', linesText(p.lines), 4, (x) => { own().lines = parseLines(x); }), el('p', { className: 'muted', textContent: 'For example "2s M RI NO | You are Minus." or "y72 P HA SU | Change sides." (when you pass that height).' }));
+      box.append(area('Camera, one a line: at which height, how near', shotsText(p.shots), 4, (x) => { const S = parseShots(x); own().shots = S.length ? S : undefined; }), el('p', { className: 'muted', textContent: 'For example "y122 1.3×" or "y122 1.3× x12" (looking at x 12). 1× is the usual distance. In the order you pass them; a tick on the left edge of the level shows each.' }));
       box.append(area('When you lose', p.lost || '', 2, (x) => { own().lost = x || undefined; }), area('A way to win: seconds and what to become', planText(p.plan), 1, (x) => { own().plan = parsePlan(x); }));
       box.append(el('div', { className: 'row' }, [el('button', { textContent: 'Does it win?', on: { click: tryPlan } }), el('button', { textContent: job ? 'Stop looking' : 'Find a way', on: { click: () => (job ? stop('Stopped.') : findPlan()) } })]), el('div', { className: 'muted', textContent: planNote }));
     }

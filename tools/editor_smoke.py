@@ -66,8 +66,39 @@ def interactions(pg, at, check, out):
     load([wall('a', [[14, 2], [14, 30]], weight='heavy')]); pg.keyboard.press('g'); click(13, 12); g = pg.evaluate('QuantaEditor.level.floors[0].items[0]'); check('a grate takes the wall\'s direction and weight', (g['dir'], g['x'], g['y'], g['depth']) == ('v', 12, 10, 2), g)
     pg.keyboard.press('v'); drag((13, 24), (17, 24)); g = pg.evaluate('QuantaEditor.level.floors[0].items[0]'); check('and moves with it', g['x'] == 16 and W()[0] == [18, 2], g)
     load([wall('a', [[4, 18.5], [10, 18.5]])], [], [{'id': 'c', 'type': 'checkpoint', 'x': 22, 'y': 20, 'd': 12, 'entries': [180]}]); click(7, 18.8); pg.wait_for_timeout(450); drag((10, 18.5), (15.6, 18.8)); check('an end snaps to a checkpoint opening', W()[-1] == [16, 18.5], W())
+    # a current along a tunnel, a slogan, the black round a chamber, a corner of a mass
+    F = lambda: pg.evaluate('QuantaEditor.level.floors[0]')
+    tube = [wall('l', [[10, 36], [10, 20]], side=-1), wall('r', [[16, 36], [16, 20]])]
+    load(tube, [], [{'id': 'c', 'type': 'checkpoint', 'x': 13, 'y': 14.5, 'd': 12, 'entries': [90], 'entry': 6}])
+    pg.keyboard.press('c'); click(12, 34); click(12, 16); pg.keyboard.press('Enter'); c = F()['currents'][0]; check('a current settles in the middle of the tunnel', c['pts'] == [[13, 34], [13, 16]] and c['widths'] == [6], c)
+    pg.keyboard.press('v'); click(25, 38); click(13, 26); check('it can be picked', 'Current' in pg.locator('#props h3').inner_text() or 'CURRENT' in pg.locator('#props h3').inner_text(), pg.locator('#props').inner_text())
+    pg.wait_for_timeout(450); drag((13, 30), (13, 32), ['Shift']); c = F()['currents'][0]; check('and moved', c['pts'] == [[13, 36], [13, 18]], c)
+    pg.wait_for_timeout(450); drag((13, 18), (13, 15)); c = F()['currents'][0]; check('its end drags too', c['pts'] == [[13, 36], [13, 15]], c)
+    pg.keyboard.press('l'); click(21, 24); s = F()['items'][-1]; check('a slogan is a large word in a banner', s['type'] == 'text' and s['banner'] == 'colour' and s['size'] == 6, s)
+    pg.locator('#props select').first.select_option(label='FORWARD'); s = F()['items'][-1]; check('its word is chosen from a list', (s['text'], s['caption']) == ('SU SU ME', 'FORWARD'), s)
+    pg.keyboard.press('v'); click(25, 2); click(24, 34); check('a word is picked anywhere on its banner', pg.evaluate('QuantaEditor.sel.id') == s['id'])
+    click(13, 7.5); pg.locator('button', has_text='Black ground round it').click(); m = [i for i in F()['items'] if i['type'] == 'mass']; check('black ground comes round a chamber', len(m) == 2 and len(m[0]['pts']) > 20, m); pg.screenshot(path=out + '-current-slogan.png')
+    pg.locator('button', has_text='Fit the black round it again').click(); check('and once only', len([i for i in F()['items'] if i['type'] == 'mass']) == 2)
+    load([], [], [{'id': 'm', 'type': 'mass', 'pts': [[4, 4], [14, 4], [14, 14], [4, 14]]}]); click(9, 9); pg.wait_for_timeout(500); pg.mouse.dblclick(*at(9, 4)); check('double-click adds a corner to a mass', len(F()['items'][0]['pts']) == 5, F()['items']); pg.wait_for_timeout(500)
+    drag((9, 4), (9, 2)); check('which drags', [9, 2] in F()['items'][0]['pts'], F()['items']); click(9, 2); pg.keyboard.press('Delete'); check('and deletes', len(F()['items']) == 1 and len(F()['items'][0]['pts']) == 4, F()['items'])
+    # every level of the game: each current and word can be picked where you see it, and looking changes nothing
+    pg.on('dialog', lambda d: d.accept())
+    for name in ['First light', 'Slant', 'Junction']:
+        pg.click('#open'); pg.locator('dialog button', has_text=name).click(); pg.wait_for_timeout(300); before = pg.evaluate('JSON.stringify(QuantaEditor.level)'); missed = []
+        spots = pg.evaluate('''() => { const G = QuantaGrammar, f = QuantaEditor.level.floors[0];
+          return f.currents.map((c) => [c.id, [0.3, 0.6, 0.8].map((k) => { const L = G.currentLine(c); return G.plAt(L, G.plLen(L) * k); })]).concat(f.items.filter((t) => t.type === 'text').map((t) => { const B = G.script.box(t); return [t.id, [[(B[0][0] + B[3][0]) / 2, (B[0][1] + B[3][1]) / 2]]]; })); }''')
+        for i, points in spots:                                 # currents may share a stretch, or run under a word: one free spot is enough
+            got = []
+            for x, y in points:
+                click(x, y); got.append(pg.evaluate('QuantaEditor.sel && QuantaEditor.sel.id')); pg.keyboard.press('Escape'); pg.wait_for_timeout(420)
+                if got[-1] == i: break
+            else: missed.append((i, got))
+        check(name + ': its currents and words can be picked, and picking changes nothing', not missed and pg.evaluate('JSON.stringify(QuantaEditor.level)') == before, missed); pg.screenshot(path=out + '-' + name.split()[0].lower() + '.png')
+    pg.click('#open'); pg.locator('dialog button', has_text='First light').click(); pg.wait_for_timeout(300)
+    cam = pg.locator('label.tall', has_text='Camera').locator('textarea'); check('the camera is in the panel', cam.input_value().splitlines()[:2] == ['y122 1.3× x12', 'y98 1×'], cam.input_value())
+    cam.fill('y120 1.5\ny90 1× x14'); cam.dispatch_event('change'); check('and can be changed', pg.evaluate('QuantaEditor.level.play.shots') == [{'y': 120, 'zoom': 1.5}, {'y': 90, 'zoom': 1, 'x': 14}], pg.evaluate('QuantaEditor.level.play.shots')); pg.keyboard.press('Escape')
     # the game's levels: open one, change it, and get a file to propose
-    pg.keyboard.press('v'); pg.on('dialog', lambda d: d.accept())
+    pg.keyboard.press('v')
     pg.click('#open'); pg.locator('dialog button', has_text='First light').click(); pg.wait_for_timeout(400)
     F = lambda: pg.evaluate('QuantaEditor.level.floors[0]')
     check('a level of the game opens', pg.evaluate('QuantaEditor.level.id') == 'first-light' and F()['flows'][0].get('pulse') == {'on': 12, 'off': 42}); pg.screenshot(path=out + '-level.png')

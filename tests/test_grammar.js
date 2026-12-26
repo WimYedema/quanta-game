@@ -191,6 +191,22 @@ console.log('editing');
   ok(eq(f1.walls[2].pts, [[0, 10], [15, 10]]) && eq(f1.walls[0].pts, f0.walls[0].pts), 'a wall between two others follows the one that moves');
 }
 
+console.log('currents and black ground');
+{
+  const E = G.edit, eq = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+  const tunnel = { walls: [W('l', [[10, 60], [10, 20], [20, 10], [40, 10]], { side: -1 }), W('r', [[16, 60], [16, 22.5], [22.5, 16], [40, 16]])], items: [] };
+  const c = E.centreCurrent(tunnel, { pts: [[12, 58], [12, 22], [21, 13], [38, 13]] });
+  ok(c.pts[0][0] === 13 && c.pts[1][0] === 13 && c.pts[3][1] === 13 && c.pts.slice(1).every((p, i) => E.ok45(c.pts[i], p)) && c.widths.every((w) => w >= 6 && w < 7), 'a current settles in the middle of its tunnel, at its angles, as wide as the tunnel');
+  ok(eq(E.centreCurrent({ walls: [], items: [] }, { pts: [[0, 0], [9, 0]], widths: [5] }), { pts: [[0, 0], [9, 0]], widths: [5] }), 'in the open it stays as it is');
+  ok(eq(E.currentCorners([[0, 0], [20, 0], [20, 20], [24, 24]]).map((x) => x.R), [8, 8]) && eq(E.currentCorners([[0, 0], [5, 0], [5, 20]]).map((x) => x.R), [4]), 'its corners are as round as there is room for');
+  for (const [dir, x, y] of [[90, 16, 14], [270, 16, 50], [0, 14, 30], [135, 20, 20]]) {
+    const cp = { id: 'c', type: 'checkpoint', x, y, d: 12, entries: [dir], entry: 6 }, g = E.groundRound([0, 0, 32, 64], cp), a = dir * Math.PI / 180, u = [Math.cos(a), Math.sin(a)], on = (s, t) => [g.left, g.right].some((P) => G.inside([x + u[0] * s - u[1] * t, y + u[1] * s + u[0] * t], P));
+    ok(!on(0.1, 0.1) && !on(5.9, 0) && !on(-6.5, 0.2) && !on(8, 0) && on(-7.5, 0.1) && on(0, 7.5) && on(0, -7.5), `black ground closes round a chamber entered from ${dir}°, and leaves its way in open`);
+    ok(E.groundOf({ items: ['left', 'right'].map((k) => ({ id: k, type: 'mass', pts: g[k] })).concat([{ id: 'm', type: 'mass', pts: [[0, 0], [4, 0], [4, 4]] }]) }, cp).length === 2, 'and is found again');
+  }
+  ok(!!E.groundRound([0, 0, 32, 64], { x: 3, y: 14, entries: [90], entry: 6 }).why, 'too near the edge of the level it says so');
+}
+
 console.log('the route check');
 {
   const at = (type, x, y, o) => Object.assign({ id: type, type, x, y }, o), wall = (o = {}) => W('x', [[0, 10], [20, 10]], o);
@@ -222,6 +238,10 @@ console.log('words on the ground');
   ok(c.y > 10 + 3 * 6 && c.x < 2, 'the English stands under the last syllable, from the same left edge');
   const lv = { id: 'F1', walls: [], flows: [], items: [it] }; ok(G.render.floorSvg(lv, {}).includes('>MINUS<') && !G.render.floorSvg(lv, { play: true }).includes('>MINUS<'), 'the editor draws it, the game writes it itself');
   for (const banner of ['colour', 'frame', 'black']) { const B = G.script.banner(Object.assign({}, it, { banner })), bb = G.script.svg(it.text, it.x, it.y, it.size, '#000', 'M', it), N = [...bb.matchAll(/(-?[\d.]+),(-?[\d.]+)/g)].map((m) => [+m[1], +m[2]]); ok(N.every((p) => G.inside(p, B.in)) && G.inside([c.x, c.y], B.in), `a ${banner} banner holds the whole word and its English`); }
+  const flow = { id: 'f', colour: 'P', side: 1, pts: [[-20, 15], [30, 15]], widths: [1] };
+  ok(has({ items: [Object.assign({}, it, { banner: 'colour' })], flows: [flow] }, 'banner') && !has({ items: [it], flows: [flow] }, 'banner') && !has({ items: [Object.assign({}, it, { banner: 'colour', x: 60 })], flows: [flow] }, 'banner'), 'a banner keeps clear of a flow; a word without one may cross it');
+  const flat = G.script.box(it), up = G.script.box(Object.assign({}, it, { turn: 90 })); ok(Math.abs((Math.max(...up.map((p) => p[0])) - Math.min(...up.map((p) => p[0]))) - (Math.max(...flat.map((p) => p[1])) - Math.min(...flat.map((p) => p[1])))) < 1e-6, 'a turned word takes up the same ground, turned');
+  ok(G.script.WORDS.every(([text, caption]) => { const w = Object.assign({}, it, { text, caption, banner: 'colour' }), c = G.script.caption(w); return G.inside([c.x + 0.94 * c.size * caption.length, c.y], G.script.banner(w).out); }), 'every word in the list fits an upright banner, its English too');
   const cp = { type: 'checkpoint', x: 16, y: 14, d: 12, entries: [90], entry: 6 }, H = G.render.halo(cp, 18); ok(H.length === 18 && H.every(([x, y, r], k) => !(y > 14 && Math.abs(x - 16) < 3 + r) && (!k || Math.hypot(x - H[k - 1][0], y - H[k - 1][1]) > 2 * r)), 'the count: a circle for each, apart, and none in the way in');
 }
 

@@ -61,7 +61,7 @@ What the editor saves and the game plays. JSON; lengths in grid units (g), y dow
 - Its lines start at the first point: one there at 0 s, one every 18g, 6g further on every beat. How hard it kicks is the same in every level (`S.C` in `sim.js`).
 - `glide` (optional): the speed the kicks bring a slow swarm back to, in g/s (8). What is faster is left alone.
 - A level may have several: a particle follows the nearest one it is in. Where the way splits or comes together, let them run along the same line for a while.
-- The editor shows it and keeps it, but cannot draw one yet: after moving a tunnel's walls, change its points in the file.
+- In the editor: the tool Current (C). It does not follow when you move a tunnel's walls: select it and press *To the middle of the tunnel*.
 
 ## Items
 
