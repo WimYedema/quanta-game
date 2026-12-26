@@ -1,29 +1,28 @@
 # The world and its levels
 
-JSON; lengths in grid units (g), y down. All levels are part of one world, `levels/world.json` (`quanta-world/1`). A level is a view on it: `src/levels.js` cuts it out, and the game, the rules and the editor get a level of their own (`quanta-grammar/1`, below). `npm run check -- engine` checks the world and every level in it.
+JSON; lengths in grid units (g), y down. There is one world, `levels/world.json` (`quanta-world/2`), with everything in it: walls, flows, currents, words, black ground, checkpoints. Nothing belongs to a level. A level is a view on the world: `src/levels.js` makes it, and the game, the rules and the editor get a level of their own (`quanta-grammar/1`, below). `npm run check -- engine` checks the world and every level in it.
 
 ```js
 {
-  "format": "quanta-world/1",
+  "format": "quanta-world/2",
   "levels": [                         // in the order of play
     { "id": "slant", "name": "Slant",
-      "box": [0, -240, 71, -99.333333],                // its frame in the world: x0, y0, x1, y1. Cut out, a level begins at 0, 0
-      "from": { "stop": "stop-1", "way": 270 },        // the chamber it begins in, and the side it leaves by
-      "to": { "stop": "stop-2", "way": 135 },          // the chamber it ends in, and the side its tunnel arrives from (a list if there are more)
-      "play": { … } }                                  // as below, its heights and places in the world
+      "box": [0, -240, 71, -99.333333],                // its frame: x0, y0, x1, y1. The paper of the world is the frames of all levels together
+      "from": { "stop": "stop-1", "way": 270 },        // the checkpoint it begins in, and the exit it leaves by; or a place: { "x": 16, "y": -10 }
+      "to": { "stop": "stop-2", "way": 135 },          // the checkpoint it ends in, and the exit it arrives by
+      "play": { … } }                                  // as below
   ],
   "floors": [ { "id": "F1", "walls": [], "flows": [], "currents": [], "items": [] }, … ]   // floors[i + 1] lies below floors[i]
 }
 ```
 
-- Every element says which level it is `"in"`: an id, or a list. A level has only what is in it, however near the rest lies: **a level feels only the flows that take part in it.**
-- `"quiet"`: the levels that see it as well. A flow is closed there (walls on both sides), so it does not act: First light's crossing runs on through Slant.
-- `back` (optional): earlier stops that a tunnel of this level leads back to, `[{ "stop": "stop-1", "way": 180 }]`, also the one it began in. Give each such tunnel a current that ends in that chamber: that is how the game knows where it leads. Who comes back there starts again on the next bar, with a new window (`play.window`).
-- A **stop** is a checkpoint that a level names in `from`, `to` or `back`: stored once, without `in` and without `entries`. Each level opens it on its own side. `start` and `end` lie in its middle; a level that begins elsewhere has a `start` of its own.
-- Where two levels meet, their flows, tunnels and banners keep clear of each other (checked). Only the black ground may overlap: each level has its own round a stop, and it shows in that level alone.
-- Every element has a name (`id`) of its own in the whole world.
-- The editor shows the whole world and has one level in hand, in its place (`Q.levels.view` with `{ world: true }`); after every change it goes back into the world (`Q.levels.put`). A change to something shared changes it for every level that has it, and the editor replays those: as they are, and with each change of sides 0.2 s early and late.
-- What you change stays in your browser. When the game's world has changed since, the two are put together (`Q.levels.merge`); where both changed the same element, yours stays.
+- **What you see acts on you:** every flow of the world acts in every level, as far as its charge reaches. Where two tunnels cross a flow, it is open in both.
+- **Exits and gates:** a checkpoint lists all its exits (`entries`). In a level only the ones it goes through are open, the others are shut gates. Several levels, or several routes, can use one checkpoint.
+- `back` (optional): earlier stops that a tunnel of this level leads back to, `[{ "stop": "stop-1", "way": 180 }]`, also the one it began in. That gate opens once the swarm has left the chamber. Give each such tunnel a current that ends in that chamber: that is how the game knows where it leads. Who comes back there starts again on the next bar, with a new window (`play.window`).
+- **One clock:** it runs on from level to level, and each begins on a bar. A pulse in it lasts a whole number of bars (36g at 16 g/s), so a level plays the same whenever you get there.
+- Black ground keeps out of the tunnels, flows do not run through each other, and through a tunnel only where they are open (all checked). Every element has a name (`id`) of its own in the whole world.
+- The editor edits the world as one level sees it (`Q.levels.view`: with a `start` and an `end`, and with `shut` and `back` on every checkpoint); after every change it goes back (`Q.levels.put`). A change reaches the levels it lies near (28g round their frames), and the editor replays those: as they are, and with each change of sides 0.2 s early and late.
+- What you change stays in your browser. When the game's world has changed since, the two are put together (`Q.levels.merge`); where both changed the same element, yours stays. A world of version 0.27 or before (`quanta-world/1`) is read as one of these.
 
 # One level: `quanta-grammar/1`
 
@@ -33,7 +32,7 @@ What the editor works on and the game plays.
 {
   "format": "quanta-grammar/1",
   "name": "Composed screen",
-  "box": [0, 0, 32.5, 70],          // the area shown in the editor: x0, y0, x1, y1
+  "box": [0, 0, 32.5, 70],          // its frame: x0, y0, x1, y1. One from the world has `sheets` as well, the frames of all levels
   "floors": [ { "id": "F1", "walls": [], "flows": [], "items": [] }, … ]   // floors[i + 1] lies below floors[i]
 }
 ```
@@ -86,7 +85,7 @@ What the editor works on and the game plays.
 
 - `pts`: the middle of the tunnel, in the direction it runs, segments at 0°, 45° or 90°. Begin it behind where the swarm lies (a swarm behind its start is not carried) and end it inside the last chamber.
 - `widths`: the width of the tunnel, one for all or one per segment. `corners`: `R` 2, 4 or 8 (8 if left out).
-- Its lines start at the first point: one there at 0 s, one every 18g, 6g further on every beat. How hard it kicks is the same in every level (`S.C` in `sim.js`).
+- Its lines start at the first point: one there at 0 s, one every 12g, 6g further on every beat. How hard it kicks is the same in every level (`S.C` in `sim.js`).
 - `glide` (optional): the speed the kicks bring a slow swarm back to, in g/s (8). What is faster is left alone.
 - A level may have several: a particle follows the nearest one it is in. Where the way splits or comes together, let them run along the same line for a while.
 - In the editor: the tool Current (C). It does not follow when you move a tunnel's walls: select it and press *To the middle of the tunnel*.
@@ -97,7 +96,7 @@ Every item has `id`, `type`, and (except `mass`) `x`, `y`.
 
 | type | fields |
 |---|---|
-| `start` | the swarm's start. In a checkpoint: the level goes on from the chamber where the one before ended. Draw what surrounds that chamber the same in both (14g above it, 20g below), and the change from one to the next does not show |
+| `start` | the swarm's start. In a checkpoint: the level goes on from the chamber where the one before ended |
 | `end` | the exit. In a checkpoint the whole chamber is the exit. The mark itself is not drawn in the game; one per level |
 | `mass` | `pts`: a black polygon |
 | `pipe` | `d`: 2 or 4 |
@@ -106,7 +105,7 @@ Every item has `id`, `type`, and (except `mass`) `x`, `y`.
 | `grate` | `dir`: `h` or `v`, `len`, `depth` (the wall weight), `lean`: 1 drain / -1 source, `colour`; (x, y) is its start on the wall's back |
 | `observer` | `dir` (degrees, 90 = down), `sweep` (degrees), `reach` |
 | `emitter` | the third's radiation |
-| `checkpoint` | `d`: 12, `entries`: list of angles (degrees) where the ring opens, `entry`: how wide (3; the width of the tunnel), `count`: a circle for each particle round it, filled as they arrive (it needs black ground) |
+| `checkpoint` | `d`: 12, `entries`: list of angles (degrees) where the ring opens, `shut`: those that are closed in this level, `back`: those that open once the swarm is out (both follow from the world), `entry`: how wide (3; the width of the tunnel), `count`: a circle for each particle round it, filled as they arrive (it needs black ground) |
 | `cargo` | `charge`: `P` or `M` |
 | `stone`, `core` | — |
 | `text` | script: `text` (syllables split by spaces, words by ` · `: `KA RE · SU`), `size`, `colour`: `X` graffiti, `P`, `M`, `T` (the third); `down`: one syllable under the other, `bold`: heavy strokes, `banner`: `colour` | `frame` | `black`, a sheet round it, `caption`: what it says in English, small and in ink under it, `turn`: degrees clockwise round (x, y), 45 in a slanted tunnel |

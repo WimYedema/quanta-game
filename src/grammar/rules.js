@@ -81,12 +81,12 @@
 
       // a flow comes from somewhere and goes somewhere: over the edge of the picture, to another floor, or a source, drain or grate of its colour
       if (level.box) {
-        const [x0, y0, x1, y1] = level.box, e = 0.01;
+        const e = 0.01, sheets = level.sheets || [level.box], onIt = (p) => sheets.some(([x0, y0, x1, y1]) => p[0] > x0 + e && p[0] < x1 - e && p[1] > y0 + e && p[1] < y1 - e);      // the world's paper is the frames of all its levels together
         const joins = (it, p, f) => (it.type === 'via' ? Math.hypot(it.x - p[0], it.y - p[1]) < 1 : it.colour !== f.colour && f.colour !== 'A' ? false
           : it.type === 'source' || it.type === 'drain' ? Math.hypot(it.x - p[0], it.y - p[1]) < (it.d || 3) / 2 + 1
             : it.type === 'grate' ? ((r) => Math.hypot(Math.max(r[0] - p[0], 0, p[0] - r[2]), Math.max(r[1] - p[1], 0, p[1] - r[3])) < 1.5)(G.grateRect(it)) : false);
         for (const f of flows) G.flowEnds(f).forEach((p, i) => {
-          if (p[0] <= x0 + e || p[0] >= x1 - e || p[1] <= y0 + e || p[1] >= y1 - e || items.some((it) => joins(it, p, f))) return;
+          if (!onIt(p) || items.some((it) => joins(it, p, f))) return;
           out.push({ level: 'warn', rule: 'flow-end', msg: i ? 'Flow goes nowhere: it needs a drain, a via or the edge of the picture' : 'Flow comes from nowhere: it needs a source, a via or the edge of the picture', at: p, ref: f.id });
         });
       }

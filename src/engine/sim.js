@@ -12,11 +12,13 @@
  *  6. The clock, where a level has a window (so many bars): each particle knows how far it still has to go to the chamber its current ends in, and how
  *     much time is left. Who falls behind gets emptier, and fills up again when it catches up. Too late: on the next beat it goes nova.
  *     A chamber is safe. Enough in the stop, and you go on; a chamber further back gives those who come back to it a new window.
+ *  7. Gates: the exits of a chamber are closed but for the one the level goes through. A way back into the chamber you began in opens when most of
+ *     you are out. The clock never starts again: the next level goes on at the time where the last one ended.
  * There is no code for a situation (a tunnel, a crossing, a way in or out): if one plays badly, change the level or a constant below.
  * The swarm comes from the proof of concept (branch legacy-poc, src/sim.js; 20 px there is 1g here). Wim tuned charge, hold and
  * drag in developer mode, for waves you can surf.
  *
- *   const sim = S.create(world, seed, carry); S.step(sim, dt); S.turn(sim)  // the other charge
+ *   const sim = S.create(world, seed, carry, t); S.step(sim, dt); S.turn(sim)  // the other charge
  *   sim.status: 'play' | 'won' | 'lost'; sim.events: what happened, for sound and drawing (whoever reads them empties the list) */
 (function (root) {
   'use strict';
@@ -34,7 +36,7 @@
     TEMPO: 320 / 3,                           // beats a minute: the one clock. Levels give the speed of their flows at 320 / 3, and all of it speeds up along
     CUR: 8, GAIN: 0.45, RUSH: 11,             // 5: the glide the current brings you to (g/s; a current can have its own), how much of what is missing a kick gives, the rush on top of it that is gone in a moment (g/s)
     HIT: 0.05, EBB: 0.11,                     //    how long a kick takes, how fast the rush ebbs away (s)
-    STEP: 6, GAP: 18, REACH: 7, FAR: 0.25,    //    the lines: how far they go in a beat, how far they are apart, how far in front of one the kick is strong (g), and what is left of it far away
+    STEP: 6, GAP: 12, REACH: 7, FAR: 0.25,    //    the lines: how far they go in a beat, how far they are apart, how far in front of one the kick is strong (g), and what is left of it far away
     STEER: 0.65, MID: 4,                      //    how much of a bend it turns you along, and the pull back from its edge to the middle (g/s²)
     TURN: 0.35,                               // changing sides runs through the swarm particle by particle, within this time (s)
     BAR: 4, HEAD: 2, FULL: 1.5, LATE: -1,     // 6: beats in a bar; the pace that is in time does the whole way in the window less this many beats; with so many beats to spare a particle is full, with so many it is too late
@@ -43,12 +45,12 @@
   const rng = (a) => () => { a = (a + 0x6D2B79F5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
   const clamp = (v, a, b) => (v < a ? a : v > b ? b : v), hyp = Math.hypot;
 
-  // carry: those who come from the level before, as they lay in its last chamber ([{ x, y, m }, …]); without it the level's own number starts
-  function create(world, seed = 1, carry = null) {
+  // t: the time on the clock when it begins, on a bar. carry: those who come from the level before, as they lay in its last chamber ([{ x, y, m }, …]); without it the level's own number starts
+  function create(world, seed = 1, carry = null, t = 0) {
     const r = rng(seed), q = world.play.startState === 'P' ? 1 : -1, parts = [], one = (i, x, y, m) => parts.push({ id: i, x, y, vx: 0, vy: 0, m, q, to: q, wait: 0, away: 0, home: false, back: false, out: false, on: null, left: 0, risk: 0, bed: null, rush: 0, kick: 0, gain: 0, push: 0 });
     if (carry) carry.forEach((p, i) => one(i, p.x, p.y, p.m || 1));
     else for (let i = 0; i < world.play.startMass; i++) { const a = i * 2.39996, d = 0.5 * Math.sqrt(i); one(i, world.start[0] + Math.cos(a) * d + (r() - 0.5) * 0.1, world.start[1] + Math.sin(a) * d + (r() - 0.5) * 0.1, 1); }
-    const sim = { world, t: 0, acc: 0, status: 'play', parts, q, r, home: 0, back: 0, t0: 0, again: null, rounds: 1, over: false, late: 0, lost: 0, taken: 0, broken: 0, turns: 0, enough: null, cx: null, cy: null, vx: 0, vy: 0, rx: 0, ry: 0, tally: world.charges.map(() => ({ P: 0, M: 0 })), events: [] };
+    const sim = { world, t, began: t, acc: 0, status: 'play', parts, q, r, home: 0, back: 0, t0: t, again: null, rounds: 1, over: false, late: 0, lost: 0, taken: 0, broken: 0, turns: 0, enough: null, cx: null, cy: null, vx: 0, vy: 0, rx: 0, ry: 0, tally: world.charges.map(() => ({ P: 0, M: 0 })), events: [] };
     centre(sim); return sim;
   }
   const copy = (sim) => Object.assign({}, sim, { parts: sim.parts.map((p) => Object.assign({}, p)), tally: sim.tally.map((t) => Object.assign({}, t)), events: [], r: rng((sim.t * 1000 + sim.turns) | 0) });
@@ -90,9 +92,10 @@
   }
   // how far the lines of a current have come at time t, for drawing: quick to start, softer to stop, then they wait for the next beat
   function lines(t) { const n = Math.floor(t / beat()), u = Math.min(1, (t / beat() - n) * 1.65), a = 0.3; return (n + (u < a ? u * u / a : 1 - (1 - u) * (1 - u) / (1 - a))) * C.STEP; }
-  // the open flows as they are now: a grain of charge for every g of them
-  function grains(W, t) {
-    const out = []; for (const c of W.charges) { const n = Math.max(1, Math.round(c.len)), l = c.len / n; for (let i = 0; i < n; i++) { const s = (i + 0.5) * l, k = chargeAt(c.flow, c.s0 + s, t); if (k > 0) out.push(c.a[0] + c.u[0] * s, c.a[1] + c.u[1] * s, k * l * c.w * c.flow.q * C.CHARGE); } }
+  const apart = (a, b, d) => a[2] < b[0] - d || a[0] > b[2] + d || a[3] < b[1] - d || a[1] > b[3] + d;
+  // the open flows as they are now: a grain of charge for every g of them; with bb only those that can be felt in that box
+  function grains(W, t, bb = null) {
+    const out = []; for (const c of W.charges) { if (bb && apart(c.bb, bb, C.RANGE)) continue; const n = Math.max(1, Math.round(c.len)), l = c.len / n; for (let i = 0; i < n; i++) { const s = (i + 0.5) * l, k = chargeAt(c.flow, c.s0 + s, t); if (k > 0) out.push(c.a[0] + c.u[0] * s, c.a[1] + c.u[1] * s, k * l * c.w * c.flow.q * C.CHARGE); } }
     return out;
   }
   // 1: the push on a Plus charge at (x, y), from all the charge there is (a Minus gets the opposite)
@@ -118,9 +121,12 @@
   }
   function step(sim, dt) { sim.acc += dt; while (sim.acc >= C.H - 1e-9) { sim.acc -= C.H; tick(sim, C.H); } }
 
+  // the box round all of the swarm: the world outside its reach is left alone, so a large one costs no more than a small one
+  function around(P) { const b = [Infinity, Infinity, -Infinity, -Infinity]; for (const p of P) { if (p.x < b[0]) b[0] = p.x; if (p.y < b[1]) b[1] = p.y; if (p.x > b[2]) b[2] = p.x; if (p.y > b[3]) b[3] = p.y; } return b; }
+
   function tick(sim, h) {
     if (sim.status !== 'play') return;
-    const W = sim.world, P = sim.parts, t = sim.t += h, E = grains(W, t), drag = Math.exp(-C.DRAG * h), n = Math.floor((t - h / 2) / beat()), now = n !== Math.floor((t - h * 1.5) / beat()) ? n : null;
+    const W = sim.world, P = sim.parts, t = sim.t += h, bb = around(P), E = grains(W, t, bb), drag = Math.exp(-C.DRAG * h), n = Math.floor((t - h / 2) / beat()), now = n !== Math.floor((t - h * 1.5) / beat()) ? n : null;
     for (const p of P) {
       if (p.q !== p.to && (p.wait -= h) <= 0) p.q = p.to;
       let [ax, ay] = bond(sim, p); const [ex, ey] = field(E, p.x, p.y); ax += p.q * ex; ay += p.q * ey;
@@ -129,8 +135,11 @@
       const a = hyp(ax, ay); if (a > C.MAX) { ax *= C.MAX / a; ay *= C.MAX / a; }
       p.vx = (p.vx + ax * h) * drag; p.vy = (p.vy + ay * h) * drag; p.x += p.vx * h; p.y += p.vy * h;
     }
-    for (const p of P) for (let k = 0; k < 2; k++) for (const s of W.solids) collide(p, s, sim);
+    sim.shut = W.gates.length > 0 && W.play.window > 0 && P.filter((p) => !p.out).length * 2 > P.length;
+    const near = W.solids.filter((s) => !apart(s.bb, bb, 2)); if (sim.shut) for (const g of W.gates) near.push(...g.solids);
+    for (const p of P) for (let k = 0; k < 2; k++) for (const s of near) collide(p, s, sim);
     W.charges.forEach((c, i) => {
+      if (apart(c.bb, bb, C.RANGE)) return;
       for (const p of P) {
         const rx = p.x - c.a[0], ry = p.y - c.a[1], al = rx * c.u[0] + ry * c.u[1], ac = rx * c.n[0] + ry * c.n[1]; if (al < 0 || al > c.len) { if (p.side) delete p.side[i]; continue; }
         if (p.q !== c.flow.q && !p.home && Math.abs(ac) < c.w / 2 + C.R && chargeAt(c.flow, c.s0 + al, t, 0)) p.gone = 'taken';   // 2: the touch
@@ -154,7 +163,7 @@
     for (const p of sim.parts) if (!p.home && !p.gone) {
       const room = W.chambers.find((k) => !k.goal && hyp(p.x - k.x, p.y - k.y) < k.r - 0.3);
       if (room) { p.risk = 0; if (p.out || shut) { p.home = p.back = true; sim.back++; sim.events.push({ k: 'home', n: sim.back }); } continue; }
-      p.out = true;
+      if (!p.out && W.chambers.some((k) => !k.goal && hyp(p.x - k.x, p.y - k.y) < k.r + 1.5)) continue; p.out = true;      // against the wall of its chamber, or in the opening, it has not left yet
       if (g && p.on && p.left != null && time < beats(W)) p.risk = clamp((C.FULL - (time - p.left / g)) / (C.FULL - C.LATE), 0, 1);
       if (shut || (p.risk >= 1 && n != null)) p.gone = 'late';
     }
@@ -187,8 +196,8 @@
     if (-vn > 6) sim.events.push({ k: 'hit', x: p.x, y: p.y, v: -vn }); if (-vn > C.HARD && (p.m *= 0.75) < 0.4) p.gone = 'broken';
   }
 
-  // play a plan ([[seconds, 'P'], …]) to its end
-  function replay(world, plan, seed = 1, maxT = 90) { const sim = create(world, seed); let i = 0; while (sim.status === 'play' && sim.t < maxT) { while (i < plan.length && sim.t >= plan[i][0] - 1e-6) turn(sim, plan[i++][1] === 'P' ? 1 : -1); tick(sim, C.H); sim.events.length = 0; } return sim; }
+  // play a plan ([[seconds since the level began, 'P'], …]) to its end
+  function replay(world, plan, seed = 1, maxT = 90, t = 0) { const sim = create(world, seed, null, t); let i = 0; while (sim.status === 'play' && sim.t - t < maxT) { while (i < plan.length && sim.t - t >= plan[i][0] - 1e-6) turn(sim, plan[i++][1] === 'P' ? 1 : -1); tick(sim, C.H); sim.events.length = 0; } return sim; }
 
   Q.sim = { C, left, create, copy, step, turn, beat, pace, lines, chargeAt, grains, field, bond, replay };
   if (node) module.exports = Q.sim;

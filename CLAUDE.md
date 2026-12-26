@@ -16,9 +16,9 @@ Read the row for your task, not the whole repository. `npm run outline -- <file>
 | The game on screen: input, camera, words | `src/game.js`; sound: `audio.js` | `smoke` |
 | How the forces look, tuning them while playing | `src/dev.js` (developer mode, key D); Wim sends its copied values | `smoke` |
 | Editor: drawing, dragging, snapping | `src/grammar/edit.js` (operations, no DOM), `editor.js` | `grammar smoke` |
-| Editor: the world round the level in hand, frames, sharing, replaying other levels | `src/grammar/editor_world.js`, `src/levels.js` | `engine smoke` |
+| Editor: the world and its levels, frames, replaying the levels a change reaches | `src/grammar/editor_world.js`, `src/levels.js` | `engine smoke` |
 | Editor: settings, winning, proposing | `src/grammar/editor_game.js` | `smoke` |
-| The world file; cutting a level out of it, putting it back | `src/levels.js`, `docs/LEVEL_FORMAT.md` | `engine` |
+| The world file; a level as a view on it, its gates, putting it back | `src/levels.js`, `docs/LEVEL_FORMAT.md` | `engine` |
 | Does Start reach End; is a level winnable | `src/grammar/route.js`; `src/engine/solver.js` | `grammar`; `engine` |
 | What comes next | `docs/IDEAS.md` (the game), `docs/ENGINE.md` (the engine) | |
 

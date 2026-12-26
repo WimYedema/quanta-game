@@ -21,7 +21,7 @@ Tune in developer mode (key D in the game): decay, strength and reach are consta
 
 **Plays now:** walls of any outline with their connections, mass, pipes, checkpoints (as a chamber and an exit), flows in conduits, open charge with or without pulses, the count of what passes a flow, strays, impacts. Two states: Plus and Minus.
 
-**From level to level:** those who arrive go on, from where they lie. A level whose start lies in a checkpoint begins in the last chamber of the level before (`world.from`); lose, and you start there again with as many as you came with.
+**From level to level:** those who arrive go on, from where they lie. A level whose start lies in a checkpoint begins in the last chamber of the level before (`world.from`), on the next bar, and the clock runs on (`sim.began`; plans and the time taken count from there). So make waves that last a whole bar (36g at 16 g/s), or a level plays differently each time; lose, and you start there again with as many as you came with.
 
 Worth knowing for a relay (one colour's waves hand you over to the other's): the waves beyond a crossing push back whoever is not yet in the other colour, so a thin crossing leaves a swarm that does nothing hanging before it. At 2g wide it takes them.
 
