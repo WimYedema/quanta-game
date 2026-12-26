@@ -7,11 +7,13 @@ let failed = 0; const ok = (cond, msg) => { if (cond) console.log('  ok   ' + ms
 const ROOT = path.join(__dirname, '..'), read = (f) => fs.readFileSync(path.join(ROOT, f), 'utf8');
 
 console.log('the levels');
-const ids = JSON.parse(read('levels/index.json')).levels;
-for (const f of fs.readdirSync(path.join(ROOT, 'levels'))) if (f !== 'index.json') ok(ids.includes(f.replace(/\.json$/, '')), f + ' is listed in levels/index.json');
+const src = read('levels/world.json').replace(/\r\n/g, '\n').trimEnd() + '\n', world = L.world(src), ids = world.levels.map((l) => l.id), view = (id) => L.view(world, id);
+ok(L.worldText(world) === src, 'the world: written the way the editor writes it');
+{ const all = world.floors.flatMap((f) => ['walls', 'flows', 'currents', 'items'].flatMap((k) => f[k])), stops = world.levels.flatMap((l) => [l.from, l.to].concat(l.back || [])).filter(Boolean).map((e) => e.stop), of = (e) => [].concat(e.in || [], e.quiet || []), lost = all.filter((e) => !(stops.includes(e.id) || of(e).length) || of(e).some((id) => !ids.includes(id)));
+  ok(new Set(all.map((e) => e.id)).size === all.length, 'every element has a name of its own'); ok(!lost.length, 'and is in a level that exists' + (lost.length ? `: not ${lost[0].id}` : '')); }
 for (const id of ids) {
-  const src = read(`levels/${id}.json`).replace(/\r\n/g, '\n').trimEnd() + '\n', lv = L.parse(src), w = Q.world(lv), route = G.route.check(lv), found = G.rules.check(lv), plan = w.play.plan || [];
-  ok(L.text(lv) === src, id + ': written the way the editor writes it');
+  const lv = view(id), w = Q.world(lv), route = G.route.check(lv), found = G.rules.check(lv), plan = w.play.plan || [];
+  ok(L.worldText(L.put(world, id, view(id))) === src, id + ': cut out of the world and put back, nothing changes');
   ok(!found.length, id + ': follows the visual grammar' + (found.length ? ` (${found[0].msg})` : ''));
   ok(!w.unplayed.length, id + ': has nothing the game cannot play' + (w.unplayed.length ? ` (${w.unplayed.join(', ')})` : ''));
   ok(route && route.ok, id + ': ' + (route ? route.msg : 'it has no End'));
@@ -22,7 +24,7 @@ for (const id of ids) {
 
 console.log('from one level to the next');
 {
-  const load = (id) => Q.world(L.parse(read(`levels/${id}.json`))), W = ids.map(load);
+  const load = (id) => Q.world(view(id)), W = ids.map(load);
   W.slice(1).forEach((w, i) => {
     const g = W[i].goal; ok(w.from && g.chamber && w.play.needMass <= W[i].play.needMass, `${ids[i + 1]}: starts in the chamber ${ids[i]} ends in, and can be won by whoever gets there`);
     const s = S.replay(W[i], W[i].play.plan, 1), P = s.parts.filter((p) => p.home).slice(0, W[i].play.needMass).map((p) => ({ x: p.x - g.x + w.from.x, y: p.y - g.y + w.from.y, m: p.m }));
@@ -30,6 +32,23 @@ console.log('from one level to the next');
     let won = 0; for (const seed of [1, 2, 3, 4]) { const t = S.create(w, seed, P); let k = 0; while (t.status === 'play' && t.t < 60) { while (k < w.play.plan.length && t.t >= w.play.plan[k][0]) S.turn(t, w.play.plan[k++][1] === 'P' ? 1 : -1); S.step(t, 1 / 60); } won += t.status === 'won'; }
     ok(won === 4, `${ids[i + 1]}: its plan also wins with the fewest who can arrive (${P.length}; ${won} of 4)`);
   });
+}
+
+console.log('one world');
+{
+  const [a, b, c] = ids, find = (l, id) => l.floors[0].flows.concat(l.floors[0].items, l.floors[0].walls).find((e) => e.id === id), same = (x, y) => JSON.stringify(x) === JSON.stringify(y);
+  ok(world.levels.slice(1).every((l, i) => l.from && l.from.stop === world.levels[i].to.stop), 'each level begins at the stop where the one before ends: one chamber, stored once');
+  const flow = world.floors[0].flows.find((f) => f.quiet === b), charges = (id) => Q.world(view(id)).charges.filter((x) => x.flow.id === flow.id).length; ok(charges(a) > 0 && !charges(b) && !!find(view(b), flow.id), 'a flow that is quiet in a level is seen there, and does not act');
+  const lv = view(b); find(lv, 'come').x += 2; let w = L.put(world, b, lv); ok(find(L.view(w, b), 'come').x === find(view(b), 'come').x + 2 && same(L.view(w, a), view(a)) && same(L.view(w, c), view(c)), 'what one level has to itself changes only there');
+  const mv = view(b); find(mv, flow.id).colour = 'M'; w = L.put(world, b, mv); ok(find(L.view(w, a), flow.id).colour === 'M' && same(find(L.view(w, a), flow.id).conduit, find(view(a), flow.id).conduit), 'what it shares changes for both, and stays open where it acts');
+  const rm = view(b); rm.floors[0].flows = rm.floors[0].flows.filter((f) => f.id !== flow.id); w = L.put(world, b, rm); ok(!find(L.view(w, b), flow.id) && same(L.view(w, a), view(a)), 'taken out of one level, it stays in the other');
+  {                                                              // a tunnel that leads back to an earlier stop: the one it began in, or one further back
+    const bw = JSON.parse(JSON.stringify(world)), l = bw.levels[2], early = bw.levels[0].to.stop; l.back = [{ stop: l.from.stop, way: 180 }, { stop: early, way: 0 }];
+    const lv = L.view(bw, c), cps = lv.floors[0].items.filter((i) => i.type === 'checkpoint'), at = (id) => cps.filter((i) => i.id === id); ok(at(l.from.stop).length === 1 && same(at(l.from.stop)[0].entries, [270, 180]) && at(early).length === 1 && same(at(early)[0].entries, [0]) && Q.world(lv).goal.chamber, 'a level can name earlier stops that its tunnels lead back to');
+    const again = L.put(bw, c, lv); ok(same(again.levels[2].back, l.back) && same(again.levels[2].from, l.from) && same(again.floors, bw.floors) && same(L.view(bw, a), view(a)) && same(L.view(bw, b), view(b)), 'and keeps them when it is put back; the other levels stay as they were');
+  }
+  const next = { format: 'quanta-grammar/1', name: 'New', box: [0, 0, 32, 60], play: {}, floors: [{ id: 'F1', walls: [{ id: 'right', pts: [[19, 50], [19, 10]], weight: 'std', side: 1, corners: [] }], flows: [], items: [{ id: 's', type: 'start', x: 16, y: 50 }, { id: 'k', type: 'checkpoint', x: 16, y: 50, d: 12, entries: [270], entry: 6 }] }] };
+  w = L.put(world, 'new', next); const got = L.view(w, 'new'), l = w.levels[ids.length]; ok(l.from.stop === world.levels[ids.length - 1].to.stop && got.floors[0].walls.length === 1 && same(got.floors[0].walls[0].pts, next.floors[0].walls[0].pts) && got.floors[0].items.some((i) => i.type === 'start' && i.x === 16 && i.y === 50) && ids.every((id) => same(L.view(w, id).floors[0].walls, view(id).floors[0].walls)), 'a new level that starts in a chamber goes on from the last stop');
 }
 
 console.log('open conduits');
@@ -84,12 +103,12 @@ console.log('the rules of play');
     const w = round(S.C.STEER), f = round(0); ok(w[0] < f[0] && w[1] < f[1], `it takes a swarm round a bend together (${w[0].toFixed(1)} s and ${w[1].toFixed(1)} g wide, ${f[0].toFixed(1)} s and ${f[1].toFixed(1)} g without)`); ok(w[2] > 0.2, `and leaves room to swing into the wall (${w[2].toFixed(1)} knocks each)`);
     const old = S.C.TEMPO, at = (t) => S.chargeAt({ pulse: { on: 9, off: 9 }, speed: 16 }, 0, t, 0), slow = [0.3, 0.7, 1].map(at); S.C.TEMPO = old * 1.25; ok(slow.every((x, i) => at([0.3, 0.7, 1][i] / 1.25) === x) && Math.abs(S.beat() * 1.25 - b) < 1e-9, 'one tempo for everything: the pulses go along with the beat'); S.C.TEMPO = old;
     const glide = (g) => { const s = still('P'); s.world.currents.forEach((c) => { c.glide = g; }); S.step(s, 4 * b - 0.02); return up(s); }; ok(glide(12) > glide(null) + 1, `a current can bring you to a glide of its own (${glide(12).toFixed(1)} against ${glide(null).toFixed(1)} g/s)`);
-    for (const id of ids) ok(Q.world(L.parse(read(`levels/${id}.json`))).currents.length >= 1, id + ': has a current');
+    for (const id of ids) ok(Q.world(view(id)).currents.length >= 1, id + ': has a current');
   }
   const hard = flying('M', 90, 0); for (const p of hard.parts) p.vx = 40; S.step(hard, 0.3); ok(hard.parts.some((p) => p.m < 1), 'a hard impact breaks something off');
   const a = run(make({ flows: [...behind, cross] }), 5, [[3, 1]]), b = run(make({ flows: [...behind, cross] }), 5, [[3, 1]]); ok(JSON.stringify(a.parts) === JSON.stringify(b.parts), 'the same moves give the same run');
   // no way through a wall, however fast: throw swarms about in the sample and in the first level
-  let inside = 0, bad = 0; for (const lv of [G.sampleLevel(), L.parse(read(`levels/${ids[0]}.json`))]) { const W = Q.world(lv); for (let k = 0; k < 6; k++) { const s = S.create(W, k + 1); for (const p of s.parts) { p.vx = 40 * Math.cos(k); p.vy = 40 * Math.sin(k); } for (let i = 0; i < 40; i++) { S.step(s, 0.1); if (i % 7 === k) S.turn(s); for (const p of s.parts) { if (![p.x, p.y, p.vx, p.vy].every(Number.isFinite)) bad++; if (W.solids.some((x) => G.inside([p.x, p.y], x.P))) inside++; } } } }
+  let inside = 0, bad = 0; for (const lv of [G.sampleLevel(), view(ids[0])]) { const W = Q.world(lv); for (let k = 0; k < 6; k++) { const s = S.create(W, k + 1); for (const p of s.parts) { p.vx = 40 * Math.cos(k); p.vy = 40 * Math.sin(k); } for (let i = 0; i < 40; i++) { S.step(s, 0.1); if (i % 7 === k) S.turn(s); for (const p of s.parts) { if (![p.x, p.y, p.vx, p.vy].every(Number.isFinite)) bad++; if (W.solids.some((x) => G.inside([p.x, p.y], x.P))) inside++; } } } }
   ok(!bad && inside === 0, `swarms thrown about at 40 g/s stay finite and out of the walls (${inside} inside)`);
 }
 console.log('files');

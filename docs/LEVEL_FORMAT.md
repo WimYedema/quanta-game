@@ -1,6 +1,31 @@
-# Level format: `quanta-grammar/1`
+# The world and its levels
 
-What the editor saves and the game plays. JSON; lengths in grid units (g), y down. The levels are `levels/<id>.json`, listed in the order of play in `levels/index.json`; one that is not listed is not in the game. `src/levels.js` reads and writes the files (one element a line, so a change reads well on GitHub); `npm run check -- engine` checks them.
+JSON; lengths in grid units (g), y down. All levels are part of one world, `levels/world.json` (`quanta-world/1`). A level is a view on it: `src/levels.js` cuts it out, and the game, the rules and the editor get a level of their own (`quanta-grammar/1`, below). `npm run check -- engine` checks the world and every level in it.
+
+```js
+{
+  "format": "quanta-world/1",
+  "levels": [                         // in the order of play
+    { "id": "slant", "name": "Slant",
+      "box": [0, -240, 71, -99.333333],                // its frame in the world: x0, y0, x1, y1. Cut out, a level begins at 0, 0
+      "from": { "stop": "stop-1", "way": 270 },        // the chamber it begins in, and the side it leaves by
+      "to": { "stop": "stop-2", "way": 135 },          // the chamber it ends in, and the side its tunnel arrives from (a list if there are more)
+      "play": { … } }                                  // as below, its heights and places in the world
+  ],
+  "floors": [ { "id": "F1", "walls": [], "flows": [], "currents": [], "items": [] }, … ]   // floors[i + 1] lies below floors[i]
+}
+```
+
+- Every element says which level it is `"in"`: an id, or a list. A level has only what is in it, however near the rest lies: **a level feels only the flows that take part in it.**
+- `"quiet"`: the levels that see it as well. A flow is closed there (walls on both sides), so it does not act: First light's crossing runs on through Slant.
+- `back` (optional, no level has it yet): earlier stops that a tunnel of this level leads back to, `[{ "stop": "stop-1", "way": 180 }]`, also the one it began in. The file holds them and the level shows them; the game does not yet know what arriving there means.
+- A **stop** is a checkpoint that a level names in `from`, `to` or `back`: stored once, without `in` and without `entries`. Each level opens it on its own side. `start` and `end` lie in its middle; a level that begins elsewhere has a `start` of its own.
+- Every element has a name (`id`) of its own in the whole world.
+- The editor opens one level at a time and puts it back into the world (`Q.levels.put`). A change to something shared changes it for every level that has it; *Propose change* replays those.
+
+# One level: `quanta-grammar/1`
+
+What the editor works on and the game plays.
 
 ```js
 {
