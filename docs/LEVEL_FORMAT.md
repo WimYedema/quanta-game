@@ -21,7 +21,8 @@ JSON; lengths in grid units (g), y down. All levels are part of one world, `leve
 - `back` (optional, no level has it yet): earlier stops that a tunnel of this level leads back to, `[{ "stop": "stop-1", "way": 180 }]`, also the one it began in. The file holds them and the level shows them; the game does not yet know what arriving there means.
 - A **stop** is a checkpoint that a level names in `from`, `to` or `back`: stored once, without `in` and without `entries`. Each level opens it on its own side. `start` and `end` lie in its middle; a level that begins elsewhere has a `start` of its own.
 - Every element has a name (`id`) of its own in the whole world.
-- The editor opens one level at a time and puts it back into the world (`Q.levels.put`). A change to something shared changes it for every level that has it; *Propose change* replays those.
+- The editor shows the whole world and has one level in hand, in its place (`Q.levels.view` with `{ world: true }`); after every change it goes back into the world (`Q.levels.put`). A change to something shared changes it for every level that has it, and the editor replays those: as they are, and with each change of sides 0.2 s early and late.
+- What you change stays in your browser. When the game's world has changed since, the two are put together (`Q.levels.merge`); where both changed the same element, yours stays.
 
 # One level: `quanta-grammar/1`
 
