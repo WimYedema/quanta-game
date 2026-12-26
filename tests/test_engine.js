@@ -51,6 +51,21 @@ console.log('one world');
   w = L.put(world, 'new', next); const got = L.view(w, 'new'), l = w.levels[ids.length]; ok(l.from.stop === world.levels[ids.length - 1].to.stop && got.floors[0].walls.length === 1 && same(got.floors[0].walls[0].pts, next.floors[0].walls[0].pts) && got.floors[0].items.some((i) => i.type === 'start' && i.x === 16 && i.y === 50) && ids.every((id) => same(L.view(w, id).floors[0].walls, view(id).floors[0].walls)), 'a new level that starts in a chamber goes on from the last stop');
 }
 
+console.log('the world in the editor');
+{
+  const [a, b, c] = ids, IN = { world: true }, same = (x, y) => JSON.stringify(x) === JSON.stringify(y), el = (l, id) => l.floors.flatMap((f) => [...f.walls, ...f.flows, ...f.items]).find((e) => e.id === id), clone = (x) => JSON.parse(JSON.stringify(x)), throws = (f) => { try { f(); return false; } catch (e) { return true; } };
+  ok(ids.every((id) => L.worldText(L.put(world, id, L.view(world, id, IN), IN)) === src), 'each level, taken in its own place and put back, changes nothing');
+  let lv = L.view(world, b, IN); lv.box[1] -= 10; let w = L.put(world, b, lv, IN); ok(same(L.view(w, b, IN).floors, L.view(world, b, IN).floors) && L.view(w, b).box[3] === view(b).box[3] + 10 && same(w.floors, world.floors), 'a frame that grows leaves everything where it is');
+  lv = L.view(world, a, IN); const stop = world.levels[0].to.stop; for (const i of lv.floors[0].items) if (i.id === stop || i.type === 'end') i.x += 1; w = L.put(world, a, lv, IN); ok(el(L.view(w, b, IN), stop).x === el(L.view(world, b, IN), stop).x + 1 && w.levels[0].to.stop === stop, 'a stop that moves, moves for the level that starts there');
+  const flow = world.floors[0].flows.find((f) => f.quiet === b).id; w = L.share(world, flow, b, 'in'); ok(Q.world(L.view(w, b)).charges.some((x) => x.flow.id === flow), 'an element can take part in one more level'); w = L.share(world, flow, b, ''); ok(!el(L.view(w, b), flow) && el(L.view(w, a), flow) && throws(() => L.share(w, flow, a, '')), 'or no longer be in it, but it stays in one');
+  const g = L.grow(world, 'Next one'), n = L.view(g.world, g.id, IN), last = world.levels[ids.length - 1].to.stop; ok(g.id === 'next-one' && el(n, last) && el(n, 'start') && ids.every((id) => same(L.view(g.world, id), view(id))), 'a new level begins at the last stop');
+  n.floors[0].items.push({ id: 'far', type: 'checkpoint', x: el(n, last).x, y: n.box[1] + 12, d: 12, entries: [90] }, { id: 'e', type: 'end', x: el(n, last).x, y: n.box[1] + 12 }); w = L.put(g.world, g.id, n, IN); const to = w.levels[ids.length].to; ok(to && L.view(w, g.id, IN).floors[0].items.filter((i) => i.type === 'checkpoint').length === 2 && L.view(w, g.id, IN).floors[0].items.filter((i) => i.type === 'end').length === 1, 'a chamber with the End in it becomes its stop');
+  ok(same(L.drop(w, g.id), world), 'taken out again, the world is as it was');
+  const mine = L.view(world, a, IN), theirs = view(b); mine.name = 'Mine'; mine.floors[0].walls[0].weight = 'razor'; el(theirs, 'come').x += 2; const M = L.put(world, a, mine, IN), T = L.put(world, b, theirs), m = L.merge(world, M, T);
+  ok(!m.both.length && same(L.view(m.world, a), L.view(M, a)) && same(L.view(m.world, b), L.view(T, b)) && same(L.view(m.world, c), view(c)), 'changes made here and in the game since come together'); ok(same(L.merge(world, world, T).world, T) && same(L.merge(world, M, world).world, M), 'and a change on one side only comes out as it is');
+  const T2 = clone(M); T2.levels[0].name = 'Theirs'; const m2 = L.merge(world, M, T2); ok(m2.both.includes(a) && m2.world.levels[0].name === 'Mine', 'where both changed the same thing, mine stays, and it says so');
+}
+
 console.log('open conduits');
 {
   const f = (c) => Q.world({ box: [0, 0, 32, 40], floors: [{ id: 'F1', walls: [], items: [], flows: [{ id: 'f', colour: 'P', side: 1, pts: [[5, 40], [5, 0]], widths: [2], corners: [], conduit: [c] }] }] }).charges.length;

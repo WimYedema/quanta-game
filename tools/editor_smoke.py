@@ -5,7 +5,7 @@ whole walls with the mouse, connects, joins, and checks a route. Saves screensho
 Usage: python3 tools/editor_smoke.py [--out /tmp/editor]   (needs: pip install playwright; a Chrome or Chromium)
 It serves the repo on a free local port, so no server needs to be running. Exit code 1 on a page error.
 """
-import argparse, contextlib, json, http.server, os, socketserver, sys, threading
+import argparse, contextlib, json, http.server, os, socketserver, subprocess, sys, threading
 from playwright.sync_api import sync_playwright
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -18,8 +18,17 @@ def serve():
     threading.Thread(target=httpd.serve_forever, daemon=True).start()
     return httpd
 
-def interactions(pg, at, check, out):
-    """Mouse work on small levels made for it. Coordinates in g."""
+def open_editor(pg, port):
+    """The editor as it is for a new visitor. → grid units to page pixels, from the editor's own view"""
+    pg.goto(f'http://127.0.0.1:{port}/editor.html'); pg.evaluate('localStorage.clear()'); pg.reload(); pg.wait_for_function('QuantaEditor.world.on()'); pg.wait_for_timeout(100)
+    box = pg.locator('#cv').bounding_box()
+    def at(gx, gy):
+        v = pg.evaluate('(() => { const vb = document.getElementById("cv").viewBox.baseVal; return [vb.x, vb.y, vb.width]; })()')
+        s = box['width'] / v[2]; return box['x'] + (gx - v[0]) * s, box['y'] + (gy - v[1]) * s
+    return at
+
+def mouse(pg, at):
+    """What the mouse work needs. Coordinates in g."""
     corner = {'R': 2, 'face': 'R', 'back': 'S'}
     def wall(id, pts, **o): return dict({'id': id, 'pts': pts, 'weight': 'std', 'side': 1, 'corners': [dict(corner) for _ in pts[2:]]}, **o)
     def load(walls=(), flows=(), items=(), more=()):
@@ -33,6 +42,11 @@ def interactions(pg, at, check, out):
         for k in keys: pg.keyboard.up(k)
         pg.wait_for_timeout(450)       # so two presses are never a double-click
     click = lambda x, y: (pg.mouse.move(*at(x, y)), pg.mouse.click(*at(x, y)))
+    return wall, load, drag, click
+
+def interactions(pg, at, check, out):
+    """Mouse work on small levels made for it."""
+    wall, load, drag, click = mouse(pg, at)
     W = lambda i=0: [[round(v, 3) for v in p] for p in pg.evaluate('(i) => QuantaEditor.level.floors[0].walls[i].pts', i)]
     n = lambda: pg.evaluate('QuantaEditor.level.floors[0].walls.length')
     U = [[4, 6], [14, 6], [14, 18], [26, 18]]
@@ -81,6 +95,18 @@ def interactions(pg, at, check, out):
     pg.locator('button', has_text='Fit the black round it again').click(); check('and once only', len([i for i in F()['items'] if i['type'] == 'mass']) == 2)
     load([], [], [{'id': 'm', 'type': 'mass', 'pts': [[4, 4], [14, 4], [14, 14], [4, 14]]}]); click(9, 9); pg.wait_for_timeout(500); pg.mouse.dblclick(*at(9, 4)); check('double-click adds a corner to a mass', len(F()['items'][0]['pts']) == 5, F()['items']); pg.wait_for_timeout(500)
     drag((9, 4), (9, 2)); check('which drags', [9, 2] in F()['items'][0]['pts'], F()['items']); click(9, 2); pg.keyboard.press('Delete'); check('and deletes', len(F()['items']) == 1 and len(F()['items'][0]['pts']) == 4, F()['items'])
+    # Start to End
+    room = [wall('l', [[4, 4], [4, 36]]), wall('r', [[10, 36], [10, 4]]), wall('x', [[4, 20], [10, 20]])]
+    ends = [{'id': 's', 'type': 'start', 'x': 7, 'y': 8}]
+    load([dict(w, side=1) for w in room], [], ends); pg.keyboard.press('n'); click(7, 30); pg.wait_for_timeout(700)
+    r = pg.evaluate('QuantaEditor.route'); check('the way round is found', r['ok'], r['msg']); pg.screenshot(path=out + '-route.png')
+    load([dict(w, pts=[[p[0], {4: 0, 36: 40}.get(p[1], p[1])] for p in w['pts']]) for w in room], [], ends + [{'id': 'e', 'type': 'end', 'x': 7, 'y': 30}]); pg.wait_for_timeout(700)
+    r = pg.evaluate('QuantaEditor.route'); check('a closed way is reported, with the wall in it', not r['ok'] and r['blocks'][0]['ref'] == 'x', r['msg'] + str(r['blocks'])); pg.screenshot(path=out + '-blocked.png')
+
+def world(pg, port, check, args):
+    """The levels of the game, in their world."""
+    at = open_editor(pg, port); wall, load, drag, click = mouse(pg, at); out = args.out
+    check('the editor opens the world of the game', pg.locator('#levels').inner_text().split() == 'World First light Slant Junction + level'.split(), pg.locator('#levels').inner_text())
     # every level of the game: each current and word can be picked where you see it, and looking changes nothing
     pg.on('dialog', lambda d: d.accept())
     for name in ['First light', 'Slant', 'Junction']:
@@ -95,8 +121,8 @@ def interactions(pg, at, check, out):
             else: missed.append((i, got))
         check(name + ': its currents and words can be picked, and picking changes nothing', not missed and pg.evaluate('JSON.stringify(QuantaEditor.level)') == before, missed); pg.screenshot(path=out + '-' + name.split()[0].lower() + '.png')
     pg.click('#open'); pg.locator('dialog button', has_text='First light').click(); pg.wait_for_timeout(300)
-    cam = pg.locator('label.tall', has_text='Camera').locator('textarea'); check('the camera is in the panel', cam.input_value().splitlines()[:2] == ['y122 1.3× x12', 'y98 1×'], cam.input_value())
-    cam.fill('y120 1.5\ny90 1× x14'); cam.dispatch_event('change'); check('and can be changed', pg.evaluate('QuantaEditor.level.play.shots') == [{'y': 120, 'zoom': 1.5}, {'y': 90, 'zoom': 1, 'x': 14}], pg.evaluate('QuantaEditor.level.play.shots')); pg.keyboard.press('Escape')
+    cam = pg.locator('label.tall', has_text='Camera').locator('textarea'); check('the camera is in the panel', cam.input_value().splitlines()[:2] == ['y-12 1.3× x12', 'y-36 1×'], cam.input_value())
+    cam.fill('y-14 1.5\ny-44 1× x14'); cam.dispatch_event('change'); check('and can be changed', pg.evaluate('QuantaEditor.level.play.shots') == [{'y': -14, 'zoom': 1.5}, {'y': -44, 'zoom': 1, 'x': 14}], pg.evaluate('QuantaEditor.level.play.shots')); pg.click('#undo')
     # the game's levels: open one, change it, and get a file to propose
     pg.keyboard.press('v')
     pg.click('#open'); pg.locator('dialog button', has_text='First light').click(); pg.wait_for_timeout(400)
@@ -104,20 +130,71 @@ def interactions(pg, at, check, out):
     check('a level of the game opens', pg.evaluate('QuantaEditor.level.id') == 'first-light' and F()['flows'][0].get('pulse') == {'on': 12, 'off': 42}); pg.screenshot(path=out + '-level.png')
     pg.locator('aside button', has_text='Does it win').click(); pg.wait_for_timeout(200); check('its way to win is tried', 'Yes: it wins' in pg.locator('aside').inner_text())
     pg.click('#propose'); pg.wait_for_timeout(200); check('unchanged, there is nothing to propose', 'nothing to propose' in pg.locator('dialog').inner_text()); pg.click('dialog .x')
-    pg.keyboard.press('u'); click(5, 60); check('a poster is placed', F()['items'][-1]['type'] == 'poster'); pg.keyboard.press('v')
+    pg.keyboard.press('u'); click(5, -74); check('a poster is placed', F()['items'][-1]['type'] == 'poster'); pg.keyboard.press('v')
     pg.click('#propose'); pg.wait_for_timeout(500); t = pg.locator('dialog').inner_text(); href = pg.locator('dialog a.btn').get_attribute('href'); check('a change is checked, saved as its file, and has a place to go', 'way to win works' in t and 'Save world.json' in t and href.endswith('/upload/main/levels'), t + href); pg.screenshot(path=out + '-propose.png')
     with pg.expect_download() as d: pg.locator('dialog button', has_text='Save').click()
     j = json.load(open(d.value.path())); check('the file is the world, with the level changed', d.value.suggested_filename == 'world.json' and [l['id'] for l in j['levels']] == ['first-light', 'slant', 'junction'] and [i['in'] for i in j['floors'][0]['items'] if i['type'] == 'poster'] == ['first-light'], j['levels']); pg.click('dialog .x')
-    # Start to End
-    room = [wall('l', [[4, 4], [4, 36]]), wall('r', [[10, 36], [10, 4]]), wall('x', [[4, 20], [10, 20]])]
-    ends = [{'id': 's', 'type': 'start', 'x': 7, 'y': 8}]
-    load([dict(w, side=1) for w in room], [], ends); pg.keyboard.press('n'); click(7, 30); pg.wait_for_timeout(700)
-    r = pg.evaluate('QuantaEditor.route'); check('the way round is found', r['ok'], r['msg']); pg.screenshot(path=out + '-route.png')
-    load([dict(w, pts=[[p[0], {4: 0, 36: 40}.get(p[1], p[1])] for p in w['pts']]) for w in room], [], ends + [{'id': 'e', 'type': 'end', 'x': 7, 'y': 30}]); pg.wait_for_timeout(700)
-    r = pg.evaluate('QuantaEditor.route'); check('a closed way is reported, with the wall in it', not r['ok'] and r['blocks'][0]['ref'] == 'x', r['msg'] + str(r['blocks'])); pg.screenshot(path=out + '-blocked.png')
+    # the world: go to a level by what you see of it, drag its frame, change what two levels share, a new level
+    pg.click('#undo'); pg.wait_for_timeout(100); id = lambda: pg.evaluate('QuantaEditor.level.id'); changed = lambda: pg.evaluate('QuantaEditor.world.changed()'); tab = lambda t: (pg.locator('#levels button', has_text=t).click(), pg.wait_for_timeout(100))
+    check('undone, the world is as in the game', changed() == [], changed()); tab('World'); pg.screenshot(path=out + '-world.png')
+    click(34, -147); check('a click on what is faint goes to its level', (id(), pg.evaluate('QuantaEditor.sel.kind')) == ('slant', 'item'), [id(), pg.evaluate('QuantaEditor.sel')])
+    pg.keyboard.press('Escape'); tab('Slant'); b = pg.evaluate('QuantaEditor.level.box'); m = (b[1] + b[3]) / 2; drag((b[2], m), (b[2] + 5, m)); check('the frame drags by its sides', pg.evaluate('QuantaEditor.level.box')[2] == b[2] + 5 and changed() == ['slant'], changed())
+    pg.click('#undo'); tab('First light'); pg.evaluate("QuantaEditor.sel = { kind: 'flow', id: 'crossing' }"); check('the panel says who shares a flow', 'Slant (only seen)' in pg.locator('#props').inner_text(), pg.locator('#props').inner_text()[:200])
+    drag((28, -114), (30, -114)); check('a change to it reaches the other level', changed() == ['first-light', 'slant'], changed()); pg.wait_for_function("document.getElementById('others').innerText.includes('wins as easily')", timeout=15000); check('which is played again', 'Slant' in pg.locator('#others').inner_text()); pg.screenshot(path=out + '-shared.png')
+    pg.evaluate("QuantaEditor.sel = { kind: 'item', id: 'stop-1' }"); check('a stop is the end of one level and the start of the next', 'First light ends here. Slant starts here' in pg.locator('#props').inner_text(), pg.locator('#props').inner_text()[:200])
+    pg.reload(); pg.wait_for_function('QuantaEditor.world.on()'); check('it is still there after a reload', changed() == ['first-light', 'slant'], changed())
+    pg.click('#open'); pg.locator('dialog button', has_text='Drop my changes').click(); pg.wait_for_timeout(100); check('and can be dropped', changed() == [], changed())
+    tab('+ level'); check('a new level begins at the last stop', pg.evaluate('QuantaEditor.world.world.levels[3].from.stop') == 'stop-3'); y = pg.evaluate('QuantaEditor.level.box[1]')
+    pg.keyboard.press('k'); click(19, y + 12); pg.keyboard.press('n'); click(20, y + 13); L = pg.evaluate('QuantaEditor.world.world.levels[3]'); check('an End in a chamber makes it the stop', L.get('to', {}).get('stop') == 'stop-4', L); pg.screenshot(path=out + '-new-level.png')
+    pg.keyboard.press('v'); drag((19 + 7, y + 12), (19 + 7, y + 15)); E = pg.evaluate("QuantaEditor.level.floors[0].items.filter((i) => i.type === 'end' || i.id === 'stop-4').map((i) => i.y)"); check('and moves as one', E == [y + 15, y + 15], E)
+    pg.locator('aside button', has_text='Take this level out').click() if pg.locator('aside button', has_text='Take this level out').count() else (pg.keyboard.press('Escape'), pg.locator('aside button', has_text='Take this level out').click()); check('a level can be taken out', changed() == [] and id() == 'junction', [changed(), id()])
+
+def editor(pg, port, check, args):
+    at = open_editor(pg, port)
+    pg.click('#open'); pg.locator('dialog button', has_text='The composed screen').click(); pg.wait_for_timeout(300); pg.screenshot(path=args.out + '-sample.png')
+    n0 = pg.evaluate('QuantaEditor.level.floors[0].walls.length')
+    pg.keyboard.press('w')
+    for gx, gy in [(2, 44), (8, 44), (8, 52)]: pg.mouse.click(*at(gx, gy))
+    pg.keyboard.press('Enter')
+    n1 = pg.evaluate('QuantaEditor.level.floors[0].walls.length')
+    pg.keyboard.press('f')
+    for gx, gy in [(2, 42.6), (9.3, 42.6), (9.3, 50)]: pg.mouse.click(*at(gx, gy))
+    pg.keyboard.press('Enter')
+    pg.keyboard.press('p'); pg.mouse.click(*at(4, 48))
+    info = pg.evaluate('(() => { const f = QuantaEditor.level.floors[0]; const fl = f.flows[f.flows.length - 1]; return { walls: f.walls.length, flows: f.flows.length, items: f.items.length, widths: fl.widths, findings: document.querySelectorAll("#findings .f").length }; })()')
+    pg.screenshot(path=args.out + '-drawn.png')
+    interactions(pg, at, check, args.out)
+    print('walls', n0, '->', n1, '| after drawing:', info); check('drawing a wall adds one', n1 == n0 + 1)
+
+def game(pg, port, check, args):
+    # the game: a run through the first level, then the level that is open in the editor
+    base = f'http://127.0.0.1:{port}/index.html'; pg.goto(base); pg.wait_for_function('window.QuantaGame'); pg.wait_for_timeout(500); pg.screenshot(path=args.out + '-title.png'); pg.keyboard.press(' '); check('it begins with a dive to the swarm, before the clock runs', pg.evaluate("QuantaGame.mode === 'dive' && QuantaGame.sim.t < 0"))
+    pg.wait_for_function("QuantaGame.mode === 'play'", timeout=30000)
+    pg.wait_for_function('QuantaGame.sim.t > 2.6', timeout=30000); pg.screenshot(path=args.out + '-ride.png'); pg.keyboard.press(' '); pg.wait_for_function('QuantaGame.sim.cy < 38', timeout=30000); pg.screenshot(path=args.out + '-game.png')
+    pg.wait_for_function("QuantaGame.mode === 'done'", timeout=30000); check('pulled off as orange, on as blue: that wins', pg.evaluate('QuantaGame.sim.status') == 'won', pg.evaluate('[QuantaGame.sim.home, QuantaGame.sim.taken]'))
+    n = pg.evaluate('QuantaGame.sim.home'); pg.wait_for_function("QuantaGame.mode === 'play' && !!QuantaGame.world.from", timeout=10000); check('the gate opens by itself, and those who arrived go on', pg.evaluate('QuantaGame.sim.parts.length') == n); pg.wait_for_timeout(250); pg.screenshot(path=args.out + '-next.png')
+    pg.wait_for_function('QuantaGame.sim.cy < 91', timeout=30000); pg.keyboard.press(' '); pg.wait_for_function('QuantaGame.sim.cy < 51', timeout=30000); pg.keyboard.press(' '); pg.wait_for_function("QuantaGame.mode === 'done'", timeout=40000); check('blue, orange, blue: that wins the second level', pg.evaluate('QuantaGame.sim.status') == 'won', pg.evaluate('[QuantaGame.sim.home, QuantaGame.sim.taken]')); pg.screenshot(path=args.out + '-second.png')
+    # the third: orange through the crossing, blue at the fork, then orange, blue, orange
+    pg.wait_for_function("QuantaGame.mode === 'play' && QuantaGame.level.name === 'Junction'", timeout=10000)
+    for where in ['s.cy < 144', 's.cy < 131', 's.cy < 96 && s.cx < 66', 's.cx < 27 && s.cy < 67', 's.cx < 27 && s.cy < 49']: pg.wait_for_function(f'(() => {{ const s = QuantaGame.sim; return {where}; }})()', timeout=30000); pg.keyboard.press(' ')
+    pg.wait_for_function("QuantaGame.mode === 'done'", timeout=30000); check('past the fork and on: that wins the third level', pg.evaluate('QuantaGame.sim.status') == 'won', pg.evaluate('[QuantaGame.sim.home, QuantaGame.sim.taken]')); pg.screenshot(path=args.out + '-third.png')
+    pg.goto(base); pg.wait_for_function('window.QuantaGame')
+    # developer mode: the knobs work while you play, and closing it gives the game its values back
+    val = lambda: pg.evaluate("[Quanta.sim.C.DECAY, Quanta.sim.C.CHARGE, QuantaGame.flows[0].pulse.off, QuantaGame.world.flows[0].pulse.off, QuantaGame.world.flows[0].speed]"); was = val()
+    pg.keyboard.press('r'); pg.keyboard.press('d'); pg.locator('#dev button', has_text='Shorter, stronger').click(); check('a preset changes the game while it runs', val()[1] == 10 and pg.evaluate('QuantaGame.flows[0].pulse.on') == 7, val())
+    pg.locator('#dev input[data-k=DECAY]').evaluate("(i) => { i.value = 1.5; i.dispatchEvent(new Event('input')); }"); check('so does a slider', val()[0] == 1.5, val());
+    q0 = pg.evaluate('QuantaGame.sim.q'); pg.keyboard.press(' '); check('Space still changes sides', pg.evaluate('QuantaGame.sim.q') == -q0); pg.keyboard.press(' ')
+    pg.locator('#dev button', has_text='Stop').click(); t0 = pg.evaluate('QuantaGame.sim.t'); pg.wait_for_timeout(200); check('time stops', pg.evaluate('QuantaGame.sim.t') == t0); pg.locator('#dev button', has_text='Normal').click()
+    pg.wait_for_timeout(2500); pg.screenshot(path=args.out + '-dev.png'); pg.keyboard.press('d'); check('closed, your values stay, and it says so', val()[1] == 10 and not pg.locator('#dev').count() and pg.locator('button', has_text='Your own values').count() == 1, val())
+    pg.keyboard.press('d'); pg.locator('#dev button', has_text='The game now').click(); pg.keyboard.press('d'); check('the game now gives its values back', val() == was and not pg.locator('button', has_text='Your own values').count(), val())
+    pg.evaluate("async () => { const l = (await Quanta.levels.load())[0].level; l.name = 'Mine'; localStorage.setItem('quanta.grammar.level', JSON.stringify(l)); }"); pg.goto(base + '?play=1'); pg.wait_for_timeout(1500); check('the level from the editor plays', pg.evaluate("QuantaGame.mode === 'play' && QuantaGame.sim.t > 0.5"))
 
 def main():
-    ap = argparse.ArgumentParser(); ap.add_argument('--out', default='/tmp/editor'); args = ap.parse_args()
+    ap = argparse.ArgumentParser(); ap.add_argument('--out', default='/tmp/editor'); ap.add_argument('--part', choices=['editor', 'world', 'game'], help='one part only; without it all run, side by side'); args = ap.parse_args()
+    if not args.part:
+        runs = [subprocess.Popen([sys.executable, __file__, '--out', args.out, '--part', part], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True) for part in ['editor', 'world', 'game']]
+        for r in runs: print(r.communicate()[0], end='')
+        sys.exit(max(abs(r.returncode) for r in runs))
     httpd = serve(); port = httpd.server_address[1]; errors = []; failed = []
     def check(what, good, got=None):
         print(('  ok   ' if good else '  FAIL ') + what + ('' if good else f' — got {got}')); good or failed.append(what)
@@ -127,52 +204,12 @@ def main():
         pg = b.new_page(viewport={'width': 1400, 'height': 900})
         pg.on('pageerror', lambda e: errors.append(str(e)))
         pg.on('console', lambda m: m.type == 'error' and 'fonts.g' not in m.location.get('url', '') and errors.append(m.text))
-        pg.goto(f'http://127.0.0.1:{port}/editor.html'); pg.evaluate('localStorage.clear()'); pg.reload(); pg.wait_for_timeout(400)
-        pg.screenshot(path=args.out + '-sample.png')
-        box = pg.locator('#cv').bounding_box()
-        def at(gx, gy):  # grid units → page pixels, from the editor's own view
-            v = pg.evaluate('(() => { const vb = document.getElementById("cv").viewBox.baseVal; return [vb.x, vb.y, vb.width]; })()')
-            s = box['width'] / v[2]; return box['x'] + (gx - v[0]) * s, box['y'] + (gy - v[1]) * s
-        n0 = pg.evaluate('QuantaEditor.level.floors[0].walls.length')
-        pg.keyboard.press('w')
-        for gx, gy in [(2, 44), (8, 44), (8, 52)]: pg.mouse.click(*at(gx, gy))
-        pg.keyboard.press('Enter')
-        n1 = pg.evaluate('QuantaEditor.level.floors[0].walls.length')
-        pg.keyboard.press('f')
-        for gx, gy in [(2, 42.6), (9.3, 42.6), (9.3, 50)]: pg.mouse.click(*at(gx, gy))
-        pg.keyboard.press('Enter')
-        pg.keyboard.press('p'); pg.mouse.click(*at(4, 48))
-        info = pg.evaluate('(() => { const f = QuantaEditor.level.floors[0]; const fl = f.flows[f.flows.length - 1]; return { walls: f.walls.length, flows: f.flows.length, items: f.items.length, widths: fl.widths, findings: document.querySelectorAll("#findings .f").length }; })()')
-        pg.screenshot(path=args.out + '-drawn.png')
-        interactions(pg, at, check, args.out)
-        # the game: a run through the first level, then the level that is open in the editor
-        base = f'http://127.0.0.1:{port}/index.html'; pg.goto(base); pg.wait_for_function('window.QuantaGame'); pg.wait_for_timeout(500); pg.screenshot(path=args.out + '-title.png'); pg.keyboard.press(' '); check('it begins with a dive to the swarm, before the clock runs', pg.evaluate("QuantaGame.mode === 'dive' && QuantaGame.sim.t < 0"))
-        pg.wait_for_function("QuantaGame.mode === 'play'", timeout=30000)
-        pg.wait_for_function('QuantaGame.sim.t > 2.6', timeout=30000); pg.screenshot(path=args.out + '-ride.png'); pg.keyboard.press(' '); pg.wait_for_function('QuantaGame.sim.cy < 38', timeout=30000); pg.screenshot(path=args.out + '-game.png')
-        pg.wait_for_function("QuantaGame.mode === 'done'", timeout=30000); check('pulled off as orange, on as blue: that wins', pg.evaluate('QuantaGame.sim.status') == 'won', pg.evaluate('[QuantaGame.sim.home, QuantaGame.sim.taken]'))
-        n = pg.evaluate('QuantaGame.sim.home'); pg.wait_for_function("QuantaGame.mode === 'play' && !!QuantaGame.world.from", timeout=10000); check('the gate opens by itself, and those who arrived go on', pg.evaluate('QuantaGame.sim.parts.length') == n); pg.wait_for_timeout(250); pg.screenshot(path=args.out + '-next.png')
-        pg.wait_for_function('QuantaGame.sim.cy < 91', timeout=30000); pg.keyboard.press(' '); pg.wait_for_function('QuantaGame.sim.cy < 51', timeout=30000); pg.keyboard.press(' '); pg.wait_for_function("QuantaGame.mode === 'done'", timeout=40000); check('blue, orange, blue: that wins the second level', pg.evaluate('QuantaGame.sim.status') == 'won', pg.evaluate('[QuantaGame.sim.home, QuantaGame.sim.taken]')); pg.screenshot(path=args.out + '-second.png')
-        # the third: orange through the crossing, blue at the fork, then orange, blue, orange
-        pg.wait_for_function("QuantaGame.mode === 'play' && QuantaGame.level.name === 'Junction'", timeout=10000)
-        for where in ['s.cy < 144', 's.cy < 131', 's.cy < 96 && s.cx < 66', 's.cx < 27 && s.cy < 67', 's.cx < 27 && s.cy < 49']: pg.wait_for_function(f'(() => {{ const s = QuantaGame.sim; return {where}; }})()', timeout=30000); pg.keyboard.press(' ')
-        pg.wait_for_function("QuantaGame.mode === 'done'", timeout=30000); check('past the fork and on: that wins the third level', pg.evaluate('QuantaGame.sim.status') == 'won', pg.evaluate('[QuantaGame.sim.home, QuantaGame.sim.taken]')); pg.screenshot(path=args.out + '-third.png')
-        pg.goto(base); pg.wait_for_function('window.QuantaGame')
-        # developer mode: the knobs work while you play, and closing it gives the game its values back
-        val = lambda: pg.evaluate("[Quanta.sim.C.DECAY, Quanta.sim.C.CHARGE, QuantaGame.flows[0].pulse.off, QuantaGame.world.flows[0].pulse.off, QuantaGame.world.flows[0].speed]"); was = val()
-        pg.keyboard.press('r'); pg.keyboard.press('d'); pg.locator('#dev button', has_text='Shorter, stronger').click(); check('a preset changes the game while it runs', val()[1] == 10 and pg.evaluate('QuantaGame.flows[0].pulse.on') == 7, val())
-        pg.locator('#dev input[data-k=DECAY]').evaluate("(i) => { i.value = 1.5; i.dispatchEvent(new Event('input')); }"); check('so does a slider', val()[0] == 1.5, val());
-        q0 = pg.evaluate('QuantaGame.sim.q'); pg.keyboard.press(' '); check('Space still changes sides', pg.evaluate('QuantaGame.sim.q') == -q0); pg.keyboard.press(' ')
-        pg.locator('#dev button', has_text='Stop').click(); t0 = pg.evaluate('QuantaGame.sim.t'); pg.wait_for_timeout(200); check('time stops', pg.evaluate('QuantaGame.sim.t') == t0); pg.locator('#dev button', has_text='Normal').click()
-        pg.wait_for_timeout(2500); pg.screenshot(path=args.out + '-dev.png'); pg.keyboard.press('d'); check('closed, your values stay, and it says so', val()[1] == 10 and not pg.locator('#dev').count() and pg.locator('button', has_text='Your own values').count() == 1, val())
-        pg.keyboard.press('d'); pg.locator('#dev button', has_text='The game now').click(); pg.keyboard.press('d'); check('the game now gives its values back', val() == was and not pg.locator('button', has_text='Your own values').count(), val())
-        pg.evaluate("async () => { const l = (await Quanta.levels.load())[0].level; l.name = 'Mine'; localStorage.setItem('quanta.grammar.level', JSON.stringify(l)); }"); pg.goto(base + '?play=1'); pg.wait_for_timeout(1500); check('the level from the editor plays', pg.evaluate("QuantaGame.mode === 'play' && QuantaGame.sim.t > 0.5"))
+        {'editor': editor, 'world': world, 'game': game}[args.part](pg, port, check, args)
         b.close()
     httpd.shutdown()
-    print('walls', n0, '->', n1, '| after drawing:', info)
     if errors: print('PAGE ERRORS:\n' + '\n'.join(errors)); sys.exit(1)
-    if n1 != n0 + 1: print('FAIL: drawing a wall did not add one'); sys.exit(1)
     if failed: print(len(failed), 'FAILED'); sys.exit(1)
-    print('ok, screenshots:', args.out + '-sample.png', args.out + '-drawn.png')
+    print('ok, screenshots:', args.out + '-*.png')
 
 if __name__ == '__main__':
     main()
