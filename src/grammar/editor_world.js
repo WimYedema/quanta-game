@@ -9,7 +9,7 @@
 
   G.editorWorld = (ed) => {
     const { el } = ed, id0 = (id) => document.getElementById(id);
-    let W = null, cur = null, game = null;                        // the world, the level in hand, the world as it is in the game
+    let W = null, cur = null, last = null, game = null;           // the world, the level in hand (null: none, the world itself), the last one, the world as it is in the game
     const on = () => !!W, name = (id) => (W.levels.find((l) => l.id === id) || {}).name || id;
     // the levels that are not as they are in the game, or have something else near them
     const changedLevels = () => W.levels.filter((l) => !game || !game.levels.some((g) => g.id === l.id) || l.name !== game.levels.find((g) => g.id === l.id).name || L.near(W, l.id) !== L.near(game, l.id)).map((l) => l.id);
@@ -17,7 +17,7 @@
     function save() { try { localStorage.setItem(KEY, JSON.stringify({ on: on(), world: W || (stored() || {}).world, cur, base: game || (stored() || {}).base })); } catch (e) { /* storage unavailable */ } }
 
     // ------------------------------------------------------------------ opening it, and going to a level
-    function set(world, id) { W = world; cur = W.levels.some((l) => l.id === id) ? id : W.levels[0].id; take(); }
+    function set(world, id) { W = world; cur = W.levels.some((l) => l.id === id) ? id : null; if (cur) last = cur; take(); }
     /* The world of the game, with the changes you made earlier in this browser. What changed in the game since then comes along. */
     function open(id, fresh) {
       const s = !fresh && stored(); game = L.loaded; let w = game;
@@ -26,11 +26,11 @@
         try { for (const l of w.levels) L.view(w, l.id); } catch (e) { w = s.world; }      // the two do not fit together: yours, as it was
         if (m.both.length) setTimeout(() => { ed.say(`Changed here and in the game since: ${m.both.slice(0, 3).join(', ')}${m.both.length > 3 ? ' …' : ''}. Yours is kept.`); ed.render(); }, 300);
       }
-      set(w, id || (s && s.cur)); save(); check();
+      set(w, id === undefined ? s && s.cur : id); save(); check();
     }
     // a world from a file, or the game's with a level that you changed before the editor knew the world
     function use(world, id) { game = L.loaded || game; set(world, id); save(); check(); }
-    function go(id) { if (id === cur) return; cur = id; take(); save(); ed.went(); }
+    function go(id) { if (id === cur) return; cur = id; if (id) last = id; take(); save(); ed.went(); }
     // after a change to the level in hand
     function sync() {
       try { W = L.put(W, cur, ed.level()); } catch (e) { ed.say(e.message + '.'); }
@@ -38,14 +38,19 @@
     }
     function close() { if (W) { W = null; save(); } check(); }
     // each of these changes the world itself: editor.js keeps the undo step
-    const grow = (n) => { const g = L.grow(W, n); set(g.world, g.id); }, drop = () => { const i = W.levels.findIndex((l) => l.id === cur); set(L.drop(W, cur), (W.levels[i - 1] || W.levels[1]).id); };
+    const grow = (n) => { const g = L.grow(W, n); set(g.world, g.id); }, drop = () => set(L.drop(W, cur), null);
+    const make = (current) => { const m = L.make(W, current); set(m.world, m.id); };
+    // a chamber was put on a tunnel (editor.js drew it): the levels that went through it end there, and go on as levels of their own. → their names
+    function cut(stop, before, after) { W = L.put(W, cur, ed.level()); const c = L.cut(W, stop, before, after); W = c.world; take(); return c.made.map(name); }
+    // the level that Play plays when none is in hand: the last one
+    const playing = () => { const l = W.levels.find((x) => x.id === (cur || last)) || W.levels[0]; return l ? L.view(W, l.id) : ed.level(); };
 
     // ------------------------------------------------------------------ the paper and the frames
-    let drawn = null;
+    let drawn = null, bare = false;                                // bare: with the grid all round, to draw on where no level is yet
     // the paper: the frames of all levels together. Drawn again only when the world changes: → markup, or null if it is the same as last time
     function around() {
-      if (drawn === W) return null; drawn = W; if (!on()) return ''; const [x0, y0, x1, y1] = whole(), sheet = (l) => `<rect x="${l.box[0]}" y="${l.box[1]}" width="${l.box[2] - l.box[0]}" height="${l.box[3] - l.box[1]}"/>`, all = W.levels.map(sheet).join('');
-      return `<g fill="${C.COL.paper}">${all}</g><clipPath id="paper">${all}</clipPath><g clip-path="url(#paper)">${G.render.grid(x0, y0, x1, y1)}</g>`;
+      if (drawn === W && bare === !cur) return null; drawn = W; bare = !cur; if (!on()) return ''; const [x0, y0, x1, y1] = whole(), wide = !cur ? `<g opacity="0.6">${G.render.grid(x0 - 100, y0 - 100, x1 + 100, y1 + 100)}</g>` : '', sheet = (l) => `<rect x="${l.box[0]}" y="${l.box[1]}" width="${l.box[2] - l.box[0]}" height="${l.box[3] - l.box[1]}"/>`, all = W.levels.map(sheet).join('');
+      return `${wide}<g fill="${C.COL.paper}">${all}</g><clipPath id="paper">${all}</clipPath><g clip-path="url(#paper)">${G.render.grid(x0, y0, x1, y1)}</g>`;
     }
     function frames(px) {
       let t = ''; const V = C.COL.system; for (const l of W.levels) {
@@ -55,18 +60,29 @@
       return t;
     }
     // the middles of the four sides of the frame: left, top, right, bottom (as in box)
-    const handles = () => { const b = ed.level().box, x = (b[0] + b[2]) / 2, y = (b[1] + b[3]) / 2; return [[b[0], y], [x, b[1]], [b[2], y], [x, b[3]]]; };
+    const handles = () => { if (!cur) return []; const b = ed.level().box, x = (b[0] + b[2]) / 2, y = (b[1] + b[3]) / 2; return [[b[0], y], [x, b[1]], [b[2], y], [x, b[3]]]; };
     const dragEdge = (box, k, p) => { const b = box.slice(), v = Math.round(p[k % 2] * 2) / 2; b[k] = k < 2 ? Math.min(v, box[k + 2] - 20) : Math.max(v, box[k - 2] + 20); return b; };
     // the level whose frame p lies in, if it is not in the one in hand
-    function at(p) { const inside = (b) => p[0] > b[0] && p[0] < b[2] && p[1] > b[1] && p[1] < b[3]; if (inside(ed.level().box)) return null; const l = W.levels.find((x) => inside(x.box)); return l ? l.id : null; }
+    function at(p) { const inside = (b) => p[0] > b[0] && p[0] < b[2] && p[1] > b[1] && p[1] < b[3]; if (cur && inside(ed.level().box)) return null; const l = W.levels.find((x) => inside(x.box)); return l ? l.id : null; }
     function tabs(fit) {
       const box = id0('levels'); box.hidden = !on(); box.innerHTML = ''; if (!on()) return;
       const b = (t, title, click, cls = '') => box.append(el('button', { textContent: t, title, className: cls, on: { click } }));
-      b('World', 'See all levels', () => fit.all()); for (const l of W.levels) b(l.id === cur ? ed.level().name : l.name, 'Go to this level', () => { go(l.id); fit.level(); }, l.id === cur ? 'on' : ''); b('+ level', 'A new level, going on from the last stop', () => fit.grow());
+      b('World', 'All of the world, with no level in hand: draw the route here', () => { go(null); fit.all(); }, cur ? '' : 'on'); for (const l of W.levels) b(l.id === cur ? ed.level().name : l.name, 'Go to this level', () => { go(l.id); fit.level(); }, l.id === cur ? 'on' : ''); b('+ level', 'A new level, going on from the last stop', () => fit.grow());
     }
-    const whole = () => [0, 1, 2, 3].map((k) => Math[k < 2 ? 'min' : 'max'](...W.levels.map((l) => l.box[k])));
+    const whole = () => L.extent(W);
 
-    // ------------------------------------------------------------------ the panel: what a stop is to the levels
+    // ------------------------------------------------------------------ the panel: the route, and what a stop is to the levels
+    // the stretches of the route in order, each with its level, or without one yet: a click goes there. pick(current): show it
+    function routeProps(box, pick) {
+      const S = L.stretches(W), at = (e) => e.stop || 'the open'; if (!S.length) return;
+      box.append(el('h3', { textContent: 'The route' }), el('div', { className: 'list' }, S.map((s) => el('button', { className: 'f ' + (s.level ? 'ok' : 'warn'), textContent: s.level ? name(s.level) : `No level yet: from ${at(s.from)} to ${at(s.to)}`, on: { click: () => pick(s) } }))));
+    }
+    // of a current: the level that goes along it, or a button that makes one
+    function stretchProps(box, o, made) {
+      const s = L.stretches(W).find((x) => x.current === o.id); if (!s) return;
+      if (s.level) { if (s.level !== cur) box.append(el('div', { className: 'row' }, [el('button', { textContent: `Go to ${name(s.level)}`, on: { click: () => made(() => go(s.level), true) } })])); return; }
+      box.append(el('p', { className: 'muted', textContent: 'No level goes along this stretch yet.' }), el('div', { className: 'row' }, [el('button', { textContent: 'Make it a level', title: 'With a frame round it, and a time window for its length', on: { click: () => made(() => make(o.id)) } })]));
+    }
     function stopProps(box, o) {
       const uses = W.levels.flatMap((l) => [['starts', l.from], ['ends', l.to], ...(l.back || []).map((b) => ['leads back', b])].filter(([, r]) => r && r.stop === o.id).map(([does]) => `${l.name} ${does} here`)); if (!uses.length) return;
       box.append(el('p', { className: 'muted', textContent: uses.join('. ') + '.' + (uses.length > 1 ? ' Moving it moves it for each of them.' : '') }));
@@ -100,7 +116,7 @@
     }
     let onReport = null; function report() { const box = id0('others'); box.innerHTML = ''; const N = on() ? news() : []; id0('othersh').hidden = !N.length; for (const [c, t, id] of N) box.append(el('button', { className: 'f ' + c, textContent: t, on: { click: () => onReport && onReport(id) } })); }
 
-    return { on, open, use, go, saved: () => { save(); check(); }, sync, close, grow, drop, around, frames, handles, dragEdge, at, tabs, whole, stopProps, news, report, changed: () => (on() ? changedLevels() : []), name, stored,
-      snap: () => ({ W, cur }), restore: (s) => { if (s.W) { W = s.W; cur = s.cur; } else W = null; }, get cur() { return cur; }, get world() { return W; }, get game() { return game; }, set onReport(f) { onReport = f; } };
+    return { on, open, use, go, saved: () => { save(); check(); }, sync, close, grow, drop, cut, playing, routeProps, stretchProps, around, frames, handles, dragEdge, at, tabs, whole, stopProps, news, report, changed: () => (on() ? changedLevels() : []), name, stored,
+      snap: () => ({ W, cur }), restore: (s) => { if (s.W) { W = s.W; cur = s.cur; if (cur) last = cur; } else W = null; }, get cur() { return cur; }, get world() { return W; }, get game() { return game; }, set onReport(f) { onReport = f; } };
   };
 })();

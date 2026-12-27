@@ -54,7 +54,7 @@
       await ready; const go = (f) => { if (!leave()) return; $('dlg').close(); planNote = ''; ed.openWorld(f); }, changes = ed.world.changed();
       const pick = (l) => { if (!leave()) return; $('dlg').close(); planNote = ''; ed.open(l); };
       dialog('Open a level', [el('div', { className: 'muted', textContent: problem || 'The world of the game, at' }), el('div', { className: 'row' }, levels().map((l) => el('button', { textContent: l.name, on: { click: () => go(() => ed.world.open(l.id)) } }))),
-        ...(changes.length ? [el('div', { className: 'row' }, [el('button', { textContent: 'Drop my changes', title: 'The world as it is in the game', on: { click: () => { if (confirm(`Drop your changes to ${changes.map(ed.world.name).join(', ')}? (Undo brings them back.)`)) go(() => ed.world.open(null, true)); } } })])] : []),
+        ...(changes.length ? [el('div', { className: 'row' }, [el('button', { textContent: 'Drop my changes', title: 'The world as it is in the game', on: { click: () => { if (confirm(`Drop your changes to ${changes.map(ed.world.name).join(', ')}? (Undo brings them back.)`)) go(() => ed.world.open(undefined, true)); } } })])] : []),
         el('div', { className: 'muted', textContent: 'Or a level on its own' }), el('div', { className: 'row' }, actions.map(([label, make]) => el('button', { textContent: label, on: { click: () => { const l = make(); if (l) pick(l); } } })))]);
     }
     // the levels to choose from: those of the world as you left it

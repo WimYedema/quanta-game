@@ -1,7 +1,7 @@
 /* The rules of play (src/engine) and the levels (levels/): what the game promises, and that every level can be won and lost.
  * Run: node tests/test_engine.js */
 'use strict';
-const fs = require('fs'), path = require('path'), G = require('../src/grammar/geometry.js'); require('../src/grammar/rules.js'); require('../src/grammar/route.js'); require('../src/grammar/sample.js');
+const fs = require('fs'), path = require('path'), G = require('../src/grammar/geometry.js'); require('../src/grammar/rules.js'); require('../src/grammar/route.js'); require('../src/grammar/edit.js'); require('../src/grammar/sample.js');
 const L = require('../src/levels.js'), S = require('../src/engine/sim.js'); require('../src/engine/world.js'); const Q = globalThis.Quanta, Solver = require('../src/engine/solver.js');
 let failed = 0; const ok = (cond, msg) => { if (cond) console.log('  ok   ' + msg); else { failed++; console.log('  FAIL ' + msg); } };
 const ROOT = path.join(__dirname, '..'), read = (f) => fs.readFileSync(path.join(ROOT, f), 'utf8');
@@ -65,6 +65,22 @@ console.log('one world');
   // as it was written until 0.27
   const old = L.world({ format: 'quanta-world/1', levels: [{ id: 'x', name: 'X', box: [0, 0, 32, 60], to: { stop: 'k', way: 90 }, play: {} }, { id: 'y', name: 'Y', box: [0, -60, 32, 10], from: { stop: 'k', way: 270 }, play: {} }], floors: [{ id: 'F1', walls: [], flows: [{ id: 'f', pts: [[0, 0], [9, 0]], in: 'x', quiet: 'y' }], items: [{ id: 'start', type: 'start', x: 16, y: 50, in: 'x' }, { id: 'k', type: 'checkpoint', x: 16, y: 6 }] }] });
   ok(old.format === world.format && same(old.levels[0].from, { x: 16, y: 50 }) && same(el(old, 'k').entries, [90, 270]) && same(Object.keys(el(old, 'f')), ['id', 'pts']) && old.floors[0].items.length === 1, 'a world of an earlier version is read as one of these');
+}
+
+console.log('a route, cut into levels');
+{
+  const E = G.edit, same = (a, b) => JSON.stringify(a) === JSON.stringify(b), T = (id, pts, side) => ({ id, pts, weight: 'std', side, corners: [{ R: 4, face: 'R', back: 'S' }] }), copy = (x) => JSON.parse(JSON.stringify(x));
+  let w = { format: 'quanta-world/2', levels: [], floors: [{ id: 'F1', walls: [T('a', [[13, 200], [13, 3], [60, 3]], -1), T('b', [[19, 200], [19, 9], [60, 9]], 1)], flows: [], items: [], currents: [{ id: 'c', pts: [[16, 198], [16, 6], [58, 6]], widths: [6], corners: [{ R: 4 }] }] }] };
+  for (const [i, p] of [[16, 150], [16, 80], [16, 6], [58, 6]].entries()) { const r = E.cutTunnel(w.floors[0], { id: 'checkpoint-' + i, d: 12 }, p); w = L.cut(w, r.cp.id, r.before && r.before.id, r.after && r.after.id).world; }
+  let S4 = L.stretches(w); ok(S4.length === 4 && S4.every((s, i) => !s.level && s.to.stop === `stop-${i + 1}` && (i ? s.from.stop === `stop-${i}` : s.from.x === 16)), 'four chambers on a tunnel give four stretches, in the order of the route');
+  for (const k of [1, 0, 3, 2]) w = L.make(w, L.stretches(w)[k].current, 'Part ' + (k + 1)).world;
+  ok(same(w.levels.map((l) => l.name), ['Part 1', 'Part 2', 'Part 3', 'Part 4']) && L.stretches(w).every((s, i) => s.level === w.levels[i].id), 'each becomes a level, in that order too, whichever is made first');
+  ok(same(L.make(w, L.stretches(w)[0].current).world, w), 'a stretch that has a level gets no second one');
+  ok(w.levels.every((l) => { const v = L.view(w, l.id), route = G.route.check(v); return route && route.ok && [1, 2, 3].every((k) => S.replay(Q.world(v), [], k, 60).status === 'won'); }), 'and the current brings the swarm from chamber to chamber, in time');
+  const all = L.view(world, null); ok(!all.floors[0].items.some((i) => i.shut || i.type === 'start') && same(L.put(world, null, all), world), 'the world is seen and put back without a level, and nothing changes');
+  const v = copy(world), r = E.cutTunnel(v.floors[0], { id: 'checkpoint-x', d: 12 }, [16, -60]), c = L.cut(v, 'checkpoint-x', r.before.id, r.after.id), [a, b] = c.world.levels;
+  ok(c.made.length === 1 && c.world.levels.length === ids.length + 1 && a.id === ids[0] && a.to.stop === b.from.stop && a.to.way !== b.from.way && same(b.to, world.levels[0].to), 'a checkpoint in a level: it ends there, and the rest is a level that goes on from it');
+  ok(L.stretches(c.world).every((s) => s.level) && [a, b].every((l) => S.replay(Q.world(L.view(c.world, l.id)), l === a ? a.play.plan : [], 1, 60).status === 'won'), 'and both can be won');
 }
 
 console.log('where the levels meet');
