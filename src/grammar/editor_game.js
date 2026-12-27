@@ -38,18 +38,17 @@
     }
 
     // ------------------------------------------------------------------ can it be won?
-    let planNote = '', job = null; const local = () => (ed.world.on() ? ed.world.local() : ed.level()), world = (lv = local()) => Q.world(copy(lv));      // tried as the game plays it: with its box at 0, 0
+    let planNote = '', job = null; const world = (lv = ed.level()) => Q.world(copy(lv));
     function tryPlan() { try { const n = Q.solver.wins(world(), (ed.level().play || {}).plan || []); planNote = n === 4 ? 'Yes: it wins.' : n ? `Only on ${n} of 4 tries: too tight to rely on.` : 'No: too few reach the exit.'; } catch (e) { planNote = e.message; } ed.render(); }
     function stop(msg) { job = null; planNote = msg; ed.render(); }
     function findPlan() {
-      const w = world(), j = job = Q.solver.start(copy(local()), w); planNote = 'Looking for a way…'; ed.render();
+      const w = world(), j = job = Q.solver.start(copy(ed.level()), w); planNote = 'Looking for a way…'; ed.render();
       (function go() { if (job !== j) return; if (!j.done) { j.step(30); setTimeout(go, 0); return; } if (!j.plan) { stop('Found no way to win.'); return; } ed.commit(); (ed.level().play || (ed.level().play = {})).plan = j.plan; ed.changed(); const n = Q.solver.wins(w, j.plan); stop(n === 4 ? 'Found one that wins.' : `Found one, but it wins only ${n} of 4 tries.`); })();
     }
 
     // ------------------------------------------------------------------ dialogs
     function dialog(title, kids) { const d = $('dlg'); d.innerHTML = ''; d.append(el('button', { className: 'x', title: 'Close', textContent: '×', on: { click: () => d.close() } }), el('h3', { textContent: title }), ...kids); if (!d.open) d.showModal(); }
-    const text = (level) => { const l = copy(level); delete l.id; return Q.levels.text(l); }, same = () => { const L = ed.level(), f = file(L.id); return !!f && text(L) === text(f.level); };
-    const unsaved = () => { if (ed.world.on()) return false; const L = ed.level(); return file(L.id) ? !same() : L.name !== 'Composed screen' && L.floors.some((f) => f.walls.length + f.flows.length + f.items.length); };   // changes that are only in this browser
+    const unsaved = () => { if (ed.world.on()) return false; const L = ed.level(); return L.name !== 'Composed screen' && L.floors.some((f) => f.walls.length + f.flows.length + f.items.length); };   // a level that is only in this browser
     const leave = () => !unsaved() || confirm(`"${ed.level().name}" has changes that are only in this browser. Leave it? (Undo brings it back.)`);
     async function openDialog(actions) {
       await ready; const go = (f) => { if (!leave()) return; $('dlg').close(); planNote = ''; ed.openWorld(f); }, changes = ed.world.changed();
@@ -62,11 +61,9 @@
     const levels = () => (ed.world.on() ? ed.world.world.levels : files.length ? ((ed.world.stored() || {}).world || Q.levels.loaded).levels : []);
     async function propose() {
       await ready; if (ed.world.on()) { proposeWorld(); return; }
-      const L = ed.level(), known = !!file(L.id);
-      if (known && same()) { dialog('Propose a change', [el('p', { textContent: `${L.name} is the same as in the game: there is nothing to propose yet.` })]); return; }
-      let id = known ? L.id : (L.name || 'level').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'level'; while (!known && file(id)) id += '-2';
-      let world, problems = []; try { world = Q.levels.put(Q.levels.loaded || { format: 'quanta-world/1', levels: [], floors: [{ id: 'F1', walls: [], flows: [], currents: [], items: [] }] }, id, copy(L)); problems = neighbours(world, id); } catch (e) { dialog('Propose a change', [el('p', { textContent: e.message })]); return; }
-      proposal(known ? `Propose your change to ${L.name}` : `Propose ${L.name || 'a new level'}`, world, checks(local()).concat(problems));
+      const L = ed.level(); let id = (L.name || 'level').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'level'; while (file(id)) id += '-2';
+      let world, problems; try { world = Q.levels.add(Q.levels.loaded || { format: 'quanta-world/2', levels: [], floors: [{ id: 'F1', walls: [], flows: [], currents: [], items: [] }] }, id, copy(L)); problems = checks(Q.levels.view(world, id)).concat(neighbours(world, id)); } catch (e) { dialog('Propose a change', [el('p', { textContent: e.message })]); return; }
+      proposal(`Propose ${L.name || 'a new level'}`, world, problems);
     }
     function proposeWorld() {
       const W = ed.world.world, names = ed.world.changed().map(ed.world.name), gone = ed.world.game.levels.filter((g) => !W.levels.some((l) => l.id === g.id)).map((g) => g.name + ' (taken out)');
@@ -83,13 +80,13 @@
         li(link('Open the levels folder on GitHub', `${REPO}/upload/main/levels`), ' Drop the file on that page: it takes the place of the old one.'),
         li('Choose ', el('b', { textContent: 'Create a new branch' }), ' and press ', el('b', { textContent: 'Propose changes' }), '. That is your pull request.')])]);
     }
-    // the other levels that a change to this one reaches, because they share something: do they still win?
+    // the other levels that a change to this one reaches, because it lies near: do they still win?
     function neighbours(w, id) {
       const out = [];
       for (const f of files) if (f.id !== id) {
-        const l = Q.levels.view(w, f.id); if (text(l) === text(f.level)) continue;
+        if (Q.levels.near(w, f.id) === Q.levels.near(Q.levels.loaded, f.id)) continue; const l = Q.levels.view(w, f.id);
         const plan = (l.play || {}).plan || [], n = plan.length ? Q.solver.wins(Q.world(l), plan) : 0, r = G.route.check(l);
-        out.push(n < 4 || !r || !r.ok ? ['error', `${l.name} shares what you changed, and ${r && r.ok ? `its way to win now works on ${n} of 4 tries` : 'its exit can no longer be reached'}.`] : ['warn', `${l.name} shares what you changed. Its way to win still works.`]);
+        out.push(n < 4 || !r || !r.ok ? ['error', `${l.name} is near what you changed, and ${r && r.ok ? `its way to win now works on ${n} of 4 tries` : 'its exit can no longer be reached'}.`] : ['warn', `${l.name} is near what you changed. Its way to win still works.`]);
       }
       return out;
     }

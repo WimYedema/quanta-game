@@ -57,6 +57,7 @@
     emitter: (it) => [0, 1, 2].map((k) => `<circle cx="${it.x}" cy="${it.y}" r="${f(1.6 + k * 2.4)}" fill="none" stroke="${K.third}" stroke-width="${[0.18, 0.12, 0.07][k]}"/>`).join('') + `<circle cx="${it.x}" cy="${it.y}" r="0.6" fill="${K.third}" stroke="${K.ink}" stroke-width="0.16"/>`,
     checkpoint: (it) => { const r = (it.d || 12) / 2, h = (it.entry || 3) / 2, r0 = Math.sqrt(r * r - h * h) - 0.3; let t = `<circle cx="${it.x}" cy="${it.y}" r="${r + 2}" fill="${K.ink}"/><circle cx="${it.x}" cy="${it.y}" r="${r}" fill="${K.paper}"/>`;
       for (const e of it.entries || []) { const a = e * Math.PI / 180, u = [Math.cos(a), Math.sin(a)], n = [-u[1], u[0]], P = (s2, k) => [it.x + u[0] * s2 + n[0] * k, it.y + u[1] * s2 + n[1] * k]; t += `<path d="${path([P(r0, -h), P(r + 2.6, -h), P(r + 2.6, h), P(r0, h)])}" fill="${K.paper}"/>`; }
+      if (!it.noGates) for (const e of (it.shut || []).concat(it.back || [])) t += gate(it, e).map((P) => `<path d="${path(P)}" fill="${K.ink}"/>`).join('');
       if (it.count && !it.noCount) t += `<g fill="${K.paper}">${discs(halo(it, it.count === true ? 18 : it.count))}</g>`;
       return t; },
     stone: (it) => `<circle cx="${it.x}" cy="${it.y}" r="0.85" fill="${K.dense}"/>`,
@@ -84,6 +85,12 @@
   // a current standing still: its scanlines, one every 18g
   function currentSvg(c) { const L = G.currentLine(c); let t = ''; for (let s = 6; s < G.plLen(L); s += 18) { const [a, b] = G.currentBar(c, L, s); t += `<path d="M${f(a[0])},${f(a[1])} L${f(b[0])},${f(b[1])}" stroke="${K.ink}" stroke-width="0.14"/>`; } return t; }
   const captionColour = (it) => (it.banner === 'colour' || it.banner === 'black' ? K.paper : K.ink);
+  /* The gate in an exit: two halves that slide out of the sides of the opening and meet, with a hairline of paper between them. u: how far it is
+   * open, 0..1. → two shapes */
+  function gate(it, way, u = 0) {
+    const r = (it.d || 12) / 2, h = (it.entry || 3) / 2, a = way * Math.PI / 180, c = Math.cos(a), s = Math.sin(a), at = (d, k) => [it.x + c * d - s * k, it.y + s * d + c * k], lip = 0.07 + (h - 0.07) * u;
+    return u >= 1 ? [] : [-1, 1].map((k) => [at(r, k * lip), at(r + 1.7, k * lip), at(r + 1.7, k * (h + 0.3)), at(r, k * (h + 0.3))]);
+  }
   /* The count round a checkpoint: a blank circle for each of n particles, from one side of the entry round to the other; with more openings, in the arcs between them. → [[x, y, r], …] */
   function halo(it, n) {
     const R = (it.d || 12) / 2 + 2.1, open = Math.asin(Math.min(1, (it.entry || 3) / 2 / R)) + 0.2, turn = 2 * Math.PI, ways = it.entries && it.entries.length ? it.entries : [90], first = ways[0] * Math.PI / 180;
@@ -95,25 +102,28 @@
   function caption(it) { const c = G.script.caption(it), e = String(it.caption).replace(/[&<]/g, (x) => (x === '&' ? '&amp;' : '&lt;')); return `<text x="${f(c.x)}" y="${f(c.y)}" font-family="Archivo, sans-serif" font-stretch="125%" font-weight="700" font-size="${f(c.size)}" fill="${captionColour(it)}">${e}</text>`; }
   const label = (x, y, s) => `<text x="${f(x)}" y="${f(y)}" font-family="Archivo, sans-serif" font-stretch="125%" font-weight="700" font-size="0.62" letter-spacing="0.1" fill="${K.ink}">${s}</text>`;
 
-  /* svg markup for one floor. opts: { play: true (without the start and end marks, the captions and the count: the game draws those itself), pulses: (see flowSvg), box:[x0,y0,x1,y1], grid:true, paper: true (the sheet under it), below: floor (drawn faintly), sel: id, marks: [{at:[x,y], level}] } */
+  /* svg markup for one floor. opts: { play: true (without the start and end marks, the captions and the count: the game draws those itself), pulses: (see flowSvg), box:[x0,y0,x1,y1], grid:true, paper: true (the sheet under it), sheets: [box, …] (the paper is these together, with one line round it, and nothing is drawn outside), only: a box (what does not reach into it is left out), below: floor (drawn faintly), sel: id, marks: [{at:[x,y], level}] } */
   function floorSvg(floor, opts = {}) {
     const [x0, y0, x1, y1] = opts.box || [0, 0, 32, 70];
     let t = opts.paper === false ? '' : `<rect x="${x0}" y="${y0}" width="${x1 - x0}" height="${y1 - y0}" fill="${K.paper}"/>`;
+    if (opts.sheets) { const R = (b, o) => `<rect x="${b[0]}" y="${b[1]}" width="${f(b[2] - b[0])}" height="${f(b[3] - b[1])}"${o}/>`, all = (o) => opts.sheets.map((b) => R(b, o)).join(''); t = all(` stroke="${K.ink}" stroke-width="0.24"`) + `<g fill="${K.paper}">${all('')}</g><clipPath id="sheets">${all('')}</clipPath><g clip-path="url(#sheets)">`; }
     if (opts.grid !== false) t += grid(x0, y0, x1, y1);
     if (opts.below) t += `<g opacity="0.13">${[...G.wallOutlines(opts.below).values()].map((S) => S.map((P) => `<path d="${path(P)}" fill="${K.ink}"/>`).join('')).join('')}</g>`;
-    const items = floor.items || [];
-    for (const it of items.filter((i) => i.type === 'poster')) t += wrap(it, ITEM.poster(it), opts);
-    for (const it of items.filter((i) => i.type === 'mass' && i.pts && i.pts.length > 2)) t += wrap(it, `<path d="${path(it.pts)}" fill="${K.ink}"/>`, opts);
-    for (const it of items.filter((i) => i.type === 'checkpoint')) t += wrap(it, ITEM.checkpoint(opts.play ? Object.assign({}, it, { noCount: true }) : it), opts);
-    for (const [w, shapes] of G.wallOutlines(floor)) t += wrap(w, shapes.map((P) => `<path d="${path(P)}" fill="${K.ink}"/>`).join(''), opts);
-    for (const fl of floor.flows || []) if (fl.pts.length > 1) t += wrap(fl, flowSvg(fl, floor.walls || [], items, opts.pulses === undefined ? 0 : opts.pulses), opts);
-    for (const it of items.filter((i) => i.type !== 'checkpoint' && i.type !== 'mass' && i.type !== 'poster' && !(opts.play && ['start', 'end'].includes(i.type)))) if (ITEM[it.type]) t += wrap(it, ITEM[it.type](opts.play && it.type === 'text' ? Object.assign({}, it, { noCaption: true }) : it.type === 'grate' ? Object.assign({}, it, { bridge: G.grateBridge(it, floor.flows || []) }) : it.type === 'via' && (floor.flows || []).some((f) => G.flowEnds(f).some((p) => Math.hypot(p[0] - it.x, p[1] - it.y) < 1)) ? Object.assign({}, it, { fed: true }) : it), opts);
+    const items = floor.items || [], o = opts.only, near = (e) => { if (!o) return true; const b = bounds(e); return b[2] > o[0] && b[0] < o[2] && b[3] > o[1] && b[1] < o[3]; };
+    for (const it of items.filter((i) => i.type === 'poster' && near(i))) t += wrap(it, ITEM.poster(it), opts);
+    for (const it of items.filter((i) => i.type === 'mass' && i.pts && i.pts.length > 2 && near(i))) t += wrap(it, `<path d="${path(it.pts)}" fill="${K.ink}"/>`, opts);
+    for (const it of items.filter((i) => i.type === 'checkpoint' && near(i))) t += wrap(it, ITEM.checkpoint(opts.play ? Object.assign({}, it, { noCount: true, noGates: true }) : it), opts);
+    for (const [w, shapes] of G.wallOutlines(floor)) if (near(w)) t += wrap(w, shapes.map((P) => `<path d="${path(P)}" fill="${K.ink}"/>`).join(''), opts);
+    for (const fl of floor.flows || []) if (fl.pts.length > 1 && near(fl)) t += wrap(fl, flowSvg(fl, floor.walls || [], items, opts.pulses === undefined ? 0 : opts.pulses), opts);
+    for (const it of items.filter((i) => i.type !== 'checkpoint' && i.type !== 'mass' && i.type !== 'poster' && !(opts.play && ['start', 'end'].includes(i.type)) && near(i))) if (ITEM[it.type]) t += wrap(it, ITEM[it.type](opts.play && it.type === 'text' ? Object.assign({}, it, { noCaption: true }) : it.type === 'grate' ? Object.assign({}, it, { bridge: G.grateBridge(it, floor.flows || []) }) : it.type === 'via' && (floor.flows || []).some((f) => G.flowEnds(f).some((p) => Math.hypot(p[0] - it.x, p[1] - it.y) < 1)) ? Object.assign({}, it, { fed: true }) : it), opts);
     if (!opts.play) for (const c of floor.currents || []) if (c.pts.length > 1) t += wrap(c, currentSvg(c), opts);      // in the game they move: game.js draws them
     for (const m of opts.marks || []) t += `<circle cx="${f(m.at[0])}" cy="${f(m.at[1])}" r="1.2" fill="none" stroke="${m.level === 'error' ? '#D6331E' : '#C08A00'}" stroke-width="0.18"/>`;
-    return t;
+    return opts.sheets ? t + '</g>' : t;
   }
+  // the box an element is drawn in, with room to spare
+  function bounds(e) { const P = e.pts || (e.type === 'text' ? G.script.box(e) : [[e.x, e.y]]), m = e.pts || e.type === 'text' ? 5 : Math.max(9, (e.size || 0) / 2, e.reach || 0, e.len || 0), x = P.map((p) => p[0]), y = P.map((p) => p[1]); return [Math.min(...x) - m, Math.min(...y) - m, Math.max(...x) + m, Math.max(...y) + m]; }
   const wrap = (o, inner, opts) => `<g data-id="${o.id}"${opts.sel === o.id ? ' class="sel"' : ''}>${inner}</g>`;
 
-  G.render = { floorSvg, grid, path, line, ITEM, currentSvg, halo, captionColour };
+  G.render = { gate, bounds, floorSvg, grid, path, line, ITEM, currentSvg, halo, captionColour };
   if (typeof module !== 'undefined' && module.exports) module.exports = G;
 })(typeof window !== 'undefined' ? window : globalThis);

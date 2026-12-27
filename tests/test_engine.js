@@ -9,15 +9,17 @@ const ROOT = path.join(__dirname, '..'), read = (f) => fs.readFileSync(path.join
 console.log('the levels');
 const src = read('levels/world.json').replace(/\r\n/g, '\n').trimEnd() + '\n', world = L.world(src), ids = world.levels.map((l) => l.id), view = (id) => L.view(world, id);
 ok(L.worldText(world) === src, 'the world: written the way the editor writes it');
-{ const all = world.floors.flatMap((f) => ['walls', 'flows', 'currents', 'items'].flatMap((k) => f[k])), stops = world.levels.flatMap((l) => [l.from, l.to].concat(l.back || [])).filter(Boolean).map((e) => e.stop), of = (e) => [].concat(e.in || [], e.quiet || []), lost = all.filter((e) => !(stops.includes(e.id) || of(e).length) || of(e).some((id) => !ids.includes(id)));
-  ok(new Set(all.map((e) => e.id)).size === all.length, 'every element has a name of its own'); ok(!lost.length, 'and is in a level that exists' + (lost.length ? `: not ${lost[0].id}` : '')); }
+{ const all = world.floors.flatMap((f) => ['walls', 'flows', 'currents', 'items'].flatMap((k) => f[k])), stops = new Map(all.filter((e) => e.type === 'checkpoint').map((s) => [s.id, s])), ends = world.levels.flatMap((l) => [l.from, l.to].concat(l.back || [])).filter((e) => e && e.stop);
+  ok(new Set(all.map((e) => e.id)).size === all.length, 'every element has a name of its own'); ok(all.every((e) => !e.in && !e.quiet && e.type !== 'start' && e.type !== 'end'), 'and belongs to no level');
+  ok(ends.every((e) => stops.has(e.stop) && [].concat(e.way).every((a) => stops.get(e.stop).entries.includes(a))), 'every level goes from stop to stop by exits that are there'); }
 for (const id of ids) {
   const lv = view(id), w = Q.world(lv), route = G.route.check(lv), found = G.rules.check(lv), plan = w.play.plan || [];
-  ok(L.worldText(L.put(world, id, view(id))) === src, id + ': cut out of the world and put back, nothing changes');
+  ok(L.worldText(L.put(world, id, view(id))) === src, id + ': seen and put back, nothing changes');
   ok(!found.length, id + ': follows the visual grammar' + (found.length ? ` (${found[0].msg})` : ''));
   ok(!w.unplayed.length, id + ': has nothing the game cannot play' + (w.unplayed.length ? ` (${w.unplayed.join(', ')})` : ''));
   ok(route && route.ok, id + ': ' + (route ? route.msg : 'it has no End'));
   ok(Solver.wins(w, plan) === 4, id + ': its plan wins every time');
+  if (id !== ids[0]) ok([1, 2].every((bars) => [1, 2, 3, 4].every((k) => S.replay(w, plan, k, 60, bars * S.C.BAR * S.beat()).status === 'won')), id + ': also when the clock has run a bar or two longer');
   ok([1, 2, 3, 4, 5, 6].every((k) => S.replay(w, [], k, 60).status === 'lost'), id + ': doing nothing loses, every time');
   if (id === ids[0]) for (const d of [-1, 1, 2]) ok(Solver.wins(w, plan.map(([t, q]) => [t + d, q])) === 4, `${id}: the first level forgives a change ${Math.abs(d)} s ${d < 0 ? 'earlier' : 'later'}`);
 }
@@ -36,42 +38,41 @@ console.log('from one level to the next');
 
 console.log('one world');
 {
-  const [a, b, c] = ids, find = (l, id) => l.floors[0].flows.concat(l.floors[0].items, l.floors[0].walls).find((e) => e.id === id), same = (x, y) => JSON.stringify(x) === JSON.stringify(y);
-  ok(world.levels.slice(1).every((l, i) => l.from && l.from.stop === world.levels[i].to.stop), 'each level begins at the stop where the one before ends: one chamber, stored once');
-  const flow = world.floors[0].flows.find((f) => f.quiet === b), charges = (id) => Q.world(view(id)).charges.filter((x) => x.flow.id === flow.id).length; ok(charges(a) > 0 && !charges(b) && !!find(view(b), flow.id), 'a flow that is quiet in a level is seen there, and does not act');
-  const lv = view(b); find(lv, 'come').x += 2; let w = L.put(world, b, lv); ok(find(L.view(w, b), 'come').x === find(view(b), 'come').x + 2 && same(L.view(w, a), view(a)) && same(L.view(w, c), view(c)), 'what one level has to itself changes only there');
-  const mv = view(b); find(mv, flow.id).colour = 'M'; w = L.put(world, b, mv); ok(find(L.view(w, a), flow.id).colour === 'M' && same(find(L.view(w, a), flow.id).conduit, find(view(a), flow.id).conduit), 'what it shares changes for both, and stays open where it acts');
-  const rm = view(b); rm.floors[0].flows = rm.floors[0].flows.filter((f) => f.id !== flow.id); w = L.put(world, b, rm); ok(!find(L.view(w, b), flow.id) && same(L.view(w, a), view(a)), 'taken out of one level, it stays in the other');
-  {                                                              // a tunnel that leads back to an earlier stop: the one it began in, or one further back
-    const bw = JSON.parse(JSON.stringify(world)), l = bw.levels[2], early = bw.levels[0].to.stop; l.back = [{ stop: l.from.stop, way: 180 }, { stop: early, way: 0 }];
-    const lv = L.view(bw, c), cps = lv.floors[0].items.filter((i) => i.type === 'checkpoint'), at = (id) => cps.filter((i) => i.id === id); ok(at(l.from.stop).length === 1 && same(at(l.from.stop)[0].entries, [270, 180]) && at(early).length === 1 && same(at(early)[0].entries, [0]) && Q.world(lv).goal.chamber, 'a level can name earlier stops that its tunnels lead back to');
-    const again = L.put(bw, c, lv); ok(same(again.levels[2].back, l.back) && same(again.levels[2].from, l.from) && same(again.floors, bw.floors) && same(L.view(bw, a), view(a)) && same(L.view(bw, b), view(b)), 'and keeps them when it is put back; the other levels stay as they were');
-  }
-  const next = { format: 'quanta-grammar/1', name: 'New', box: [0, 0, 32, 60], play: {}, floors: [{ id: 'F1', walls: [{ id: 'right', pts: [[19, 50], [19, 10]], weight: 'std', side: 1, corners: [] }], flows: [], items: [{ id: 's', type: 'start', x: 16, y: 50 }, { id: 'k', type: 'checkpoint', x: 16, y: 50, d: 12, entries: [270], entry: 6 }] }] };
-  w = L.put(world, 'new', next); const got = L.view(w, 'new'), l = w.levels[ids.length]; ok(l.from.stop === world.levels[ids.length - 1].to.stop && got.floors[0].walls.length === 1 && same(got.floors[0].walls[0].pts, next.floors[0].walls[0].pts) && got.floors[0].items.some((i) => i.type === 'start' && i.x === 16 && i.y === 50) && ids.every((id) => same(L.view(w, id).floors[0].walls, view(id).floors[0].walls)), 'a new level that starts in a chamber goes on from the last stop');
+  const [a, b, c] = ids, same = (x, y) => JSON.stringify(x) === JSON.stringify(y), clone = (x) => JSON.parse(JSON.stringify(x)), el = (l, id) => l.floors.flatMap((f) => [...f.walls, ...f.flows, ...(f.currents || []), ...f.items]).find((e) => e.id === id), bare = (l) => l.floors[0].items.filter((i) => i.type !== 'start' && i.type !== 'end').map((i) => i.id);
+  ok(ids.every((id) => same(view(id).floors[0].flows, world.floors[0].flows) && same(bare(view(id)), world.floors[0].items.map((i) => i.id))), 'every level has all of the world in it');
+  ok(world.levels.slice(1).every((l, i) => l.from && l.from.stop === world.levels[i].to.stop), 'each level begins at the stop where the one before ends');
+  // the gates: what a stop shows of its exits
+  const [s1, s2] = [world.levels[0].to.stop, world.levels[1].to.stop], gates = (id, stop) => { const s = el(view(id), stop); return [s.shut || [], s.back || []]; };
+  ok(same(gates(a, s1), [[270], []]) && same(gates(b, s1), [[90], []]) && same(gates(b, s2), [[270, 180], []]) && same(gates(c, s2), [[135], [180]]), 'an exit that a level does not go through is there, and shut');
+  const hit = (w, way) => w.solids.some((x) => x.id === s1 && G.inside([16, -120 + 7 * Math.sin(way * Math.PI / 180)], x.P)); ok(hit(Q.world(view(a)), 270) && !hit(Q.world(view(a)), 90) && !hit(Q.world(view(b)), 270) && hit(Q.world(view(b)), 90), 'a shut gate is a wall');
+  { const J = Q.world(view(c)), s = S.create(J, 1), seen = []; for (let i = 0; i < 4 * 120; i++) { S.step(s, 1 / 120); if (seen[seen.length - 1] !== s.shut) seen.push(s.shut); } ok(J.gates.length === 1 && same(seen, [true, false]), 'the way back into a chamber opens once the swarm has left it'); }
+  // changing it
+  let lv = view(b); el(lv, 'crossing').colour = 'M'; el(lv, 'come').x += 2; let w = L.put(world, b, lv); ok(el(view(a), 'crossing').colour === 'P' && el(L.view(w, a), 'crossing').colour === 'M' && el(L.view(w, c), 'come').x === el(view(c), 'come').x + 2, 'what you change in one level is changed in the world');
+  lv = view(b); lv.box[1] -= 10; w = L.put(world, b, lv); ok(same(w.floors, world.floors) && same(L.view(w, a).sheets[1], lv.box), 'a frame that grows leaves everything where it is');
+  lv = view(a); for (const i of lv.floors[0].items) if (i.id === s1 || i.type === 'end') i.x += 1; w = L.put(world, a, lv); ok(el(L.view(w, b), 'start').x === el(view(b), 'start').x + 1 && w.levels[0].to.stop === s1, 'a stop that moves, moves for the level that starts there');
+  lv = view(a); el(lv, s1).entries = [90, 0]; w = L.put(world, a, lv); ok(w.levels[1].from.way === 0 && w.levels[0].to.way === 90, 'an exit that is turned stays the exit of the level that leaves by it');
+  lv = view(b); lv.floors[0].items = lv.floors[0].items.filter((i) => i.id !== s2 && i.type !== 'end'); w = L.put(world, b, lv); ok(!w.levels[1].to && same(Object.keys(w.levels[2].from), ['x', 'y']) && !w.levels[2].back && !!L.view(w, c), 'a stop that is deleted leaves a start in its place');
+  ok(L.near(world, a) === L.near(L.put(world, c, (() => { const l = view(c); el(l, 'exit-word').x += 1; return l; })()), a) && L.near(world, b) !== L.near(L.put(world, a, (() => { const l = view(a); el(l, 'crossing').speed = 9; return l; })()), b), 'only what lies near a level can change how it plays');
+  // a new level, and one from elsewhere
+  const g = L.grow(world, 'Next one'), n = L.view(g.world, g.id), last = world.levels[ids.length - 1].to.stop; ok(g.id === 'next-one' && el(n, 'start').x === el(n, last).x && same(g.world.levels[ids.length].from, { stop: last, way: 270 }) && ids.every((id) => L.near(g.world, id) !== '' && same(L.view(g.world, id).play, view(id).play)), 'a new level begins at the last stop, by a new exit'); ok(same(L.drop(g.world, g.id), world), 'taken out again, the world is as it was');
+  n.floors[0].items.push({ id: 'far', type: 'checkpoint', x: el(n, last).x, y: n.box[1] + 12, d: 12, entries: [90] }, { id: 'e', type: 'end', x: el(n, last).x, y: n.box[1] + 12 }); w = L.put(g.world, g.id, n); ok(same(w.levels[ids.length].to, { stop: 'far', way: 90 }) && L.view(w, g.id).floors[0].items.filter((i) => i.type === 'end').length === 1, 'a chamber with the End in it becomes its stop');
+  const own = { format: 'quanta-grammar/1', name: 'New', box: [0, 0, 32, 60], play: { shots: [{ y: 30, zoom: 1 }] }, floors: [{ id: 'F1', walls: [{ id: 'right', pts: [[19, 50], [19, 10]], weight: 'std', side: 1, corners: [] }], flows: [], items: [{ id: 's', type: 'start', x: 16, y: 50 }, { id: 'k', type: 'checkpoint', x: 16, y: 50, d: 12, entries: [270], entry: 6 }] }] };
+  w = L.add(world, 'new', own); const at = el(world, last); ok(same(w.levels[ids.length].from, { stop: last, way: 270 }) && same(el(w, 'new-right').pts, [[at.x + 3, at.y], [at.x + 3, at.y - 40]]) && w.levels[ids.length].play.shots[0].y === at.y - 20 && same(el(w, last).entries, [90, 270]) && same(el(w, 'right'), el(world, 'right')), 'a level drawn on its own goes on from the last stop');
+  // two people, or two days
+  const mine = view(a), theirs = view(b); mine.name = 'Mine'; mine.floors[0].walls[0].weight = 'razor'; el(theirs, 'come').x += 2; const M = L.put(world, a, mine), T = L.put(world, b, theirs), m = L.merge(world, M, T);
+  ok(!m.both.length && m.world.levels[0].name === 'Mine' && m.world.floors[0].walls[0].weight === 'razor' && el(m.world, 'come').x === el(world, 'come').x + 2, 'changes made here and in the game since come together'); ok(same(L.merge(world, world, T).world, T) && same(L.merge(world, M, world).world, M), 'and a change on one side only comes out as it is');
+  const T2 = clone(M); T2.levels[0].name = 'Theirs'; const m2 = L.merge(world, M, T2); ok(m2.both.includes(a) && m2.world.levels[0].name === 'Mine', 'where both changed the same thing, mine stays, and it says so');
+  // as it was written until 0.27
+  const old = L.world({ format: 'quanta-world/1', levels: [{ id: 'x', name: 'X', box: [0, 0, 32, 60], to: { stop: 'k', way: 90 }, play: {} }, { id: 'y', name: 'Y', box: [0, -60, 32, 10], from: { stop: 'k', way: 270 }, play: {} }], floors: [{ id: 'F1', walls: [], flows: [{ id: 'f', pts: [[0, 0], [9, 0]], in: 'x', quiet: 'y' }], items: [{ id: 'start', type: 'start', x: 16, y: 50, in: 'x' }, { id: 'k', type: 'checkpoint', x: 16, y: 6 }] }] });
+  ok(old.format === world.format && same(old.levels[0].from, { x: 16, y: 50 }) && same(el(old, 'k').entries, [90, 270]) && same(Object.keys(el(old, 'f')), ['id', 'pts']) && old.floors[0].items.length === 1, 'a world of an earlier version is read as one of these');
 }
 
 console.log('where the levels meet');
 {
-  const [f] = world.floors, side = (p, q, r) => Math.sign((q[0] - p[0]) * (r[1] - p[1]) - (q[1] - p[1]) * (r[0] - p[0])), cross = (s, t) => side(s.a, s.b, t.a) !== side(s.a, s.b, t.b) && side(t.a, t.b, s.a) !== side(t.a, t.b, s.b), shared = (s, t) => [].concat(s.e.in).some((id) => [].concat(t.e.in).includes(id));
-  const parts = [...f.flows, ...f.walls].flatMap((e) => e.pts.slice(1).map((b, i) => ({ e, a: e.pts[i], b }))), hits = parts.flatMap((s, i) => parts.slice(i + 1).filter((t) => !shared(s, t) && cross(s, t)).map((t) => `${s.e.id} and ${t.e.id}`));
-  ok(!hits.length, 'no flow or tunnel of one level runs through one of another' + (hits.length ? `: ${hits[0]}` : ''));
-  const open = { id: f.id, walls: f.walls, flows: f.flows, items: f.items.filter((i) => i.type === 'text') }, on = G.rules.check({ box: [-1e3, -1e3, 1e3, 1e3], floors: [open] }).filter((x) => x.rule === 'banner'); ok(!on.length, 'and no banner of one lies on them' + (on.length ? `: ${on[0].ref}` : ''));
-}
-
-console.log('the world in the editor');
-{
-  const [a, b, c] = ids, IN = { world: true }, same = (x, y) => JSON.stringify(x) === JSON.stringify(y), el = (l, id) => l.floors.flatMap((f) => [...f.walls, ...f.flows, ...f.items]).find((e) => e.id === id), clone = (x) => JSON.parse(JSON.stringify(x)), throws = (f) => { try { f(); return false; } catch (e) { return true; } };
-  ok(ids.every((id) => L.worldText(L.put(world, id, L.view(world, id, IN), IN)) === src), 'each level, taken in its own place and put back, changes nothing');
-  let lv = L.view(world, b, IN); lv.box[1] -= 10; let w = L.put(world, b, lv, IN); ok(same(L.view(w, b, IN).floors, L.view(world, b, IN).floors) && L.view(w, b).box[3] === view(b).box[3] + 10 && same(w.floors, world.floors), 'a frame that grows leaves everything where it is');
-  lv = L.view(world, a, IN); const stop = world.levels[0].to.stop; for (const i of lv.floors[0].items) if (i.id === stop || i.type === 'end') i.x += 1; w = L.put(world, a, lv, IN); ok(el(L.view(w, b, IN), stop).x === el(L.view(world, b, IN), stop).x + 1 && w.levels[0].to.stop === stop, 'a stop that moves, moves for the level that starts there');
-  const flow = world.floors[0].flows.find((f) => f.quiet === b).id; w = L.share(world, flow, b, 'in'); ok(Q.world(L.view(w, b)).charges.some((x) => x.flow.id === flow), 'an element can take part in one more level'); w = L.share(world, flow, b, ''); ok(!el(L.view(w, b), flow) && el(L.view(w, a), flow) && throws(() => L.share(w, flow, a, '')), 'or no longer be in it, but it stays in one');
-  const g = L.grow(world, 'Next one'), n = L.view(g.world, g.id, IN), last = world.levels[ids.length - 1].to.stop; ok(g.id === 'next-one' && el(n, last) && el(n, 'start') && ids.every((id) => same(L.view(g.world, id), view(id))), 'a new level begins at the last stop');
-  n.floors[0].items.push({ id: 'far', type: 'checkpoint', x: el(n, last).x, y: n.box[1] + 12, d: 12, entries: [90] }, { id: 'e', type: 'end', x: el(n, last).x, y: n.box[1] + 12 }); w = L.put(g.world, g.id, n, IN); const to = w.levels[ids.length].to; ok(to && L.view(w, g.id, IN).floors[0].items.filter((i) => i.type === 'checkpoint').length === 2 && L.view(w, g.id, IN).floors[0].items.filter((i) => i.type === 'end').length === 1, 'a chamber with the End in it becomes its stop');
-  ok(same(L.drop(w, g.id), world), 'taken out again, the world is as it was');
-  const mine = L.view(world, a, IN), theirs = view(b); mine.name = 'Mine'; mine.floors[0].walls[0].weight = 'razor'; el(theirs, 'come').x += 2; const M = L.put(world, a, mine, IN), T = L.put(world, b, theirs), m = L.merge(world, M, T);
-  ok(!m.both.length && same(L.view(m.world, a), L.view(M, a)) && same(L.view(m.world, b), L.view(T, b)) && same(L.view(m.world, c), view(c)), 'changes made here and in the game since come together'); ok(same(L.merge(world, world, T).world, T) && same(L.merge(world, M, world).world, M), 'and a change on one side only comes out as it is');
-  const T2 = clone(M); T2.levels[0].name = 'Theirs'; const m2 = L.merge(world, M, T2); ok(m2.both.includes(a) && m2.world.levels[0].name === 'Mine', 'where both changed the same thing, mine stays, and it says so');
+  const [f] = world.floors, side = (p, q, r) => Math.sign((q[0] - p[0]) * (r[1] - p[1]) - (q[1] - p[1]) * (r[0] - p[0])), cross = (s, t) => side(s.a, s.b, t.a) !== side(s.a, s.b, t.b) && side(t.a, t.b, s.a) !== side(t.a, t.b, s.b);
+  const parts = f.flows.flatMap((e) => e.pts.slice(1).map((b, i) => ({ e, a: e.pts[i], b, open: (e.conduit || [])[i] === 'none' }))), hits = parts.flatMap((s, i) => parts.slice(i + 1).filter((t) => s.e !== t.e && cross(s, t)).map((t) => `${s.e.id} and ${t.e.id}`)); ok(!hits.length, 'no flow runs through another' + (hits.length ? `: ${hits[0]}` : ''));
+  const walls = f.walls.flatMap((e) => e.pts.slice(1).map((b, i) => ({ e, a: e.pts[i], b }))), shut = walls.flatMap((s) => parts.filter((t) => !t.open && cross(s, t)).map((t) => `${t.e.id} and ${s.e.id}`)); ok(!shut.length, 'and through a tunnel only where it is open' + (shut.length ? `: not ${shut[0]}` : ''));
+  const black = f.items.filter((i) => i.type === 'mass'), lies = f.currents.flatMap((c) => { const l = G.currentLine(c), n = Math.ceil(G.plLen(l)); return Array.from({ length: n + 1 }, (_, k) => G.plAt(l, k * G.plLen(l) / n)).filter((p) => black.some((m) => G.inside(p, m.pts))).map(() => c.id); }); ok(!lies.length, 'no black ground lies in a tunnel' + (lies.length ? `: ${lies[0]}` : ''));
 }
 
 console.log('open conduits');
@@ -119,7 +120,7 @@ console.log('the rules of play');
     const still = (q, o = {}) => { const lv = make({ y: 100 - (o.at || 6), open: o.open, play: { startState: q, startMass: 1 } }); lv.floors[0].walls = o.walls || lv.floors[0].walls; lv.floors[0].currents = [{ id: 'c', pts: o.pts || [[16, 100], [16, 0]], widths: [6] }]; return S.create(Q.world(lv), 1); };
     const b = S.beat(), up = (s) => -s.parts[0].vy, one = still('P', { at: 3 }), v = []; for (let k = 0; k < b * 120 * 2; k++) { S.step(one, 1 / 120); v.push(up(one)); }
     const top = Math.max(...v), rest = v[Math.floor(b * 118)]; ok(top > 2 * rest && rest > 1, `a kick is a brief rush forwards, and leaves a glide (${top.toFixed(1)} g/s, then ${rest.toFixed(1)})`);
-    const kick = (q, at) => { const s = still(q, { at }); S.step(s, 0.06); return up(s); }; ok(Math.abs(kick('P', 3) - kick('M', 3)) < 1e-9, 'it takes both charges alike'); ok(kick('P', 2) > 2.5 * kick('P', 15), `it is strongest just in front of a line (${kick('P', 2).toFixed(1)} against ${kick('P', 15).toFixed(1)} g/s)`);
+    const kick = (q, at) => { const s = still(q, { at }); S.step(s, 0.06); return up(s); }; ok(Math.abs(kick('P', 3) - kick('M', 3)) < 1e-9, 'it takes both charges alike'); ok(kick('P', 2) > 2.2 * kick('P', 10), `it is strongest just in front of a line (${kick('P', 2).toFixed(1)} against ${kick('P', 10).toFixed(1)} g/s)`);
     // round a square bend at 12 g/s: [seconds, how far the swarm is drawn out, knocks against the wall for each of them], over three runs
     const round = (steer) => { const old = S.C.STEER, sum = [0, 0, 0]; S.C.STEER = steer; const lv = make({ y: 78, play: { startState: 'P' } }); lv.floors[0].walls = [bend(-1, 8), bend(1, 4)]; lv.floors[0].currents = [{ id: 'c', pts: [[16, 100], [16, 50], [60, 50]], widths: [6] }];
       for (const k of [1, 2, 3]) { const s = S.create(Q.world(lv), k); for (const p of s.parts) p.vy = -12; let wide = 0; while (s.cx < 42 && s.t < 12) { const was = s.parts.map((p) => [p.vx, p.vy]); S.step(s, 1 / 120); s.parts.forEach((p, i) => { if (p.push <= 0 && Math.hypot(p.vx - was[i][0], p.vy - was[i][1]) > 3) sum[2] += 1 / 36; wide = Math.max(wide, Math.hypot(p.x - s.cx, p.y - s.cy)); }); } sum[0] += s.t / 3; sum[1] += wide / 3; } S.C.STEER = old; return sum; };

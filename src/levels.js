@@ -1,9 +1,8 @@
-/* Quanta — the world and its levels. levels/world.json holds one world (docs/LEVEL_FORMAT.md): its elements, each saying which levels it is
- * in, and the levels in the order of play. A level is a view on it, cut out and moved so that its box begins at 0, 0.
+/* Quanta — the world and its levels. levels/world.json (docs/LEVEL_FORMAT.md) holds one world, everything in it, and the levels in the order of play. A
+ * level is only a view on it: from which stop to which, its frame, and how it is played. Nothing in the world belongs to a level.
  *   await Q.levels.load() → [{ id, level }]     Q.levels.world(text), .parse(text) → a world, a level, or an error that says what is wrong
- *   Q.levels.view(world, id) → that level       Q.levels.put(world, id, level) → a new world with that level changed, or added
- *   both with { world: true }: the level in the world's own places, with all floors (for the editor)
- *   Q.levels.share, .grow, .drop, .merge: see below
+ *   Q.levels.view(world, id) → the world as that level sees it       Q.levels.put(world, id, level) → a new world, after the level was changed
+ *   Q.levels.add, .grow, .drop, .near, .merge: see below
  *   Q.levels.text(level), .worldText(world) → the file: one element a line, so a change reads well on GitHub */
 (function (root) {
   'use strict';
@@ -29,113 +28,96 @@
   }
   function world(s) {
     const w = typeof s === 'string' ? JSON.parse(s) : s;
-    if (!w || w.format !== 'quanta-world/1' || !Array.isArray(w.floors) || !Array.isArray(w.levels)) throw new Error('not a quanta-world/1 world');
+    if (!w || !/^quanta-world\/[12]$/.test(w.format) || !Array.isArray(w.floors) || !Array.isArray(w.levels)) throw new Error('not a quanta-world/2 world');
     for (const f of w.floors) for (const k of KINDS) if (!Array.isArray(f[k])) f[k] = [];
-    return w;
+    return w.format === 'quanta-world/1' ? upgrade(copy(w)) : w;
   }
 
   // ------------------------------------------------------------------ the world and the views on it
-  const KINDS = ['walls', 'flows', 'currents', 'items'], copy = (x) => JSON.parse(JSON.stringify(x)), many = (v) => (v == null ? [] : Array.isArray(v) ? v : [v]), few = (a) => (a.length === 1 ? a[0] : a);
-  const r6 = (v) => Math.round(v * 1e6) / 1e6 + 0, level = (w, id) => w.levels.find((l) => l.id === id), acts = (e, id) => many(e.in).includes(id), seen = (e, id) => many(e.quiet).includes(id);
-  // an element, or a level's settings, moved
+  const KINDS = ['walls', 'flows', 'currents', 'items'], copy = (x) => JSON.parse(JSON.stringify(x)), many = (v) => (v == null ? [] : Array.isArray(v) ? v : [v]);
+  const r6 = (v) => Math.round(v * 1e6) / 1e6 + 0, level = (w, id) => w.levels.find((l) => l.id === id), away = (a, b) => Math.abs((((a - b) % 360) + 540) % 360 - 180);
   const moved = (e, x, y) => { const o = copy(e); if (o.pts) o.pts = o.pts.map((p) => [r6(p[0] + x), r6(p[1] + y)]); if (o.x != null) o.x = r6(o.x + x); if (o.y != null) o.y = r6(o.y + y); return o; };
-  const movedPlay = (p, x, y) => { const o = copy(p); for (const k of ['shots', 'lines']) if (o[k]) o[k] = o[k].map((l) => moved(l, x, y)); return o; };
-  const hush = (c) => (c || []).map(() => 'both');               // a flow that is only seen has its walls all round, so it does not act
-  const refs = (l) => [l.from, l.to].concat(l.back || []).filter(Boolean);      // the stops a level names
-  const stopOf = (w, id) => { for (const f of w.floors) { const s = f.items.find((i) => i.id === id && i.type === 'checkpoint'); if (s) return { f, s }; } return null; };
+  const refs = (l) => [l.from, l.to].concat(l.back || []).filter((e) => e && e.stop), isMark = (i) => i.type === 'start' || i.type === 'end';
+  const stopOf = (w, id) => { for (const f of w.floors) { const s = f.items.find((i) => i.id === id && i.type === 'checkpoint'); if (s) return s; } return null; };
+  const within = (c, p) => c.type === 'checkpoint' && Math.hypot(c.x - p.x, c.y - p.y) < (c.d || 12) / 2;
 
-  function view(w, id, o = {}) {
+  /* The whole world as one level sees it: its start and its end are marked, and of every stop `shut` says which exits are closed (all but those
+   * the level goes through) and `back` which let you in again once you have left. */
+  function view(w, id) {
     const l = level(w, id); if (!l) throw new Error(`no level "${id}" in the world`);
-    const [bx, by, x1, y1] = l.box, [x0, y0] = o.world ? [0, 0] : [bx, by], floors = w.floors.map((f) => {
-      const o = { id: f.id }, head = [], pick = (k) => f[k].filter((e) => acts(e, id) || seen(e, id)).map((e) => { const { in: _in, quiet: _quiet, ...own } = moved(e, -x0, -y0); if (!acts(e, id) && own.conduit) own.conduit = hush(own.conduit); return own; });
-      for (const k of KINDS) o[k] = pick(k);
-      const chamber = (id, ways) => { const { in: _in, entry, count, ...s } = moved(stopOf(w, id).s, -x0, -y0); return Object.assign(s, { entries: ways }, entry !== undefined && { entry }, count !== undefined && { count }); };
-      const mark = (type) => o.items.filter((i) => i.type === type), marks = { start: mark('start'), end: mark('end') }; o.items = o.items.filter((i) => i.type !== 'start' && i.type !== 'end');
-      for (const [end, type] of [['from', 'start'], ['to', 'end']]) {
-        const at = l[end] && stopOf(w, l[end].stop), here = at && at.f === f; let stop = null;
-        if (here) stop = chamber(l[end].stop, refs(l).filter((e) => e.stop === l[end].stop && (e === l[end] || (l.back || []).includes(e))).flatMap((e) => many(e.way)));
-        const m = marks[type].length ? marks[type] : here ? [{ id: type, type, x: stop.x, y: stop.y }] : [];
-        head.push(...(type === 'start' ? m : []), ...(stop ? [stop] : []), ...(type === 'end' ? m : []));
-      }
-      for (const e of l.back || []) { const at = stopOf(w, e.stop); if (at && at.f === f && !head.some((i) => i.id === e.stop)) head.push(chamber(e.stop, many(e.way))); }      // an earlier stop that a tunnel leads back to
-      o.items = head.concat(o.items); if (!o.currents.length) delete o.currents; return o;
+    const floors = w.floors.map((f) => {
+      const o = copy(f); if (!o.currents.length) delete o.currents;
+      for (const s of o.items) if (s.type === 'checkpoint') { const of = (L) => L.filter((e) => e && e.stop === s.id).flatMap((e) => many(e.way)), open = of([l.from, l.to]), back = of(l.back || []), shut = (s.entries || []).filter((a) => !open.includes(a) && !back.includes(a)); if (shut.length) s.shut = shut; if (back.length) s.back = back; }
+      const marks = [['from', 'start'], ['to', 'end']].flatMap(([end, type]) => { const e = l[end]; if (!e) return []; if (!e.stop) return (e.floor || w.floors[0].id) === f.id ? [{ id: type, type, x: e.x, y: e.y }] : []; const s = f.items.find((i) => i.id === e.stop); return s ? [{ id: type, type, x: s.x, y: s.y }] : []; });
+      o.items = marks.concat(o.items); return o;
     });
-    const used = floors.filter((f, i) => o.world || i === 0 || KINDS.some((k) => (f[k] || []).length) || floors.some((g) => g.items.some((it) => it.type === 'via' && it.to === f.id)));
-    return parse({ format: 'quanta-grammar/1', name: l.name, box: [r6(bx - x0), r6(by - y0), r6(x1 - x0), r6(y1 - y0)], play: movedPlay(l.play || {}, -x0, -y0), floors: used });
+    return parse({ format: 'quanta-grammar/1', name: l.name, box: l.box.slice(), sheets: w.levels.map((x) => x.box.slice()), play: copy(l.play || {}), floors });
   }
 
-  /* Put a level back after it was changed on its own. Its own elements take their old places in the file. What it shares changes for the
-   * other levels too; a new level goes on from the stop of the last one if it starts in a chamber, else it lies apart, above. */
-  function put(w0, id, lv, o = {}) {
-    const w = copy(w0), known = level(w, id), was = known && view(w, id, o), last = w.levels[w.levels.length - 1];
-    const within = (c, p) => c.type === 'checkpoint' && p && Math.hypot(c.x - p.x, c.y - p.y) < (c.d || 12) / 2;
-    const ends = [['from', 'start'], ['to', 'end']].map(([end, type]) => { for (const f of lv.floors) { const mark = f.items.find((i) => i.type === type); if (mark) return { end, mark, f, stop: f.items.find((c) => within(c, mark)) || null }; } return { end, stop: null }; });
-    let x0, y0;
-    if (o.world) x0 = y0 = 0; else if (known) [x0, y0] = [known.box[0] - lv.box[0], known.box[1] - lv.box[1]];
-    else {
-      const on = ends[0].stop && last && last.to && stopOf(w, last.to.stop);
-      if (on) [x0, y0] = [on.s.x - ends[0].stop.x, on.s.y - ends[0].stop.y]; else [x0, y0] = [-lv.box[0], (w.levels.length ? Math.min(...w.levels.map((l) => l.box[1])) - 4 : 0) - lv.box[3]];
+  // which exit a level goes through: the one it had, or the nearest to that; a new one takes one that is free
+  function wayAt(w, l, s, end) {
+    const E = s.entries || [], old = l[end] && l[end].stop === s.id ? l[end].way : null, used = w.levels.filter((x) => x !== l).flatMap(refs).concat(end === 'from' ? l.back || [] : []).filter((e) => e.stop === s.id).flatMap((e) => many(e.way)), want = old != null ? many(old)[0] : end === 'to' ? 90 : 270;
+    if (old != null && many(old).every((a) => E.includes(a))) return old; const free = E.filter((a) => !used.includes(a)), of = free.length ? free : E; return of.length ? of.reduce((a, b) => (away(b, want) < away(a, want) ? b : a)) : want;
+  }
+  // Put a level back after it was changed: the world in it is the world now, and its marks say where it begins and ends.
+  function put(w0, id, lv) {
+    const w = copy(w0), l = level(w, id); if (!l) throw new Error(`no level "${id}" in the world`);
+    const first = lv.floors[0].id, marks = {}; w.floors = lv.floors.map((f) => { const o = copy(f); for (const k of KINDS) o[k] = o[k] || []; for (const i of o.items) if (isMark(i)) marks[i.type] = { i, f: o }; o.items = o.items.filter((i) => !isMark(i)); for (const s of o.items) { delete s.shut; delete s.back; } const { walls, flows, currents, items, ...head } = o; return Object.assign(head, { walls, flows, currents, items }); });
+    // a stop that is gone leaves its place behind
+    for (const x of w.levels) { for (const end of ['from', 'to']) if (x[end] && x[end].stop && !stopOf(w, x[end].stop)) { const s = stopOf(w0, x[end].stop); if (s) x[end] = { x: s.x, y: s.y }; else delete x[end]; } if (x.back) { x.back = x.back.filter((e) => { const s = stopOf(w, e.stop); return s && many(e.way).every((a) => (s.entries || []).includes(a)); }); if (!x.back.length) delete x.back; } }
+    for (const [end, type] of [['from', 'start'], ['to', 'end']]) {
+      const m = marks[type]; if (!m) { delete l[end]; continue; } const s = m.f.items.find((c) => within(c, m.i));
+      if (s && /^checkpoint-/.test(s.id)) { let n = 1; while (w.floors.some((f) => f.items.some((i) => i.id === 'stop-' + n))) n++; s.id = 'stop-' + n; }      // a chamber gets its name when a level begins or ends there
+      l[end] = s ? { stop: s.id, way: wayAt(w, l, s, end) } : Object.assign({ x: m.i.x, y: m.i.y }, m.f.id !== first && { floor: m.f.id });
     }
-    const l = known || { id }, back = l.back || []; l.name = lv.name; l.box = [lv.box[0] + x0, lv.box[1] + y0, lv.box[2] + x0, lv.box[3] + y0].map(r6); delete l.from; delete l.to;
-    if (known) { const old = level(w0, id); if (old.from) l.from = old.from; if (old.to) l.to = old.to; } else w.levels.push(l);
-    const play = movedPlay(lv.play || {}, x0, y0); delete l.play; l.play = play;
-
-    for (const f of lv.floors) if (!w.floors.some((g) => g.id === f.id)) w.floors.push({ id: f.id, walls: [], flows: [], currents: [], items: [] });
-    const taken = new Set(w.floors.flatMap((f) => KINDS.flatMap((k) => f[k].filter((e) => !acts(e, id) && !seen(e, id)).map((e) => e.id)))), fresh = (n) => { let m = n; if (taken.has(m)) m = `${id}-${n}`; while (taken.has(m)) m += '-2'; taken.add(m); return m; };
-    // the two chambers: the stop it had there, else the last level's stop, else a new one
-    const done = new Set();
-    for (const { end, stop, mark, f } of ends) {
-      const prev = l[end]; delete l[end]; if (!stop) continue; done.add(stop); if (Math.hypot(stop.x - mark.x, stop.y - mark.y) < 1e-6) done.add(mark);
-      const here = moved(stop, x0, y0), at = prev && (!o.world || stop.id === prev.stop) ? stopOf(w, prev.stop) : w.floors.flatMap((g) => g.items.filter((s) => s.type === 'checkpoint' && !s.in && Math.hypot(s.x - here.x, s.y - here.y) < 1e-6).map((s) => ({ f: g, s })))[0] || (!known && end === 'from' && last && last.to ? stopOf(w, last.to.stop) : null), { entries, ...s } = here; let sid;
-      if (at) { sid = at.s.id; const own = at.s.in; for (const k of Object.keys(at.s)) delete at.s[k]; Object.assign(at.s, s, { id: sid }, own !== undefined && { in: own }); }
-      else { sid = fresh(/^stop-/.test(stop.id) ? stop.id : 'stop-' + (w.levels.indexOf(l) + (end === 'to' ? 1 : 0))); w.floors.find((g) => g.id === f.id).items.push(Object.assign(s, { id: sid })); }
-      const returns = back.filter((e) => e.stop === sid).flatMap((e) => many(e.way)), ways = (entries || []).filter((a) => !returns.includes(a));      // its other openings are where a tunnel comes back
-      l[end] = { stop: sid, way: few(ways.length ? ways : [end === 'to' ? 90 : 270]) };
-    }
-    l.back = back.filter((e) => {
-      const c = lv.floors.flatMap((f) => f.items).find((i) => i.id === e.stop && i.type === 'checkpoint'); if (!c) return false; if (done.has(c)) return many(e.way).every((a) => c.entries.includes(a));
-      done.add(c); const { entries, ...s } = moved(c, x0, y0), at = stopOf(w, e.stop).s; Object.assign(at, s); e.way = few(entries); return true;
-    });
-    if (!l.back.length) delete l.back;
-    const order = ['id', 'name', 'box', 'from', 'to', 'back', 'play'], sorted = {}; for (const k of order.concat(Object.keys(l))) if (l[k] !== undefined) sorted[k] = l[k]; w.levels[w.levels.indexOf(l)] = sorted;
-    const stops = new Set(w.levels.flatMap(refs).map((x) => x.stop));
-
-    for (const g of w.floors) for (const k of KINDS) {
-      const f = lv.floors.find((x) => x.id === g.id), now = f ? (f[k] || []).filter((e) => !done.has(e) && !(o.world && k === 'items' && e.type === 'checkpoint' && stops.has(e.id))) : [], f0 = was && was.floors.find((x) => x.id === g.id), before = new Map(((f0 && f0[k]) || []).map((e) => [e.id, e]));
-      const isStop = (e) => k === 'items' && e.type === 'checkpoint' && stops.has(e.id), own = (e) => !isStop(e) && few(many(e.in)) === id && !many(e.quiet).length, share = (e) => !isStop(e) && !own(e) && (acts(e, id) || seen(e, id));
-      const shared = new Map(g[k].filter(share).map((e) => [e.id, e])), mine = [];
-      for (const e of now) {
-        const s = shared.get(e.id); if (!s) { mine.push(Object.assign(moved(e, x0, y0), { id: fresh(e.id), in: id })); continue; }
-        shared.delete(e.id); const b = before.get(e.id); if (b && JSON.stringify(b) === JSON.stringify(e)) continue;
-        const n = moved(e, x0, y0); if (!acts(s, id) && s.conduit) { if (n.pts.length !== s.pts.length) throw new Error(`"${e.id}" is only seen in this level: change its parts in ${level(w, many(s.in)[0]).name}, where it acts`); n.conduit = s.conduit; }
-        const tags = { in: s.in, quiet: s.quiet }; for (const q of Object.keys(s)) delete s[q]; Object.assign(s, n, { in: tags.in }, tags.quiet !== undefined && { quiet: tags.quiet });
-      }
-      for (const s of shared.values()) for (const t of ['in', 'quiet']) if (s[t]) { const rest = many(s[t]).filter((x) => x !== id); if (rest.length) s[t] = few(rest); else delete s[t]; }      // no longer in this level
-      const out = []; let slot = -1; for (const e of g[k]) { if (own(e)) { if (mine.length) out.push(mine.shift()); slot = out.length; } else if (isStop(e) || e.in || e.quiet || !(k === 'items' && e.type === 'checkpoint')) out.push(e); }
-      out.splice(slot < 0 ? out.length : slot, 0, ...mine); g[k] = out;
-    }
-    if (o.world) w.floors = w.floors.filter((g, i) => i === 0 || lv.floors.some((f) => f.id === g.id) || KINDS.some((k) => g[k].length));
+    // the exits of the others: when one is turned, they turn along
+    for (const x of w.levels) if (x !== l) for (const end of ['from', 'to']) if (x[end] && x[end].stop) x[end].way = wayAt(w, x, stopOf(w, x[end].stop), end);
+    l.name = lv.name; l.box = lv.box.map(r6); l.play = copy(lv.play || {});
+    const sorted = {}; for (const k of ['id', 'name', 'box', 'from', 'to', 'back', 'play'].concat(Object.keys(l))) if (l[k] !== undefined) sorted[k] = l[k]; w.levels[w.levels.indexOf(l)] = sorted;
     return w;
   }
-
-  // whether an element takes part in a level ('in'), is only seen there ('quiet'), or neither ('')
-  function share(w0, eid, id, how) {
-    const w = copy(w0), e = w.floors.flatMap((f) => KINDS.flatMap((k) => f[k])).find((x) => x.id === eid); if (!e) return w;
-    for (const t of ['in', 'quiet']) { const l = many(e[t]).filter((x) => x !== id).concat(t === how ? [id] : []), rest = w.levels.map((x) => x.id).filter((x) => l.includes(x)); if (rest.length) e[t] = few(rest); else delete e[t]; }
-    if (!e.in) throw new Error('It has to take part in at least one level.'); return w;
+  // a level on its own, drawn elsewhere, becomes a part of the world: it goes on from the last stop if it starts in a chamber, else it lies apart, above
+  function add(w0, id, lv) {
+    const w = copy(w0), last = w.levels[w.levels.length - 1], all = lv.floors.flatMap((f) => f.items), start = all.find((i) => i.type === 'start'), c = start && all.find((i) => within(i, start)), stop = c && last && last.to && last.to.stop ? stopOf(w, last.to.stop) : null;
+    const [dx, dy] = stop ? [stop.x - c.x, stop.y - c.y] : [w.levels.length ? w.levels[0].box[0] - lv.box[0] : 0, w.levels.length ? Math.min(...w.levels.map((l) => l.box[1])) - 4 - lv.box[3] : 0], taken = new Set(w.floors.flatMap((f) => KINDS.flatMap((k) => (f[k] || []).map((e) => e.id))));
+    const fresh = (n) => { let m = n; if (taken.has(m)) m = `${id}-${n}`; while (taken.has(m)) m += '-2'; taken.add(m); return m; }, floors = copy(w.floors);
+    for (const f of lv.floors) {
+      let g = floors.find((x) => x.id === f.id); if (!g) floors.push(g = { id: f.id, walls: [], flows: [], currents: [], items: [] });
+      for (const k of KINDS) for (const e of f[k] || []) { if (stop && e === c) { const s = g.items.find((i) => i.id === stop.id); s.entries = [...new Set((s.entries || []).concat(e.entries || []))]; continue; } g[k].push(isMark(e) ? moved(e, dx, dy) : Object.assign(moved(e, dx, dy), { id: fresh(e.id) })); }
+    }
+    w.levels.push({ id }); const play = copy(lv.play || {}); for (const k of ['shots', 'lines']) if (play[k]) play[k] = play[k].map((x) => moved(x, dx, dy));
+    return put(w, id, { name: lv.name, box: [lv.box[0] + dx, lv.box[1] + dy, lv.box[2] + dx, lv.box[3] + dy], play, floors });
   }
   // a new level that goes on from the stop of the last one: → { world, id }
   function grow(w0, name) {
-    const w = copy(w0), last = w.levels[w.levels.length - 1], at = last && last.to && stopOf(w, last.to.stop); let id = name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'level'; while (level(w, id)) id += '-2';
-    const top = last ? last.box[1] : 0, l = { id, name, box: at ? [at.s.x - 16, at.s.y - 60, at.s.x + 16, at.s.y + 20] : [0, top - 74, 32, top - 4] };
-    if (at) l.from = { stop: at.s.id, way: (many(last.to.way)[0] + 180) % 360 }; l.play = Object.assign({ startState: (last && last.play && last.play.startState) || 'M', startMass: 18, needMass: Math.min(9, (last && last.play && last.play.needMass) || 9) }); w.levels.push(l); return { world: w, id };
+    const w = copy(w0), last = w.levels[w.levels.length - 1], s = last && last.to && last.to.stop && stopOf(w, last.to.stop); let id = name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'level'; while (level(w, id)) id += '-2';
+    const top = last ? last.box[1] : 0, l = { id, name, box: s ? [s.x - 16, s.y - 60, s.x + 16, s.y + 20] : [0, top - 74, 32, top - 4] };
+    if (s) { const used = w.levels.flatMap(refs).filter((e) => e.stop === s.id).flatMap((e) => many(e.way)), free = (s.entries || []).filter((a) => !used.includes(a)), way = free.length ? free[0] : (many(last.to.way)[0] + 180) % 360; if (!free.length) s.entries = (s.entries || []).concat(way); l.from = { stop: s.id, way }; }
+    l.play = { startState: (last && last.play && last.play.startState) || 'M', startMass: 18, needMass: Math.min(9, (last && last.play && last.play.needMass) || 9) }; w.levels.push(l); return { world: w, id };
   }
-  // take a level out, with what nothing else has
+  // take a level out. The world stays as it is, but for an exit that only this level used and no current passes
   function drop(w0, id) {
-    const w = copy(w0); w.levels = w.levels.filter((l) => l.id !== id); const stops = new Set(w.levels.flatMap(refs).map((e) => e.stop));
-    for (const f of w.floors) for (const k of KINDS) f[k] = f[k].filter((e) => { for (const t of ['in', 'quiet']) if (e[t]) { const r = many(e[t]).filter((x) => x !== id); if (r.length) e[t] = few(r); else delete e[t]; } return e.in || stops.has(e.id); });
-    return w;
+    const w = copy(w0), l = level(w, id); w.levels = w.levels.filter((x) => x !== l); const used = w.levels.flatMap(refs);
+    for (const e of refs(l)) { const s = stopOf(w, e.stop); if (!s) continue; s.entries = (s.entries || []).filter((a) => !many(e.way).includes(a) || used.some((u) => u.stop === s.id && many(u.way).includes(a)) || leads(w, s, a)); } return w;
   }
+  function leads(w, s, a) { const r = (s.d || 12) / 2 + 1, p = [s.x + r * Math.cos(a * Math.PI / 180), s.y + r * Math.sin(a * Math.PI / 180)]; return w.floors.some((f) => f.items.includes(s) && f.currents.some((c) => c.pts.some((q, i) => i && gap(p, c.pts[i - 1], q) < 3))); }
+  const gap = (p, a, b) => { const x = b[0] - a[0], y = b[1] - a[1], L = x * x + y * y, t = L ? Math.max(0, Math.min(1, ((p[0] - a[0]) * x + (p[1] - a[1]) * y) / L)) : 0; return Math.hypot(p[0] - a[0] - t * x, p[1] - a[1] - t * y); };
+  /* What of the world can matter in a level, as text: its settings, and everything in its frame or so near that its charge is felt there. Two
+   * worlds in which this is the same play the same there. */
+  const REACH = 28;
+  function near(w, id) {
+    const l = level(w, id), b = l.box, hit = (e) => { const P = e.pts || [[e.x, e.y]], x = P.map((p) => p[0]), y = P.map((p) => p[1]); return Math.max(...x) > b[0] - REACH && Math.min(...x) < b[2] + REACH && Math.max(...y) > b[1] - REACH && Math.min(...y) < b[3] + REACH; };
+    return JSON.stringify([Object.assign({}, l, { name: '' }), w.floors.map((f) => KINDS.map((k) => f[k].filter(hit)))]);
+  }
+
+  /* A world as it was written up to version 0.27: its elements said which levels they were in, and a stop did not know its exits. What you
+   * changed in such a world, in your browser or in a file, comes along. */
+  function upgrade(w) {
+    for (const l of w.levels) for (const [end, type] of [['from', 'start'], ['to', 'end']]) if (!l[end]) for (const f of w.floors) { const m = f.items.find((i) => i.type === type && many(i.in).includes(l.id)); if (m) l[end] = Object.assign({ x: m.x, y: m.y }, f !== w.floors[0] && { floor: f.id }); }
+    for (const f of w.floors) { f.items = f.items.filter((i) => !isMark(i)); for (const k of KINDS) for (const e of f[k]) { delete e.in; delete e.quiet; } for (const s of f.items) if (s.type === 'checkpoint') s.entries = [...new Set((s.entries || []).concat(w.levels.flatMap(refs).filter((e) => e.stop === s.id).flatMap((e) => many(e.way))))]; }
+    w.levels = w.levels.map((l) => { const o = {}; for (const k of ['id', 'name', 'box', 'from', 'to', 'back', 'play']) if (l[k] !== undefined) o[k] = l[k]; return o; }); w.format = 'quanta-world/2'; return w;
+  }
+
   /* The world changed in two places since `base`: mine (in the editor) and theirs (in the game). An element or a level that only one of them
    * changed goes that way; if both did, mine stays. → { world, both: [names] } */
   function merge(base, mine, theirs) {
@@ -152,6 +134,6 @@
     const w = Q.levels.loaded = world(await r.text());
     return w.levels.map(({ id }) => { try { return { id, level: view(w, id) }; } catch (e) { console.error(e.message); return null; } }).filter(Boolean);
   }
-  Q.levels = { load, parse, text, world, worldText, view, put, share, grow, drop, merge, loaded: null };
+  Q.levels = { load, parse, text, world, worldText, view, put, add, grow, drop, near, merge, loaded: null };
   if (node) module.exports = Q.levels;
 })(typeof window !== 'undefined' ? window : globalThis);

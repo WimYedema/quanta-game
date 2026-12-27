@@ -375,7 +375,8 @@
     const V = flow.pts, cs = flow.corners || [], side = flow.side || 1, ws = G.flowWidths(flow), n = V.length - 1, out = [];
     const cond = V.slice(1).map((_, i) => ((flow.conduit && flow.conduit[i]) || 'both').replace('-open', ''));
     const runs = (want) => { const r = []; let s = -1; for (let i = 0; i <= n; i++) { const on = i < n && (cond[i] === 'both' || cond[i] === want); if (on && s < 0) s = i; if (!on && s >= 0) { r.push([s, i - 1]); s = -1; } } return r; };
-    const shapes = walls.filter((w) => w.pts && w.pts.length > 1).map((w) => { const P = G.wallShape(w); const xs = P.map((p) => p[0]), ys = P.map((p) => p[1]); return { P, bb: [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)] }; });
+    const span = (P) => [0, 1].flatMap((k) => [Math.min(...P.map((p) => p[k])), Math.max(...P.map((p) => p[k]))]), here = span(V), near = (w) => { const s = span(w.pts); return s[1] > here[0] - 8 && s[0] < here[1] + 8 && s[3] > here[2] - 8 && s[2] < here[3] + 8; };      // walls further off cannot touch it
+    const shapes = walls.filter((w) => w.pts && w.pts.length > 1 && near(w)).map((w) => { const P = G.wallShape(w); const xs = P.map((p) => p[0]), ys = P.map((p) => p[1]); return { P, bb: [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)] }; });
     const inWall = (p) => shapes.some(({ P, bb }) => p[0] >= bb[0] && p[0] <= bb[2] && p[1] >= bb[1] && p[1] <= bb[3] && G.inside(p, P));
     const grates = items.filter((it) => it.type === 'grate').map(G.grateRect);
     const inSolid = (p) => inWall(p) || grates.some((r) => p[0] >= r[0] && p[0] <= r[2] && p[1] >= r[1] && p[1] <= r[3]);

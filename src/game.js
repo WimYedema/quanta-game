@@ -1,5 +1,6 @@
 /* Quanta — the game on screen: input, camera, drawing, words. The rules are in engine/sim.js, the still part of the picture is the
- * visual grammar's own drawing (grammar/render.js), kept as one image; what moves is drawn over it each frame.
+ * visual grammar's own drawing (grammar/render.js), kept as tiles; what moves is drawn over it each frame. All levels are one picture: the whole
+ * world is there, and a level is where you are in it, which gates are open and how it is played. The clock runs on from one to the next.
  * index.html?level=<id> opens a level, ?play=1 the one that is open in the editor. */
 (async function () {
   'use strict';
@@ -8,41 +9,51 @@
   const SPEAK = 3.6;                                             // seconds a voice stays
   const FONT = (w, s, x = 125) => { ctx.font = `${w} ${s}px Archivo, system-ui, sans-serif`; if ('fontStretch' in ctx) ctx.fontStretch = x > 112 ? 'expanded' : 'normal'; };
   const COL = (q) => (q > 0 ? K.P : K.M), line = (P) => { ctx.beginPath(); P.forEach((p, i) => (i ? ctx.lineTo(p[0], p[1]) : ctx.moveTo(p[0], p[1]))); };
-  let W = 0, H = 0, D = 1, s = 12, still = null, carry = null, before = null, sim, world, level, bands = [], levels = [], at = 0;
+  let W = 0, H = 0, D = 1, s = 12, carry = null, clock = 0, sim, world, level, bands = [], levels = [], at = 0;
   const LANE = 32;                                                // at zoom 1 the picture shows this much of a level across, at most; a wider one is followed sideways
   const cam = { x: 16, y: 0, z: 1 };                               // what the camera looks at: the middle of the picture in g, and the zoom (1: the level, or its lane, fills the width)
   let from = null, mode = 'title', time = 1, overlay = null, ghosts = [], said = [], ring = 0, since = 0, newer = null, took = 0, gate = false, opens = 0, counted = 0, rejoined = 0, landed = -1e9;
 
   // ------------------------------------------------------------------ the level
-  // on: come from the level before. Its last chamber is the first of this one: the swarm, the camera and the picture stay where they are
+  // on: come from the level before. You are in the chamber this one begins in: the swarm, the camera, the picture and the clock go on
   function open(i, on) {
-    carry = before = null;
+    const next = worldOf(i); carry = null; clock = 0;
     if (on) {
-      const next = Q.world(levels[i].level), g = world.goal, dx = next.from ? next.from.x - g.x : 0, dy = next.from ? next.from.y - g.y : 0, P = sim.parts.filter((p) => p.home && !p.back);
-      carry = P.map((p) => ({ x: next.from ? p.x + dx : next.start[0] + p.x - g.x, y: next.from ? p.y + dy : next.start[1] + p.y - g.y, m: p.m }));
-      if (next.from) { before = { still, dx, dy, box: level.box, all: many(), way: (exit().entries || [90])[0] }; cam.x += dx; cam.y += dy; }
-    }
-    at = i; level = levels[i].level; world = Q.world(level); bands = floor().flows.filter((f) => f.pts.length > 1 && f.colour !== 'A').map((f) => ({ f, clip: new Path2D(G.render.path(G.flowShape(f))), band: G.pulseBand(f) }));
-    begin(); if (!before) Object.assign(cam, mode === 'title' ? wide() : aim()); draw();
+      const g = world.goal, a = next.from || { x: next.start[0], y: next.start[1] }, bar = S.C.BAR * S.beat(), P = sim.parts.filter((p) => p.home && !p.back);
+      carry = P.map((p) => ({ x: p.x + a.x - g.x, y: p.y + a.y - g.y, m: p.m })); clock = Math.round(sim.t / bar) * bar;
+      const it = exit(); if (it) counts.set(it.id, { all: many(), q: P.map((p) => p.q) }); sim.tally.forEach((t, k) => { const r = record[k] || (record[k] = { P: 0, M: 0 }); r.P += t.P; r.M += t.M; });
+    } else { counts.clear(); doors.clear(); record = []; }
+    const jump = !on || !next.from || next.from.x !== world.goal.x || next.from.y !== world.goal.y; at = i; level = levels[i].level; world = next; sheets = level.sheets || [level.box];
+    bands = floor().flows.filter((f) => f.pts.length > 1 && f.colour !== 'A').map((f) => ({ f, bb: G.render.bounds(f), clip: new Path2D(G.render.path(G.flowShape(f))), band: G.pulseBand(f) })); paper = new Path2D(); for (const b of sheets) paper.rect(b[0], b[1], b[2] - b[0], b[3] - b[1]);
+    begin(); if (jump) Object.assign(cam, mode === 'title' ? wide() : aim()); draw(); if (levels[i + 1]) setTimeout(() => worldOf(i + 1), 400);      // the next one is ready before you get there
   }
+  const worlds = new Map(), worldOf = (i) => { if (!worlds.has(i)) worlds.set(i, Q.world(levels[i].level)); return worlds.get(i); };
+  // what stays behind when you go on: who arrived in which stop, how far each gate is open, what the flows counted
+  const counts = new Map(), doors = new Map(); let record = [], sheets = [], paper = null;
   const floorOf = (lv) => lv.floors.find((f) => f.items.some((i) => i.type === 'start')) || lv.floors[0], floor = () => floorOf(level);
   const many = () => (carry ? carry.length : world.play.startMass), exit = () => { const g = world.goal; return g && floor().items.find((i) => i.type === 'checkpoint' && i.count && i.x === g.x && i.y === g.y); };
   // the next level begins in the chamber you are in: the gate opens by itself, no panel comes between
-  const onward = () => sim.status === 'won' && levels[at + 1] && !!Q.world(levels[at + 1].level).from;
-  function begin() { sim = S.create(world, (Math.random() * 1e9) | 0, carry); ghosts = []; said = []; since = 0; look = -1; }
+  const onward = () => sim.status === 'won' && levels[at + 1] && !!worldOf(at + 1).from;
+  function begin() { sim = S.create(world, (Math.random() * 1e9) | 0, carry, clock); ghosts = []; said = []; since = 0; look = -1; }
   function resize() { D = Math.min(window.devicePixelRatio || 1, 2); W = innerWidth; H = innerHeight; cv.width = W * D; cv.height = H * D; const b = level ? level.box : [0, 0, 32, 70]; s = Math.min(W / (Math.min(LANE, b[2] - b[0]) + 0.5), H / 44, 30); if (mode === 'title' && level) Object.assign(cam, wide()); }
-  // the still picture, drawn again when the size changes; sharp at the nearest the camera comes, as far as a phone can hold it
-  const stills = new Map();
-  function stillOf(lv) {                                         // null while it is being made
-    const [x0, y0, x1, y1] = lv.box, w = x1 - x0, h = y1 - y0, near = Math.max(1, ...((lv.play && lv.play.shots) || []).map((k) => k.zoom || 1)), k = Math.min(s * D * near, Math.sqrt(14e6 / (w * h)), 8000 / h), pw = Math.round(w * k), ph = Math.round(h * k), old = stills.get(lv);
-    if (old && old.key === pw) return old.c; const fl = floorOf(lv), now = { key: pw, c: old ? old.c : null }; stills.set(lv, now);      // the old size will do until the new one is there
-    const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${pw}" height="${ph}" viewBox="${x0} ${y0} ${w} ${h}">${G.render.floorSvg(fl, { box: lv.box, below: lv.floors[lv.floors.indexOf(fl) + 1], play: true, pulses: null })}</svg>`;
-    const im = new Image(); im.onload = () => { if (stills.get(lv) !== now) return; const c = document.createElement('canvas'); c.width = pw; c.height = ph; c.getContext('2d').drawImage(im, 0, 0, pw, ph); now.c = c; }; im.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg);
-    return now.c;
+  /* The still picture, in tiles: what you see and what is just beyond it. Sharp at the nearest the camera comes, as far as a phone can hold it;
+   * when the size changes the old ones will do until the new ones are there. */
+  const TILE = 32, tiles = new Map(), hits = (a, b) => a[2] > b[0] && a[0] < b[2] && a[3] > b[1] && a[1] < b[3];
+  function drawStill(view) {
+    const near = Math.max(1, ...levels.flatMap((l) => ((l.level.play && l.level.play.shots) || []).map((k) => k.zoom || 1))), b = level.box, room = Math.max(2 * W * H / (s * s), (b[2] - b[0]) * (b[3] - b[1])), k = Math.min(s * D * near, Math.sqrt(2e7 / room)), px = Math.round(TILE * k), m = TILE / 2, floorNow = floor(), base = level.sheets ? 'world' : level;
+    const want = []; for (const [far, v] of [[false, view], [true, [view[0] - m, view[1] - m, view[2] + m, view[3] + m]]]) for (let j = Math.floor(v[1] / TILE); j * TILE < v[3]; j++) for (let i = Math.floor(v[0] / TILE); i * TILE < v[2]; i++) { const box = [i * TILE, j * TILE, (i + 1) * TILE, (j + 1) * TILE]; if (sheets.some((q) => hits(q, box)) && !want.some((w) => w.key === i + ',' + j)) want.push({ key: i + ',' + j, box, far }); }
+    if (tiles.base !== base) { tiles.clear(); tiles.base = base; } for (const [key, t] of tiles) if (!hits(t.box, [view[0] - 2 * m, view[1] - 2 * m, view[2] + 2 * m, view[3] + 2 * m])) tiles.delete(key);
+    let busy = [...tiles.values()].some((t) => t.wait);
+    for (const { key, box, far } of want) {
+      let t = tiles.get(key); if (!t) tiles.set(key, t = { box, px: 0, c: null, wait: 0 });
+      if (t.px !== px && t.wait !== px && !(far && busy)) { t.wait = px; busy = true; tile(t, px, floorNow); }
+      if (t.c && !far) { const e = TILE / t.px; ctx.drawImage(t.c, box[0] - e, box[1] - e, TILE + 2 * e, TILE + 2 * e); }      // a pixel over its edge, so no seam shows
+    }
   }
-  function drawStill() {
-    still = stillOf(level); const next = mode === 'play' && levels[at + 1]; if (next) stillOf(next.level);      // the next level is ready before you get there
-    for (const lv of stills.keys()) if (lv !== level && !(levels[at + 1] && lv === levels[at + 1].level)) stills.delete(lv);
+  function tile(t, px, fl) {
+    const e = TILE / px, n = px + 2, [x0, y0] = t.box, box = [x0 - e, y0 - e, x0 + TILE + e, y0 + TILE + e], im = new Image();
+    const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${n}" height="${n}" viewBox="${box[0]} ${box[1]} ${TILE + 2 * e} ${TILE + 2 * e}">${G.render.floorSvg(fl, { box: t.box, only: box, sheets, paper: false, below: level.floors[level.floors.indexOf(fl) + 1], play: true, pulses: null })}</svg>`;
+    im.onload = () => { if (t.wait !== px) return; const c = document.createElement('canvas'); c.width = c.height = n; c.getContext('2d').drawImage(im, 0, 0, n, n); Object.assign(t, { c, px, wait: 0 }); }; im.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg);
   }
 
   // ------------------------------------------------------------------ what you do: one thing
@@ -59,7 +70,7 @@
     if (e.ctrlKey || e.metaKey || e.altKey || e.repeat || /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName)) return; const k = e.key.toLowerCase();
     if (k === ' ' || k === 'enter') { e.preventDefault(); press(); } else if ((k === 'arrowup' || k === 'w' || k === 'arrowdown' || k === 's') && mode === 'play') { e.preventDefault(); if (S.turn(sim, k === 'arrowup' || k === 'w' ? 1 : -1)) { ring = 1; hush(); } }
     else if (k === 'r') { gate = false; begin(); mode = 'play'; } else if (k === 'd') Q.dev.toggle(); else if (k === 'm') Q.audio.mute(!Q.audio.muted);
-    else if (k === 'escape') { if (ask.has('play')) location.href = 'editor.html'; else { mode = 'title'; gate = false; before = null; begin(); Object.assign(cam, wide()); } }
+    else if (k === 'escape') { if (ask.has('play')) location.href = 'editor.html'; else { mode = 'title'; gate = false; open(at); } }
   });
   addEventListener('resize', resize);
 
@@ -85,9 +96,9 @@
     look += (to - look) * (1 - Math.exp(-dt * 2.2));
   }
   function aim() {
-    const [x0, y0, x1, y1] = level.box, g = world.goal, home = there(), k = shotAt(home ? g.y : sim.cy), hh = H / (2 * s * k.z), hw = W / (2 * s * k.z);
+    const [x0, , x1] = level.box, y0 = Math.min(...sheets.map((b) => b[1])), y1 = Math.max(...sheets.map((b) => b[3])), g = world.goal, home = there(), k = shotAt(home ? g.y : sim.cy), hh = H / (2 * s * k.z), hw = W / (2 * s * k.z);
     const y = home ? g.y + hh * 0.16 : sim.cy + look * hh * 0.32 - Math.max(-8, Math.min(6, (sim.ry - sim.vy) * 0.3));
-    return { x: inside(k.x, x0 - 0.25, x1 + 0.25, hw), y: inside(y, y0 - 1, (before ? before.box[3] + before.dy : y1) + 1, hh), z: k.z };
+    return { x: inside(k.x, x0 - 0.25, x1 + 0.25, hw), y: inside(y, y0 - 1, y1 + 1, hh), z: k.z };
   }
   // the title's layout in pixels: the level as a poster, a column of words beside it
   function title() {
@@ -113,64 +124,59 @@
       S.step(sim, dt * time);
       for (const p of sim.parts) if (q0.get(p.id) !== p.q) p.turned = 0.24;                       // the old colour slides out from behind
       for (const e of sim.events) if (['lost', 'taken', 'broken', 'late'].includes(e.k)) ghosts.push({ x: e.x, y: e.y, q: e.q, t: 0, k: e.k });
-      if (sim.status !== 'play') { mode = 'done'; since = 0; took = sim.t; keep(); gate = onward(); const bar = S.C.BAR * S.beat(); opens = Math.ceil((sim.t + GATE) / bar - 1e-9) * bar; }
+      if (sim.status !== 'play') { mode = 'done'; since = 0; took = sim.t - sim.began; keep(); gate = onward(); const bar = S.C.BAR * S.beat(); opens = Math.ceil((sim.t + GATE) / bar - 1e-9) * bar; }
       lookAlong(dt);
     } else if (mode === 'title') sim.t += dt * time; else if (mode === 'dive') diving(dt); else if (sim.status === 'won') { sim.status = 'play'; S.step(sim, dt); sim.status = 'won'; }
     if (mode === 'done' && gate && sim.t >= opens - 1e-6) { gate = false; open(at + 1, true); mode = 'play'; }
     Q.audio.frame(sim, mode === 'play');
-    for (const p of sim.parts) { if (p.turned > 0) p.turned -= dt; p.worn = (p.worn || 0) + (p.risk - (p.worn || 0)) * (1 - Math.exp(-dt * 4)); } for (const g of ghosts) g.t += dt; ghosts = ghosts.filter((g) => g.t < 0.9); ring = Math.max(0, ring - dt * 2.4);
+    for (const p of sim.parts) { if (p.turned > 0) p.turned -= dt; p.worn = (p.worn || 0) + (p.risk - (p.worn || 0)) * (1 - Math.exp(-dt * 4)); } for (const g of ghosts) g.t += dt; ghosts = ghosts.filter((g) => g.t < 0.9); ring = Math.max(0, ring - dt * 2.4); slide(dt);
     if (mode === 'play' || mode === 'done') { const a = aim(), k = 1 - Math.exp(-dt * 4.5), q = 1 - Math.exp(-dt * 2.6); cam.y += (a.y - cam.y) * k; cam.x += (a.x - cam.x) * q; cam.z *= Math.pow(a.z / cam.z, q); }
     draw(); requestAnimationFrame(frame);
   }
   const bestKey = () => 'quanta.best.' + levels[at].id; let best = null;
-  function keep() { try { best = parseFloat(localStorage.getItem(bestKey())) || null; if (sim.status === 'won' && (!best || sim.t < best)) localStorage.setItem(bestKey(), String(sim.t)); } catch (e) { /* storage unavailable */ } }
+  function keep() { try { best = parseFloat(localStorage.getItem(bestKey())) || null; if (sim.status === 'won' && (!best || took < best)) localStorage.setItem(bestKey(), String(took)); } catch (e) { /* storage unavailable */ } }
 
   // ------------------------------------------------------------------ drawing
   function draw() {
-    drawStill(); const [x0, y0, x1, y1] = level.box, S = scale(), top = viewTop() - 2, end = top + viewH() + 4, ox = W / 2 - cam.x * S;
+    const [x0, y0, x1, y1] = level.box, S = scale(), top = viewTop() - 2, end = top + viewH() + 4, ox = W / 2 - cam.x * S, view = [cam.x - W / 2 / S, viewTop(), cam.x + W / 2 / S, viewTop() + viewH()], poster = mode === 'title' || mode === 'dive';
     ctx.setTransform(D, 0, 0, D, 0, 0); ctx.fillStyle = DESK; ctx.fillRect(0, 0, W, H);
-    ctx.setTransform(S * D, 0, 0, S * D, ox * D, (H / 2 - cam.y * S) * D); ctx.imageSmoothingQuality = 'high';
-    if (before && before.still) { const b = before.box; ctx.drawImage(before.still, b[0] + before.dx, b[1] + before.dy, b[2] - b[0], b[3] - b[1]); }
-    ctx.fillStyle = K.paper; ctx.fillRect(x0, y0, x1 - x0, y1 - y0); if (still) ctx.drawImage(still, x0, y0, x1 - x0, y1 - y0);
-    ctx.save(); ctx.beginPath(); ctx.rect(x0, y0, x1 - x0, y1 - y0); ctx.clip();
-    for (const { f, clip, band } of bands) if (!f.dead) {
+    ctx.setTransform(S * D, 0, 0, S * D, ox * D, (H / 2 - cam.y * S) * D); ctx.imageSmoothingQuality = 'high'; ctx.save();
+    if (poster) { ctx.beginPath(); ctx.rect(x0, y0, x1 - x0, y1 - y0); ctx.clip(); }      // on the title only the level itself, as a poster; from there on the world is all there
+    ctx.fillStyle = K.paper; ctx.fill(paper); drawStill(view); ctx.clip(paper);
+    for (const { f, bb, clip, band } of bands) if (!f.dead && hits(bb, view)) {
       const { blocks, dots } = f.pulse ? G.pulses(f, (f.speed || 14) * Q.sim.pace() * sim.t, band) : { blocks: [], dots: G.holes(f, G.C.HOLE.SPEED * sim.t, band) };
       ctx.save(); ctx.clip(clip); ctx.fillStyle = f.pulse ? COL(f.colour === 'M' ? -1 : 1) : K.paper;
       for (const P of blocks) { if (Math.max(...P.map((p) => p[1])) < top || Math.min(...P.map((p) => p[1])) > end) continue; line(P); ctx.fill(); }
       ctx.beginPath(); for (const [x, y, r] of dots) if (y > top && y < end) { ctx.moveTo(x + r, y); ctx.arc(x, y, r, 0, 7); } ctx.fill(); ctx.restore();
     }
-    drawCurrents(); if (overlay) overlay(ctx, { top: viewTop(), bottom: viewTop() + viewH(), px: 1 / S }); drawCaptions(); drawDoor(); drawCount(); drawTallies(); drawSwarm(); ctx.restore();
-    const shown = soft(Math.min(1, Math.max(0, sim.t / 0.9))), roof = before ? mix(before.box[1] + before.dy, y0, shown) : y0, side = before ? mix(Math.min(x1, before.box[2] + before.dx), x1, shown) : x1, foot = before ? before.box[3] + before.dy : y1;      // the level unrolls upwards, and to the right if it is wider, from where the last one ended
-    if (roof > y0) { ctx.fillStyle = DESK; ctx.fillRect(x0 - 1, y0 - 1, x1 - x0 + 2, roof - y0 + 1); }
-    if (side < x1) { ctx.fillStyle = DESK; ctx.fillRect(side, y0 - 1, x1 - side + 1, foot - y0 + 2); }
-    ctx.strokeStyle = K.ink; ctx.lineWidth = 2 / S; ctx.strokeRect(x0, roof, side - x0, foot - roof);
+    drawCurrents(); if (overlay) overlay(ctx, { top: viewTop(), bottom: viewTop() + viewH(), px: 1 / S }); drawCaptions(); drawGates(view); drawCount(view); drawTallies(); drawSwarm(); ctx.restore();
+    if (poster) { ctx.strokeStyle = K.ink; ctx.lineWidth = 2 / S; ctx.strokeRect(x0, y0, x1 - x0, y1 - y0); }
     ctx.setTransform(D, 0, 0, D, 0, 0); drawWords(ox);
   }
   // the current: thin lines across the tunnel that start on the beat, quickly, and stop a little softer. A chamber has none
   function drawCurrents() {
     const { STEP, GAP } = S.C, at = S.lines(sim.t), v = (at - S.lines(sim.t - 0.02)) / 0.02, rooms = floor().items.filter((i) => i.type === 'checkpoint'); ctx.strokeStyle = K.ink; ctx.lineWidth = 0.14 + 0.16 * Math.min(1, v * S.beat() / STEP / 3); ctx.beginPath();
-    for (const c of floor().currents || []) { const L = G.currentLine(c), end = G.plLen(L); for (let s = ((at % GAP) + GAP) % GAP; s < end; s += GAP) { const p = G.plAt(L, s); if (rooms.some((r) => Math.hypot(p[0] - r.x, p[1] - r.y) < (r.d || 12) / 2 + 1)) continue; const [a, b] = G.currentBar(c, L, s); ctx.moveTo(a[0], a[1]); ctx.lineTo(b[0], b[1]); } }
+    for (const c of floor().currents || []) { const L = G.currentLine(c), end = G.plLen(L); for (let s = ((at % GAP) + GAP) % GAP; s < end; s += GAP) { const p = G.plAt(L, s); if (Math.abs(p[1] - cam.y) > viewH() / 2 + 5 || rooms.some((r) => Math.hypot(p[0] - r.x, p[1] - r.y) < (r.d || 12) / 2 + 1)) continue; const [a, b] = G.currentBar(c, L, s); ctx.moveTo(a[0], a[1]); ctx.lineTo(b[0], b[1]); } }
     ctx.stroke();
   }
   // what the glyphs on the ground say, small and in ink under them
   function drawCaptions() { ctx.textAlign = 'left'; for (const it of floor().items) if (it.type === 'text' && it.caption) { const c = G.script.caption(it); FONT(700, c.size); ctx.fillStyle = G.render.captionColour(it); ctx.save(); if (it.turn) { ctx.translate(it.x, it.y); ctx.rotate(it.turn * Math.PI / 180); ctx.translate(-it.x, -it.y); } ctx.fillText(it.caption, c.x, c.y); ctx.restore(); } }
-  // the count round the exit: a blank circle for each of you, filled as you arrive; the newest is a little larger for a moment
-  function drawCount() {
-    const c = world.from, B = sim.parts.filter((p) => p.back), left = sim.rounds > 1 ? rejoined : many(), q0 = world.play.startState === 'P' ? 1 : -1; if (B.length) rejoined = B.length;
-    if (c && c.count) G.render.halo(c, before ? before.all : many()).forEach(([x, y, r], k) => { ctx.fillStyle = B.length ? (k < B.length ? COL(B[k].q) : K.paper) : k < left ? COL(q0) : K.paper; disc(x, y, r); ctx.fill(); });      // where you come from it is full; later it counts those who come back
-    const it = exit(); if (!it) return; const home = sim.parts.filter((p) => p.home && !p.back);
+  // the count round each stop: a blank circle for each of you, filled as you arrive; the newest is a little larger for a moment. A stop you left keeps its count
+  function drawCount(view) {
+    const B = sim.parts.filter((p) => p.back), goal = exit(), home = sim.parts.filter((p) => p.home && !p.back), q0 = world.play.startState === 'P' ? 1 : -1; if (B.length) rejoined = B.length;
     if (home.length > counted) landed = time ? performance.now() : 0; counted = home.length; const fresh = Math.max(0, 1 - (performance.now() - landed) / 220);
-    G.render.halo(it, many()).forEach(([x, y, r], k) => { ctx.fillStyle = k < home.length ? COL(home[k].q) : K.paper; disc(x, y, k === home.length - 1 ? r * (1 + 0.5 * fresh) : r); ctx.fill(); });
+    for (const it of floor().items) if (it.type === 'checkpoint' && it.count && it.y > view[1] - 9 && it.y < view[3] + 9) {
+      const was = counts.get(it.id) || { all: many(), q: it === world.from ? Array(many()).fill(q0) : [] }, q = it === goal ? home.map((p) => p.q) : it !== world.from ? was.q : B.length ? B.map((p) => p.q) : sim.rounds > 1 ? Array(rejoined).fill(q0) : was.q;      // where you come from it is full; later it counts those who come back
+      G.render.halo(it, was.all).forEach(([x, y, r], k) => { ctx.fillStyle = k < q.length ? COL(q[k]) : K.paper; disc(x, y, it === goal && k === q.length - 1 ? r * (1 + 0.5 * fresh) : r); ctx.fill(); });
+    }
   }
-  // the chamber you start in: the way on slides open, and the way you came slides shut
-  function drawDoor() {
-    const c = world.from, u = soft(Math.min(1, Math.max(0, sim.t / 0.6))); if (!c || u >= 1) return; const h = (c.entry || 3) / 2, r = (c.d || 12) / 2, e = Math.sqrt(r * r - h * h), up = Math.sin((c.entries[0] || 0) * Math.PI / 180) < 0 ? -1 : 1, w = h * (1 - u);
-    ctx.fillStyle = K.ink; const a = c.y + up * e, b = c.y + up * (r + 2.4); for (const x of [c.x - h, c.x + h - w]) ctx.fillRect(x, Math.min(a, b), w, Math.abs(b - a));
-    if (before) { ctx.save(); ctx.translate(c.x, c.y); ctx.rotate((before.way - 90) * Math.PI / 180); ctx.fillStyle = K.paper; ctx.fillRect(-w, e, 2 * w, 19 - e); ctx.restore(); }
-  }
+  // the gates: every exit is there, and shut unless the level goes through it. They slide; a way back opens once you are out
+  const exits = () => floor().items.flatMap((it) => (it.type === 'checkpoint' ? (it.entries || []).map((way) => ({ it, way, key: it.id + way, open: (it.back || []).includes(way) ? !sim.shut : !(it.shut || []).includes(way) })) : []));
+  function slide(dt) { for (const e of exits()) { const u = doors.get(e.key); doors.set(e.key, u == null ? +e.open : Math.max(0, Math.min(1, u + (e.open ? dt : -dt) / 0.35))); } }
+  function drawGates(view) { ctx.fillStyle = K.ink; for (const e of exits()) if (e.it.y > view[1] - 9 && e.it.y < view[3] + 9) for (const P of G.render.gate(e.it, e.way, soft(doors.has(e.key) ? doors.get(e.key) : +e.open))) { line(P); ctx.fill(); } }
   const onBlack = (x, y) => floor().items.some((i) => i.type === 'mass' && G.inside([x, y], i.pts));
   // what a flow has counted, in the record's small print beside it
-  function drawTallies() { world.charges.forEach((X, i) => { const t = sim.tally[i]; if (!t.P && !t.M) return; ctx.save(); FONT(700, 0.8); const end = X.a[0] + X.u[0] * X.len, l = Math.min(X.a[0], end), right = l - 8 < level.box[0], x = right ? Math.max(X.a[0], end) + 2 : l - 2, y = X.a[1] - X.w / 2 - 1.2; ctx.fillStyle = onBlack(x, y) ? K.paper : K.ink; ctx.textAlign = right ? 'left' : 'right'; ctx.fillText(`${t.P} + · ${t.M} −`, x, y); ctx.restore(); }); }
+  function drawTallies() { world.charges.forEach((X, i) => { const a = record[i] || { P: 0, M: 0 }, t = { P: sim.tally[i].P + a.P, M: sim.tally[i].M + a.M }; if (!t.P && !t.M) return; ctx.save(); FONT(700, 0.8); const end = X.a[0] + X.u[0] * X.len, l = Math.min(X.a[0], end), right = l - 8 < level.box[0], x = right ? Math.max(X.a[0], end) + 2 : l - 2, y = X.u[0] * X.u[1] > 0.1 ? X.a[1] + 2.5 : X.a[1] - X.w / 2 - 1.2; ctx.fillStyle = onBlack(x, y) ? K.paper : K.ink; ctx.textAlign = right ? 'left' : 'right'; ctx.fillText(`${t.P} + · ${t.M} −`, x, y); ctx.restore(); }); }
   function disc(x, y, r) { ctx.beginPath(); ctx.arc(x, y, r, 0, 7); }
   function drawSwarm() {
     const R = S.C.R, P = sim.parts, out = P.filter((p) => !p.home);
@@ -214,7 +220,7 @@
       FONT(600, 10); ctx.fillStyle = '#6F665A'; ctx.fillText(newer ? `VERSION ${newer}: TAP TO LOAD` : 'VERSION ' + Q.version, t.right, t.top + t.h);
     }
     if (mode === 'play') {
-      (world.play.lines || []).forEach((l, i) => { if (said[i] == null && (l.y != null ? sim.cy < l.y : sim.t >= (l.t || 0))) said[i] = since; });
+      (world.play.lines || []).forEach((l, i) => { if (said[i] == null && (l.y != null ? sim.cy < l.y : sim.t - sim.began >= (l.t || 0))) said[i] = since; });
       let i = -1; said.forEach((t, k) => { if (t != null && (i < 0 || t >= said[i])) i = k; }); const l = i >= 0 && world.play.lines[i], age = l ? since - said[i] : 99;
       if (l && age < SPEAK) {                                      // a voice: its own script, and small under it what it says
         FONT(600, 15, 100); const T = wrap(l.text, pw - 48), h = 66 + T.length * 19, up = Math.min(1, age / 0.18, (SPEAK - age) / 0.18), y = H - (h + 14) * up, col = l.voice === 'P' ? K.P : l.voice === 'M' ? K.M : K.ink; plate(px, y, pw, h, col, 7);

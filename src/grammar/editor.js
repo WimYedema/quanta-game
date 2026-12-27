@@ -1,6 +1,6 @@
 /* Quanta — the level editor, built on the visual grammar (src/grammar). Walls and flows are polylines drawn on the
  * grid at 0°, 45° and 90°; elements are placed on the half grid; the rules run on every change.
- * It edits one level; editor_world.js keeps that level's place in the world and draws the others round it.
+ * It edits a level: one on its own, or the world as one of its levels sees it (editor_world.js puts that back into the world).
  * All is kept in this browser (localStorage 'quanta.grammar.world', and 'quanta.grammar.level': the level that Play plays). */
 (function () {
   'use strict';
@@ -19,7 +19,7 @@
   let target = null;                            // the connection point being snapped to: { p, kind }
 
   function load() { try { const j = JSON.parse(localStorage.getItem(KEY)); return j && j.format === 'quanta-grammar/1' ? j : null; } catch (e) { return null; } }
-  function save() { if (drag && world.on()) return; try { localStorage.setItem(KEY, JSON.stringify(world.on() ? Object.assign(world.local(), { id: level.id }) : level)); } catch (e) { /* storage unavailable */ } }
+  function save() { if (drag && world.on()) return; try { localStorage.setItem(KEY, JSON.stringify(level)); } catch (e) { /* storage unavailable */ } }
   function commit(before = JSON.stringify(level)) { undo.push({ level: before, world: world.snap() }); if (undo.length > 200) undo.shift(); }
   function changed() { note = ''; if (world.on()) world.sync(); save(); checkRoute(); render(); }
   // the route check takes a moment on a big level, so it runs once the changes pause
@@ -216,9 +216,9 @@
   function render() {
     const r = svg.getBoundingClientRect(), w = r.width / view.s, h = r.height / view.s;
     svg.setAttribute('viewBox', `${view.x} ${view.y} ${w} ${h}`);
-    findings = G.rules.check({ box: level.box, floors: [floor()] });
+    findings = G.rules.check({ box: level.box, sheets: level.sheets, floors: [floor()] });
     const box = level.box || [0, 0, 32.5, 70], inWorld = world.on();
-    let t = G.render.floorSvg(floor(), { box, paper: !inWorld, grid: !inWorld, below: showBelow ? level.floors[fi + 1] : null, sel: sel && sel.id, marks: findings });
+    let t = G.render.floorSvg(floor(), { box, only: [view.x, view.y, view.x + w, view.y + h], paper: !inWorld, grid: !inWorld, below: showBelow ? level.floors[fi + 1] : null, sel: sel && sel.id, marks: findings });
     t += inWorld ? world.frames(1 / view.s) : `<rect x="${box[0]}" y="${box[1]}" width="${box[2] - box[0]}" height="${box[3] - box[1]}" fill="none" stroke="${C.COL.ink}" stroke-width="${2 / view.s}"/>`;
     if (inWorld && !sel && tool === 'select') for (const [i, h] of world.handles().entries()) { const a = 8 / view.s, b = 3 / view.s, [w, hh] = i % 2 ? [a, b] : [b, a]; t += `<rect x="${h[0] - w}" y="${h[1] - hh}" width="${2 * w}" height="${2 * hh}" fill="${C.COL.paper}" stroke="${C.COL.ink}" stroke-width="${1.5 / view.s}"/>`; }
     for (const c of floor().currents || []) if (c.pts.length > 1) {          // a current's middle line, so you can see where it runs and take hold of it
@@ -259,7 +259,7 @@
     if (hover && (tool === 'slogan' || tool === 'poster')) { const it = Object.assign({ type: tool }, ITEM_DEFAULTS[tool]); Object.assign(it, placeItem(it, hover, true)); if (!o || o.x !== it.x || o.y !== it.y) t += `<g opacity="0.45">${G.render.ITEM[it.type](it)}</g>`; }
     if (target) t += `<circle cx="${target.p[0]}" cy="${target.p[1]}" r="${9 / view.s}" fill="none" stroke="${C.COL.system}" stroke-width="${2.5 / view.s}"/>`;
     if (hover && tool !== 'select' && tool !== 'hand') t += `<circle cx="${dot[0]}" cy="${dot[1]}" r="${3 / view.s}" fill="${C.COL.system}"/>`;
-    const round = world.around(fi); if (round !== null) back.innerHTML = round;
+    const round = world.around(); if (round !== null) back.innerHTML = round;
     front.innerHTML = t;
     if (!drag) { renderFindings(); renderProps(); renderFloors(); }
     hintEl.textContent = HINTS[tool] || 'Click to place. Elements snap to the half grid.'; $('helptitle').textContent = TOOLS.find((q) => q && q[0] === tool)[1]; $('note').textContent = note;
@@ -341,13 +341,13 @@
       props.append(fieldNum({ get w() { return r3(box[2] - box[0]); }, set w(v) { box[2] = box[0] + v; } }, 'w', 'Width (g)', 32.5), fieldNum({ get h() { return r3(box[3] - box[1]); }, set h(v) { if (world.on()) box[1] = box[3] - v; else box[3] = box[1] + v; } }, 'h', 'Height (g)', 70));
       props.append(el('label', {}, ['Show the floor below', el('input', { type: 'checkbox', checked: showBelow, on: { change: (e) => { showBelow = e.target.checked; render(); } } })]));
       props.append(el('div', { className: 'row' }, [el('button', { textContent: 'Delete this floor', on: { click: () => { if (level.floors.length < 2) return; if (!confirm('Delete floor ' + floor().id + '?')) return; commit(); level.floors.splice(fi, 1); fi = Math.max(0, fi - 1); changed(); } } })]));
-      if (world.on()) props.append(el('p', { className: 'muted', textContent: 'The level is what lies in its frame: drag the frame by its sides. A click on what is faint takes you to the level it belongs to.' }), el('div', { className: 'row' }, [el('button', { textContent: 'Take this level out', disabled: world.world.levels.length < 2, on: { click: () => { if (!confirm(`Take ${level.name} out of the world, with all that only it has?`)) return; commit(); world.drop(); sel = null; changed(); fit(); } } })]));
+      if (world.on()) props.append(el('p', { className: 'muted', textContent: 'All of the world is there to edit, whichever level you are in. A level is a view on it: drag its frame by the sides. A click on open ground in another frame takes you to that level.' }), el('div', { className: 'row' }, [el('button', { textContent: 'Take this level out', disabled: world.world.levels.length < 2, on: { click: () => { if (!confirm(`Take ${level.name} out? What is drawn there stays in the world.`)) return; commit(); world.drop(); sel = null; changed(); fit(); } } })]));
       game.levelProps(props);
       return;
     }
     const head = { wall: 'Wall', flow: 'Flow', current: 'Current' }[sel.kind] || o.type;
     props.append(el('h3', { textContent: head + ' · ' + o.id }));
-    if (world.on()) world.shareProps(props, o, shareWith);
+    if (world.on() && o.type === 'checkpoint') world.stopProps(props, o);
     if (sel.kind === 'wall') {
       props.append(fieldSel(o, 'weight', 'Weight', [['razor', 'razor (tunnelling)'], ['thin', 'thin'], ['std', 'standard'], ['heavy', 'heavy']], 'std'));
       props.append(el('div', { className: 'row' }, [el('button', { textContent: 'Back to the other side', on: { click: () => { commit(); o.side = -(o.side || 1); changed(); } } }), el('button', { textContent: 'Reverse', on: { click: () => { commit(); o.pts.reverse(); Object.assign(o, { corners: (o.corners || []).reverse(), side: -(o.side || 1) }); [o.joinStart, o.joinEnd] = [o.joinEnd, o.joinStart]; for (const j of ['joinStart', 'joinEnd']) if (!o[j]) delete o[j]; changed(); } } })]));
@@ -406,8 +406,6 @@
     props.append(el('div', { className: 'row' }, [el('button', { textContent: 'Delete', on: { click: del } })]));
   }
 
-  // an element takes part in another level, is only seen there, or neither (the panel made the undo step)
-  function shareWith(id, lv, how) { try { world.share(id, lv, how); } catch (e) { undo.pop(); setTimeout(() => { say(e.message); render(); }); } }
   function grow() { commit(); world.grow('Level ' + (world.world.levels.length + 1)); sel = null; draft = null; setTool('select'); changed(); fit(); }
 
   // ------------------------------------------------------------------ building walls and flows
@@ -520,8 +518,8 @@
         }
         drag = pl && !ev.shiftKey && g.seg != null ? { seg: g.seg, seg0: g.seg } : { move: g.obj }; drag.obj = g.obj;
       } else {
-        const to = world.on() && world.at(p, fi); sel = null;               // something of another level: go there
-        if (to) { world.go(to.id); sel = to.sel; }
+        const to = world.on() && world.at(p); sel = null;                   // open ground in the frame of another level: go there
+        if (to) world.go(to);
         render(); return;
       }
       Object.assign(drag, { from: p, orig: JSON.parse(JSON.stringify(drag.obj)), before, f0, cursor: g.cursor });
@@ -739,8 +737,8 @@
   function openLevel(l) { commit(); world.close(); level = l; fi = 0; sel = null; draft = null; route = null; setTool('select'); changed(); fit(); }
   function openWorld(go) { commit(); sel = null; draft = null; route = null; go(); setTool('select'); save(); checkRoute(); fit(); }
   function fit(box = level.box || [0, 0, 32.5, 70]) { const r = svg.getBoundingClientRect(), top = world.on() ? 34 : 0; view.s = Math.max(1, Math.min(40, r.width / (box[2] - box[0] + 4), (r.height - top) / (box[3] - box[1] + 4))); view.x = Math.min(box[0] - 2, (box[0] + box[2]) / 2 - r.width / view.s / 2); view.y = box[1] - 2 - top / view.s; render(); }
-  svg.innerHTML = '<g></g><g></g>'; const [back, front] = svg.children;      // what lies round the level in hand (drawn when the world changes), and that level
-  world = G.editorWorld({ level: () => level, went: () => { route = null; note = ''; save(); checkRoute(); }, take: (l) => { level = l; fi = Math.max(0, Math.min(fi, l.floors.length - 1)); if (sel && !findObj(sel)) sel = null; }, render, say, hit, el, select: fieldSel });
+  svg.innerHTML = '<g></g><g></g>'; const [back, front] = svg.children;      // the paper of the world (drawn when it changes), and what is on it
+  world = G.editorWorld({ level: () => level, went: () => { route = null; note = ''; save(); checkRoute(); }, take: (l) => { level = l; fi = Math.max(0, Math.min(fi, l.floors.length - 1)); if (sel && !findObj(sel)) sel = null; }, render, say, el });
   world.onReport = (id) => { sel = null; world.go(id); fit(); };
   game = G.editorGame({ level: () => level, world, open: openLevel, openWorld, commit, changed, render, el, num: fieldNum, select: fieldSel, text: fieldText });
 
@@ -748,13 +746,11 @@
   window.QuantaEditor = { get level() { return level; }, set level(l) { mine = true; world.close(); level = l; fi = 0; sel = null; draft = null; undo.length = 0; changed(); }, get route() { return route; }, get sel() { return sel; }, set sel(v) { sel = v; render(); }, moveHandle: () => moveHandle(findObj(sel)), setTool, render, get world() { return world; } };
   buildTools(); setTool('select'); checkRoute();
   requestAnimationFrame(() => fit());
-  /* What opens first: the world as you left it, or the level on its own that you left. Without either, the world of the game; a level of the
-   * game that you changed before the editor knew the world goes into it. Without a web server there is no world: the sample stays. */
+  /* What opens first: the world as you left it, or the level on its own that you left. Without either, the world of the game. Without a web server there is no world: the sample stays. */
   let mine = !!load() && !!world.stored() && !world.stored().on;
   game.ready.then(() => {
     if (mine || !Q.levels.loaded || undo.length || draft) return;
-    const old = !world.stored() && load(), known = old && old.id && Q.levels.loaded.levels.some((l) => l.id === old.id); if (old && !known) return;
-    world.open(); if (known) try { world.use(Q.levels.put(Q.levels.loaded, old.id, old), old.id); } catch (e) { say(e.message); }
+    if (!world.stored() && load()) return; world.open();
     save(); checkRoute(); fit();
   });
 })();
