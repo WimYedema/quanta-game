@@ -200,9 +200,29 @@ console.log('currents and black ground');
   ok(eq(E.centreCurrent({ walls: [], items: [] }, { pts: [[0, 0], [9, 0]], widths: [5] }), { pts: [[0, 0], [9, 0]], widths: [5] }), 'in the open it stays as it is');
   ok(eq(E.currentCorners([[0, 0], [20, 0], [20, 20], [24, 24]]).map((x) => x.R), [8, 8]) && eq(E.currentCorners([[0, 0], [5, 0], [5, 20]]).map((x) => x.R), [4]), 'its corners are as round as there is room for');
   for (const [dir, x, y] of [[90, 16, 14], [270, 16, 50], [0, 14, 30], [135, 20, 20]]) {
-    const cp = { id: 'c', type: 'checkpoint', x, y, d: 12, entries: [dir], entry: 6 }, g = E.groundRound([0, 0, 32, 64], cp), a = dir * Math.PI / 180, u = [Math.cos(a), Math.sin(a)], on = (s, t) => [g.left, g.right].some((P) => G.inside([x + u[0] * s - u[1] * t, y + u[1] * s + u[0] * t], P));
+    const cp = { id: 'c', type: 'checkpoint', x, y, d: 12, entries: [dir], entry: 6 }, g = E.groundRound([0, 0, 32, 64], cp), a = dir * Math.PI / 180, u = [Math.cos(a), Math.sin(a)], on = (s, t) => g.pieces.some((P) => G.inside([x + u[0] * s - u[1] * t, y + u[1] * s + u[0] * t], P));
     ok(!on(0.1, 0.1) && !on(5.9, 0) && !on(-6.5, 0.2) && !on(8, 0) && on(-7.5, 0.1) && on(0, 7.5) && on(0, -7.5), `black ground closes round a chamber entered from ${dir}°, and leaves its way in open`);
-    ok(E.groundOf({ items: ['left', 'right'].map((k) => ({ id: k, type: 'mass', pts: g[k] })).concat([{ id: 'm', type: 'mass', pts: [[0, 0], [4, 0], [4, 4]] }]) }, cp).length === 2, 'and is found again');
+    ok(E.groundOf({ items: g.pieces.map((pts, k) => ({ id: 'g' + k, type: 'mass', pts })).concat([{ id: 'm', type: 'mass', pts: [[0, 0], [4, 0], [4, 4]] }]) }, cp).length === 2, 'and is found again');
+  }
+  {
+    const at = (es, box = [0, 0, 60, 60]) => { const g = E.groundRound(box, { x: 30, y: 30, d: 12, entry: 6, entries: es }); return { n: g.pieces.length, on: (a, s) => g.pieces.some((P) => G.inside([30 + s * Math.cos(a * Math.PI / 180), 30 + s * Math.sin(a * Math.PI / 180)], P)) }; };
+    const two = at([90, 270]); ok(two.n === 2 && two.on(1, 7.5) && two.on(179, 20) && ![90, 270].some((a) => two.on(a, 7.5) || two.on(a, 20)) && !two.on(0, 6.5), 'a chamber on a straight tunnel: black on both sides, both ways open');
+    const three = at([135, 270, 180]); ok([135, 270, 180].every((a) => !three.on(a, 7.5) && !three.on(a, 12)) && three.on(20, 12) && three.on(338, 9) && !three.on(225, 7.3) && !three.on(157, 7.3), 'one with three exits: black only between them');
+  }
+  {
+    const w = (id, x, side, more) => W(id, [[x, 100], [x, 0]], Object.assign({ side }, more)), fresh = (o) => Object.assign({ walls: [w('l', 13, -1), w('r', 19, 1)], flows: [], items: [], currents: [{ id: 'c', pts: [[16, 98], [16, 2]], widths: [6] }] }, o), cp = () => ({ id: 'k', d: 12 });
+    const f = fresh(), r = E.cutTunnel(f, cp(), [17, 50.2]);
+    ok(!r.why && r.cp.x === 16 && r.cp.y === 50 && eq(r.cp.entries, [90, 270]) && r.cp.entry === 6, 'a checkpoint on a tunnel: in its middle, an exit on each side, as wide as the tunnel');
+    ok(eq(f.walls.map((x) => [x.id, x.pts]), [['l', [[13, 100], [13, 56]]], ['l-2', [[13, 44], [13, 0]]], ['r', [[19, 100], [19, 56]]], ['r-2', [[19, 44], [19, 0]]]]), 'the walls stop at its ring');
+    ok(eq(f.currents.map((x) => x.pts), [[[16, 98], [16, 53]], [[16, 55], [16, 2]]]) && r.before === f.currents[0] && r.after === f.currents[1], 'and the current becomes two: one into it, one out of it');
+    ok(f.walls.every((x) => E.jambs(r.cp).some((j) => [0, 1].some((e) => G.v.len(G.v.sub(j, G.wallEnd(x, e))) < 1e-6))), 'each wall ends at a side of an opening');
+    const bend = { walls: [W('l', [[10, 60], [10, 10], [60, 10]], { side: -1 }), W('r', [[16, 60], [16, 16], [60, 16]])], flows: [], items: [], currents: [{ id: 'c', pts: [[13, 58], [13, 13], [58, 13]], widths: [6], corners: [{ R: 4 }] }] }, b = E.cutTunnel(bend, cp(), [14, 14]);
+    ok(!b.why && eq([b.cp.x, b.cp.y, b.cp.entries], [13, 13, [90, 0]]) && eq(bend.walls.map((x) => x.pts), [[[10, 60], [10, 19]], [[19, 10], [60, 10]], [[16, 60], [16, 19]], [[19, 16], [60, 16]]]) && bend.currents.every((x) => !x.corners), 'in a bend: the bend becomes the chamber');
+    const end = { walls: [W('u', [[10, 60], [10, 10], [16, 10], [16, 60]], { side: -1 })], flows: [], items: [], currents: [{ id: 'c', pts: [[13, 58], [13, 14]], widths: [6] }] }, e = E.cutTunnel(end, cp(), [13, 13]);
+    ok(!e.why && eq(e.cp.entries, [90]) && !e.after && eq(end.walls.map((x) => x.pts), [[[10, 60], [10, 20]], [[16, 20], [16, 60]]]) && eq(end.currents[0].pts, [[13, 58], [13, 17]]), 'at the end of a current: one way in, and the wall behind it goes');
+    const hub = { items: [{ id: 's', type: 'checkpoint', x: 16, y: 50, d: 12, entries: [90] }] }; ok(E.openFor(hub, { pts: [[11, 50], [40, 50], [40, 20]] }).length === 1 && eq(hub.items[0].entries, [90, 0]) && !E.openFor(hub, { pts: [[11, 50], [40, 50]] }).length && !E.openFor(hub, { pts: [[60, 50], [40, 50]] }).length, 'a current drawn out of a chamber opens an exit there, once');
+    const flow = fresh({ flows: [{ id: 'f', pts: [[0, 50], [40, 50]] }] }), was = JSON.stringify(flow); ok(/flow/.test(E.cutTunnel(flow, cp(), [16, 50]).why) && JSON.stringify(flow) === was, 'not on a crossing flow: it says so, and nothing changes');
+    ok(/black/.test(E.cutTunnel(fresh({ items: [{ id: 'm', type: 'mass', pts: [[20, 40], [30, 40], [30, 60], [20, 60]] }] }), cp(), [16, 50]).why) && E.cutTunnel(fresh(), cp(), [40, 50]) === null, 'nor on black ground; and away from a tunnel it is an ordinary checkpoint');
   }
   ok(!!E.groundRound([0, 0, 32, 64], { x: 3, y: 14, entries: [90], entry: 6 }).why, 'too near the edge of the level it says so');
 }

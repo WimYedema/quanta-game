@@ -138,7 +138,9 @@ def world(pg, port, check, args):
     # the world: go to a level by what you see of it, drag its frame, change what two levels share, a new level
     pg.click('#undo'); pg.wait_for_timeout(100); id = lambda: pg.evaluate('QuantaEditor.level.id'); changed = lambda: pg.evaluate('QuantaEditor.world.changed()'); tab = lambda t: (pg.locator('#levels button', has_text=t).click(), pg.wait_for_timeout(100))
     check('undone, the world is as in the game', changed() == [], changed()); tab('World'); pg.screenshot(path=out + '-world.png')
-    click(34, -147); check('what lies in another level can be picked too', (id(), pg.evaluate('QuantaEditor.sel.id')) == ('first-light', 'come'), [id(), pg.evaluate('QuantaEditor.sel')]); pg.wait_for_timeout(420); click(60, -150); check('a click on open ground in another frame goes to that level', id() == 'slant', id())
+    check('the world has no level in hand, and lists the route', id() is None and [b.strip() for b in pg.locator('#props .list button').all_inner_texts()] == ['First light', 'Slant', 'Junction'] and not pg.evaluate("QuantaEditor.level.floors[0].items.some((i) => i.type === 'start' || i.shut)"), pg.locator('#props').inner_text()[:300])
+    click(60, -150); check('a click on open ground stays there', id() is None); pg.wait_for_timeout(420); x, y = at(60, -150); pg.mouse.dblclick(x, y); pg.wait_for_timeout(100); check('a double click goes to the level of that frame', id() == 'slant', id()); tab('First light')
+    tab('Slant')
     check('the old route goes', pg.evaluate('!QuantaEditor.route || Math.min(...QuantaEditor.route.legs[0].pts.map((p) => p[1])) < -215'), pg.evaluate('QuantaEditor.route')); pg.wait_for_timeout(500); legs = pg.evaluate('QuantaEditor.route.legs[0].pts'); check('and its own route is drawn', min(p[1] for p in legs) < -215, legs)
     pg.keyboard.press('Escape'); tab('Slant'); b = pg.evaluate('QuantaEditor.level.box'); m = (b[1] + b[3]) / 2; drag((b[2], m), (b[2] + 5, m)); check('the frame drags by its sides', pg.evaluate('QuantaEditor.level.box')[2] == b[2] + 5 and changed() == ['slant'], changed())
     pg.click('#undo'); tab('First light'); pg.evaluate("QuantaEditor.sel = { kind: 'flow', id: 'crossing' }"); drag((28, -114), (30, -114)); check('a change to a flow reaches the levels it lies near', changed() == ['first-light', 'slant'], changed()); pg.wait_for_function("document.getElementById('others').innerText.includes('wins as easily')", timeout=15000); check('which is played again', 'Slant' in pg.locator('#others').inner_text()); pg.screenshot(path=out + '-shared.png')
@@ -148,7 +150,43 @@ def world(pg, port, check, args):
     tab('+ level'); check('a new level begins at the last stop', pg.evaluate('QuantaEditor.world.world.levels[3].from.stop') == 'stop-3'); y = pg.evaluate('QuantaEditor.level.box[1]')
     pg.keyboard.press('k'); click(19, y + 12); pg.keyboard.press('n'); click(20, y + 13); L = pg.evaluate('QuantaEditor.world.world.levels[3]'); check('an End in a chamber makes it the stop', L.get('to', {}).get('stop') == 'stop-4', L); pg.screenshot(path=out + '-new-level.png')
     pg.keyboard.press('v'); drag((19 + 7, y + 12), (19 + 7, y + 15)); E = pg.evaluate("QuantaEditor.level.floors[0].items.filter((i) => i.type === 'end' || i.id === 'stop-4').map((i) => i.y)"); check('and moves as one', E == [y + 15, y + 15], E)
-    pg.locator('aside button', has_text='Take this level out').click() if pg.locator('aside button', has_text='Take this level out').count() else (pg.keyboard.press('Escape'), pg.locator('aside button', has_text='Take this level out').click()); check('a level can be taken out, and what was drawn stays', id() == 'junction' and len(pg.evaluate('QuantaEditor.world.world.levels')) == 3 and any(i['id'] == 'stop-4' for i in F()['items']), [changed(), id()])
+    pg.locator('aside button', has_text='Take this level out').click() if pg.locator('aside button', has_text='Take this level out').count() else (pg.keyboard.press('Escape'), pg.locator('aside button', has_text='Take this level out').click()); check('a level can be taken out, and what was drawn stays', id() is None and len(pg.evaluate('QuantaEditor.world.world.levels')) == 3 and any(i['id'] == 'stop-4' for i in F()['items']), [changed(), id()])
+
+def route(pg, port, check, args):
+    """A route through the world, cut into levels."""
+    at = open_editor(pg, port); wall, load, drag, click = mouse(pg, at); out = args.out; pg.on('dialog', lambda d: d.accept())
+    W = lambda: pg.evaluate('QuantaEditor.world.world'); F = lambda: pg.evaluate('QuantaEditor.level.floors[0]'); key = lambda *k: [pg.keyboard.press(x) for x in k]; names = lambda: [l['name'] for l in W()['levels']]
+    look = lambda x, y, s: pg.evaluate('([x, y, s]) => QuantaEditor.look(x, y, s)', [x, y, s]); props = lambda: pg.locator('#props').inner_text()
+    pg.locator('#levels button', has_text='World').click(); look(100, -560, 3)
+    # by hand, with no level in hand: two walls, a current, three chambers
+    for pts in [[(160, -500), (120, -500), (120, -380)], [(126, -380), (126, -494), (160, -494)]]:
+        key('w')
+        for q in pts: click(*q); pg.wait_for_timeout(420)
+        key('Enter')
+    key('c')
+    for q in [(123, -384), (123, -497), (156, -497)]: click(*q); pg.wait_for_timeout(420)
+    key('Enter'); c = F()['currents'][-1]; check('a route is drawn in the world, with no level in hand', c['pts'] == [[123, -384], [123, -497], [156, -497]] and pg.evaluate('QuantaEditor.world.cur') is None, c)
+    n = len(F()['walls']); key('k'); click(124, -440); check('a checkpoint on it cuts the tunnel', len(F()['walls']) == n + 2 and len([c for c in F()['currents'] if c['id'].startswith('current-')]) == 2 and pg.evaluate('QuantaEditor.sel.kind') == 'item', F()['currents'][-2:])
+    key('k'); click(156, -497); cp = F()['items'][-1]; check('one at its end closes it', (cp['x'], cp['y'], cp['entries']) == (156, -497, [180]), cp); key('Escape')
+    B = [b for b in pg.locator('#props .list button').all_inner_texts()]; check('the panel lists the stretches without a level', len(B) == 5 and sum('No level yet' in b for b in B) == 2, B); pg.screenshot(path=out + '-long-route.png')
+    pg.locator('#props .list button', has_text='No level yet').first.click(); pg.locator('#props button', has_text='Make it a level').click(); l = W()['levels'][-1]; check('a stretch becomes a level: from the open to the first chamber', pg.evaluate('QuantaEditor.world.cur') == l['id'] and 'x' in l['from'] and l['to']['stop'].startswith('stop-') and l['play']['window'] >= 4, l)
+    pg.locator('#levels button', has_text='World').click(); pg.locator('#props .list button', has_text='No level yet').first.click(); pg.locator('#props button', has_text='Make it a level').click(); m = W()['levels'][-1]; check('and the next one goes on from there', m['from']['stop'] == l['to']['stop'] and m['from']['way'] == 270 and m['to']['way'] == 180, m)
+    pg.evaluate("QuantaEditor.sel = { kind: 'item', id: '%s' }" % l['to']['stop']); pg.locator('#props button', has_text='Black ground round it').click(); check('black ground comes on both sides of the chamber', len([i for i in F()['items'] if i['id'].startswith('ground-')]) == 2); pg.wait_for_timeout(400); pg.evaluate('QuantaEditor.sel = null'); pg.screenshot(path=out + '-stretch.png')
+    check('its route is found, through the open gates', 'reaches' in pg.locator('#route').inner_text().lower() or pg.evaluate('QuantaEditor.route.ok'), pg.locator('#route').inner_text())
+    # another route, out of the same chamber
+    pg.locator('#levels button', has_text='World').click(); look(60, -560, 4); key('c')
+    for q in [(123, -440), (90, -440), (90, -400)]: click(*q); pg.wait_for_timeout(420)
+    key('Enter'); check('a current drawn out of a chamber opens an exit there', 180 in next(i for i in F()['items'] if i['id'] == l['to']['stop'])['entries'] and 'exit' in pg.locator('#note').inner_text(), pg.locator('#note').inner_text()); pg.screenshot(path=out + '-branch.png'); pg.wait_for_timeout(200)
+    check('and is a stretch of its own', len(pg.evaluate('Quanta.levels.stretches(QuantaEditor.world.world)')) == 6); pg.click('#undo')
+    # the world as a file, and back
+    pg.locator('#levels button', has_text='World').click()
+    with pg.expect_download() as d: pg.click('#export')
+    was = names(); pg.click('#undo'); pg.set_input_files('#file', d.value.path()); pg.wait_for_timeout(300); check('the world exports as its file, and that file opens again', d.value.suggested_filename == 'world.json' and names() == was and pg.evaluate('QuantaEditor.world.on()'), names())
+    # cut a level of the game in two
+    pg.locator('#levels button', has_text='First light').click(); pg.wait_for_timeout(200); key('k'); click(16, -60); check('a checkpoint in a level makes two of it', names()[:3] == ['First light', 'First light 2', 'Slant'], names()); pg.screenshot(path=out + '-cut.png')
+    pg.click('#undo'); check('and undo makes it one again', names()[:2] == ['First light', 'Slant'] and pg.evaluate('QuantaEditor.level.id') == 'first-light', names())
+    pg.locator('#levels button', has_text='Slant').click(); pg.wait_for_timeout(200); key('k'); click(16, -150); check('where a flow crosses it says why it cannot', 'charge flow' in pg.locator('#note').inner_text(), pg.locator('#note').inner_text())
+
 
 def editor(pg, port, check, args):
     at = open_editor(pg, port)
@@ -198,9 +236,9 @@ def game(pg, port, check, args):
     pg.wait_for_function("QuantaGame.mode === 'done'", timeout=30000); check('too late: that loses', pg.evaluate('QuantaGame.sim.status') == 'lost'); pg.wait_for_timeout(900); pg.screenshot(path=args.out + '-toolate.png')
 
 def main():
-    ap = argparse.ArgumentParser(); ap.add_argument('--out', default='/tmp/editor'); ap.add_argument('--part', choices=['editor', 'world', 'game'], help='one part only; without it all run, side by side'); args = ap.parse_args()
+    ap = argparse.ArgumentParser(); ap.add_argument('--out', default='/tmp/editor'); ap.add_argument('--part', choices=['editor', 'world', 'route', 'game'], help='one part only; without it all run, side by side'); args = ap.parse_args()
     if not args.part:
-        runs = [subprocess.Popen([sys.executable, __file__, '--out', args.out, '--part', part], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True) for part in ['editor', 'world', 'game']]
+        runs = [subprocess.Popen([sys.executable, __file__, '--out', args.out, '--part', part], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True) for part in ['editor', 'world', 'route', 'game']]
         for r in runs: print(r.communicate()[0], end='')
         sys.exit(max(abs(r.returncode) for r in runs))
     httpd = serve(); port = httpd.server_address[1]; errors = []; failed = []
@@ -212,7 +250,7 @@ def main():
         pg = b.new_page(viewport={'width': 1400, 'height': 900})
         pg.on('pageerror', lambda e: errors.append(str(e)))
         pg.on('console', lambda m: m.type == 'error' and 'fonts.g' not in m.location.get('url', '') and errors.append(m.text))
-        {'editor': editor, 'world': world, 'game': game}[args.part](pg, port, check, args)
+        {'editor': editor, 'world': world, 'route': route, 'game': game}[args.part](pg, port, check, args)
         b.close()
     httpd.shutdown()
     if errors: print('PAGE ERRORS:\n' + '\n'.join(errors)); sys.exit(1)

@@ -13,7 +13,7 @@ Where the game is heading, from the design sessions that produced the visual gra
 ## The world
 
 - **Huge chambers with checkpoint areas (decided)**, rather than small chambers with frequent exits. One large connected world.
-- **The world first (decided):** walls, flows and currents belong to the world, a level is only a view on it. Built in the game and the file (0.28). Next, in the editor: draw a long route without choosing a level, put checkpoints on it and make a level of each stretch; then several routes, a level tried from any checkpoint, and every stretch checked after a change.
+- **The world first (decided):** walls, flows and currents belong to the world, a level is only a view on it. Built in the game and the file (0.28), and in the editor (0.29): draw a long route without choosing a level, put checkpoints on it and make a level of each stretch. Next: several routes in the game (where a chamber leads on to more than one level), a level tried from any checkpoint, and every stretch checked after a change.
 - **Floors and vias (decided):** levels stack on floors; vias (plated holes, as on a circuit board) connect them. Lower floors show faintly through.
 - **Checkpoints are blind spots:** round chambers no ray or ribbon reaches; they belong to the third (its writing on the wall).
 - **Escapes** are just unexpected or hard-to-reach places: behind razor walls, through cracks a heavy swarm can break, down unmarked vias, into drains entered on purpose. No special mark.

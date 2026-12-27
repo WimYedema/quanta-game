@@ -19,12 +19,12 @@
   let target = null;                            // the connection point being snapped to: { p, kind }
 
   function load() { try { const j = JSON.parse(localStorage.getItem(KEY)); return j && j.format === 'quanta-grammar/1' ? j : null; } catch (e) { return null; } }
-  function save() { if (drag && world.on()) return; try { localStorage.setItem(KEY, JSON.stringify(level)); } catch (e) { /* storage unavailable */ } }
+  function save() { if (drag && world.on()) return; try { localStorage.setItem(KEY, JSON.stringify(world.on() ? world.playing() : level)); } catch (e) { /* storage unavailable */ } }
   function commit(before = JSON.stringify(level)) { undo.push({ level: before, world: world.snap() }); if (undo.length > 200) undo.shift(); }
   function changed() { note = ''; if (world.on()) world.sync(); save(); checkRoute(); render(); }
   // the route check takes a moment on a big level, so it runs once the changes pause
   function checkRoute() { clearTimeout(routeTimer); routeTimer = setTimeout(() => { route = G.route.check(level); render(); }, 150); }
-  const floor = () => level.floors[fi];
+  const floor = () => level.floors[fi], bare = () => world.on() && !world.cur;      // bare: the world, with no level in hand
   const uid = (p) => p + '-' + Math.random().toString(36).slice(2, 7);
 
   // ------------------------------------------------------------------ tools
@@ -48,6 +48,7 @@
     mass: 'Click the corners of a black mass; Enter finishes. With Select, drag its corners, double-click its edge to add one, Delete removes the picked one. For the black round a chamber, select the chamber: its panel has a button.',
     slogan: 'A large word in a banner: click where its top left goes, on open ground. Choose the word, whose voice it is and the kind of banner in the panel.',
     poster: 'A halftone picture of a charge, on open ground: click where its middle goes.',
+    checkpoint: 'Click on the line in the middle of a tunnel: the chamber cuts the tunnel there, with an exit on each side, and what lies on either side can be a level of its own. In a bend, or at the end of the line, works too. Anywhere else (or with Alt) it cuts nothing.',
     text: 'The third\'s small writing, or a hint on the tunnel\'s floor. For a large word, use Slogan.',
   };
   const ITEM_DEFAULTS = {
@@ -256,6 +257,10 @@
       const it = Object.assign({ type: tool }, ITEM_DEFAULTS[tool]), at = placeItem(it, hoverRaw || hover); Object.assign(it, at); dot = [it.x, it.y];
       if (at.on) t += `<g opacity="0.55">${G.render.ITEM[tool](it)}</g>`;
     }
+    if (hover && tool === 'checkpoint' && !noSnap) {                // on a tunnel: the ring where it would come
+      const near = (floor().currents || []).some((c) => G.distToPolyline(hoverRaw || hover, c.pts) < 4), r = near && E.cutTunnel(JSON.parse(JSON.stringify(floor())), { id: 'new', d: 12 }, hoverRaw || hover, Math.max(4, 12 / view.s));
+      if (r && !r.why) { dot = [r.cp.x, r.cp.y]; t += `<g opacity="0.55">${G.render.ITEM.checkpoint(r.cp)}</g>`; }
+    }
     if (hover && (tool === 'slogan' || tool === 'poster')) { const it = Object.assign({ type: tool }, ITEM_DEFAULTS[tool]); Object.assign(it, placeItem(it, hover, true)); if (!o || o.x !== it.x || o.y !== it.y) t += `<g opacity="0.45">${G.render.ITEM[it.type](it)}</g>`; }
     if (target) t += `<circle cx="${target.p[0]}" cy="${target.p[1]}" r="${9 / view.s}" fill="none" stroke="${C.COL.system}" stroke-width="${2.5 / view.s}"/>`;
     if (hover && tool !== 'select' && tool !== 'hand') t += `<circle cx="${dot[0]}" cy="${dot[1]}" r="${3 / view.s}" fill="${C.COL.system}"/>`;
@@ -276,7 +281,7 @@
   }
   function renderRoute() {
     const el = $('route'); el.innerHTML = '';
-    if (!route) { el.innerHTML = '<div class="ok">Place an End to check whether Start reaches it.</div>'; return; }
+    if (!route) { el.innerHTML = `<div class="ok">${bare() ? 'Go to a level to see whether its start reaches its end.' : 'Place an End to check whether Start reaches it.'}</div>`; return; }
     const line = (cls, text, on) => { const b = document.createElement(on ? 'button' : 'div'); b.className = cls; b.textContent = text; if (on) b.onclick = on; el.append(b); };
     line(route.ok && !route.razor ? 'ok' : 'f ' + (route.ok ? 'warn' : 'error'), route.msg);
     for (const b of route.blocks) line('f ' + (b.razor ? 'warn' : 'error'), `${level.floors[b.floor].id}: ${b.ref ? (b.razor ? 'razor wall ' : 'blocked by ') + b.ref : 'here'}`, () => { fi = b.floor; sel = selFor(b.ref); centre(b.at); render(); });
@@ -290,7 +295,7 @@
     const add = document.createElement('button'); add.textContent = '+ floor'; add.title = 'Add a floor below';
     add.onclick = () => { commit(); let n = level.floors.length + 1; while (level.floors.some((f) => f.id === 'F' + n)) n++; level.floors.push({ id: 'F' + n, walls: [], flows: [], items: [] }); fi = level.floors.length - 1; changed(); };
     el.append(add);
-    $('name').value = level.name || ''; world.tabs({ all: () => fit(world.whole()), level: fit, grow });
+    $('name').value = level.name || ''; $('name').disabled = bare(); world.tabs({ all: () => fit(world.whole()), level: fit, grow });
   }
 
   function renderFindings() {
@@ -336,12 +341,16 @@
     props.innerHTML = '';
     const o = findObj(sel);
     if (!o) {
-      props.append(el('h3', { textContent: 'Level' }));
+      props.append(el('h3', { textContent: bare() ? 'World' : 'Level' }));
       const box = level.box || (level.box = [0, 0, 32.5, 70]);
-      props.append(fieldNum({ get w() { return r3(box[2] - box[0]); }, set w(v) { box[2] = box[0] + v; } }, 'w', 'Width (g)', 32.5), fieldNum({ get h() { return r3(box[3] - box[1]); }, set h(v) { if (world.on()) box[1] = box[3] - v; else box[3] = box[1] + v; } }, 'h', 'Height (g)', 70));
+      if (!bare()) props.append(fieldNum({ get w() { return r3(box[2] - box[0]); }, set w(v) { box[2] = box[0] + v; } }, 'w', 'Width (g)', 32.5), fieldNum({ get h() { return r3(box[3] - box[1]); }, set h(v) { if (world.on()) box[1] = box[3] - v; else box[3] = box[1] + v; } }, 'h', 'Height (g)', 70));
       props.append(el('label', {}, ['Show the floor below', el('input', { type: 'checkbox', checked: showBelow, on: { change: (e) => { showBelow = e.target.checked; render(); } } })]));
       props.append(el('div', { className: 'row' }, [el('button', { textContent: 'Delete this floor', on: { click: () => { if (level.floors.length < 2) return; if (!confirm('Delete floor ' + floor().id + '?')) return; commit(); level.floors.splice(fi, 1); fi = Math.max(0, fi - 1); changed(); } } })]));
-      if (world.on()) props.append(el('p', { className: 'muted', textContent: 'All of the world is there to edit, whichever level you are in. A level is a view on it: drag its frame by the sides. A click on open ground in another frame takes you to that level.' }), el('div', { className: 'row' }, [el('button', { textContent: 'Take this level out', disabled: world.world.levels.length < 2, on: { click: () => { if (!confirm(`Take ${level.name} out? What is drawn there stays in the world.`)) return; commit(); world.drop(); sel = null; changed(); fit(); } } })]));
+      if (bare()) {
+        props.append(el('p', { className: 'muted', textContent: 'Draw the route here: walls, and a current through the middle. A checkpoint on a tunnel cuts it there, and each stretch between two checkpoints can be a level. Double-click in a frame to go to that level.' }));
+        world.routeProps(props, (s) => { fi = Math.max(0, level.floors.findIndex((f) => f.id === s.floor)); if (s.level) { world.go(s.level); sel = null; fit(); return; } sel = { kind: 'current', id: s.current }; const x = s.pts.map((p) => p[0]), y = s.pts.map((p) => p[1]); fit([Math.min(...x) - 13, Math.min(...y) - 13, Math.max(...x) + 13, Math.max(...y) + 13]); }); return;
+      }
+      if (world.on()) props.append(el('p', { className: 'muted', textContent: 'All of the world is there to edit, whichever level you are in. A level is a view on it: drag its frame by the sides. A click on open ground in another frame takes you to that level.' }), el('div', { className: 'row' }, [el('button', { textContent: 'Take this level out', on: { click: () => { if (!confirm(`Take ${level.name} out? What is drawn there stays in the world.`)) return; commit(); world.drop(); sel = null; changed(); fit(); } } })]));
       game.levelProps(props);
       return;
     }
@@ -376,6 +385,7 @@
       });
     } else if (sel.kind === 'current') {
       const ws = o.widths && o.widths.length ? o.widths : [6];
+      if (world.on()) world.stretchProps(props, o, (f, only) => { if (!only) commit(); f(); sel = null; draft = null; save(); checkRoute(); fit(); });
       props.append(el('p', { className: 'muted', textContent: 'It carries the swarm, whatever its charge, toward the arrow. A swarm that lies behind its first point is not carried.' }));
       props.append(el('div', { className: 'row' }, [el('button', { textContent: 'To the middle of the tunnel', title: 'After you moved the walls: its place and width follow the tunnel again', on: { click: () => { const r = E.centreCurrent(floor(), o); if (JSON.stringify([r.pts, r.widths]) === JSON.stringify([o.pts, ws])) { say('It runs in the middle already, as near as the half grid allows.'); render(); return; } commit(); Object.assign(o, r); changed(); } } }), el('button', { textContent: 'Reverse', on: { click: () => { commit(); o.pts.reverse(); if (o.corners) o.corners.reverse(); if (o.widths) o.widths.reverse(); changed(); } } })]));
       props.append(fieldNum({ get v() { return o.glide || 8; }, set v(x) { if (x > 0) o.glide = x; else delete o.glide; } }, 'v', 'Keeps a slow swarm at (g/s)', 8, 1));
@@ -398,7 +408,7 @@
       if (t === 'grate') { props.append(fieldSel(o, 'dir', 'Runs', [['h', 'horizontally'], ['v', 'vertically']], 'h')); props.append(fieldNum(o, 'len', 'Length (g)', 4, 1)); props.append(fieldNum(o, 'depth', 'Depth (wall weight)', 1, 1)); props.append(fieldSel(o, 'lean', 'Teeth lean', [[1, '/ drain: into the wall'], [-1, '\\ source: out of the wall']], 1)); }
       if (t === 'observer') { props.append(fieldNum(o, 'dir', 'Looks (°, 90 = down)', 90, 15)); props.append(fieldNum(o, 'sweep', 'Sweep (°)', 120, 15)); props.append(fieldNum(o, 'reach', 'Ray length (g)', 6, 0.5)); }
       if (t === 'checkpoint') { props.append(fieldNum(o, 'entry', 'Entry width (g)', 3, 1), el('label', {}, ['Count who arrives, round it', el('input', { type: 'checkbox', checked: !!o.count, on: { change: (e) => { commit(); o.count = e.target.checked || undefined; changed(); } } })])); const e = { v: (o.entries || [180]).join(',') }; const i = el('input', { type: 'text', value: e.v }); i.addEventListener('change', () => { commit(); o.entries = i.value.split(',').map((x) => parseFloat(x)).filter((x) => !isNaN(x)); changed(); }); props.append(el('label', {}, ['Entries (° list)', i]));
-        const old = E.groundOf(floor(), o); props.append(el('div', { className: 'row' }, [el('button', { textContent: old.length ? 'Fit the black round it again' : 'Black ground round it', title: 'Black from the edges of the level up to the chamber, open where the tunnel arrives', on: { click: () => blackRound(o) } })])); }
+        const old = E.groundOf(floor(), o); props.append(el('div', { className: 'row' }, [el('button', { textContent: old.length ? 'Fit the black round it again' : 'Black ground round it', title: 'Black from the edges of the frame up to the chamber, open where its tunnels arrive', on: { click: () => blackRound(o) } })])); }
       if (t === 'mass') props.append(el('p', { className: 'muted', textContent: 'A solid wall to the swarm. Drag a corner to move it, double-click the edge to add one; Delete removes the picked corner.' }));
       if (t === 'text') { const W = G.script.WORDS, k = W.findIndex((w) => w[0] === o.text && w[1] === o.caption); props.append(fieldSel({ w: k }, 'w', 'Word', [[-1, 'your own'], ...W.map((w, i) => [i, w[1]])], -1, (i) => { if (W[i]) [o.text, o.caption] = W[i]; })); props.append(fieldText(o, 'text', 'Syllables')); props.append(fieldText(o, 'caption', 'In English, under it')); props.append(fieldNum(o, 'size', 'Size (g)', 2, 0.25)); props.append(fieldNum({ get v() { return o.turn || 0; }, set v(x) { if (x) o.turn = x; else delete o.turn; } }, 'v', 'Turned (°, 45 in a slanted tunnel)', 0, 45)); for (const [k, label] of [['down', 'One under the other'], ['bold', 'Heavy, for a poster']]) props.append(el('label', {}, [label, el('input', { type: 'checkbox', checked: !!o[k], on: { change: (e) => { commit(); o[k] = e.target.checked || undefined; changed(); } } })])); props.append(fieldSel(o, 'banner', 'Banner', [['', 'none'], ['colour', 'in its colour'], ['frame', 'thin border'], ['black', 'black']], '')); props.append(fieldSel(o, 'colour', 'Voice', [['X', 'graffiti (grey)'], ['P', 'Plus'], ['M', 'Minus'], ['T', 'the third']], 'X')); }
       if (o.x != null) props.append(el('div', { className: 'muted', textContent: `at ${o.x}, ${o.y} g` }));
@@ -420,9 +430,12 @@
   const currentFrom = (pts) => { const c = { pts, widths: noSnap ? [6] : E.centreCurrent(floor(), { pts }, -1).widths }; if (pts.length > 2) c.corners = E.currentCorners(pts); return c; };
   // black ground round a checkpoint, in the place of what lies there
   function blackRound(cp) {
-    const r = E.groundRound(level.box || [0, 0, 32.5, 70], cp); if (r.why) { say(`No black ground: ${r.why}.`); render(); return; }
+    // the frame it lies in: of all levels that show it together
+    const F = world.on() ? world.world.levels.map((l) => l.box).filter((b) => cp.x > b[0] && cp.x < b[2] && cp.y > b[1] && cp.y < b[3]) : [], box = F.length ? [0, 1, 2, 3].map((k) => Math[k < 2 ? 'min' : 'max'](...F.map((b) => b[k]))) : level.box || [0, 0, 32.5, 70];
+    const r = E.groundRound(box, cp); if (r.why || !r.pieces.length) { say(`No black ground: ${r.why || 'there is no room between its tunnels'}.`); render(); return; }
     commit(); const fl = floor(), old = E.groundOf(fl, cp), at = old.length ? fl.items.indexOf(old[0]) : fl.items.length;
-    fl.items.splice(at, 0, ...['left', 'right'].map((k, i) => ({ id: (old[i] || { id: uid('ground-' + k) }).id, type: 'mass', pts: r[k] }))); fl.items = fl.items.filter((x) => !old.includes(x)); changed();
+    fl.items.splice(at, 0, ...r.pieces.map((pts, i) => ({ id: (old[i] || { id: uid('ground') }).id, type: 'mass', pts }))); fl.items = fl.items.filter((x) => !old.includes(x)); changed();
+    if ((fl.currents || []).some((c) => c.pts.some((p) => r.pieces.some((P) => G.inside(p, P))))) { say('It covers a tunnel that lies beside the chamber: drag its corners back there.'); render(); }
   }
   // a flow's widths by the rule: one step at every 90° bend (wider then narrower), free at 45°
   function autoWidths(pts, first = 1) {
@@ -447,7 +460,8 @@
       if (draft.kind === 'current') fl.currents = (fl.currents || []).concat([Object.assign(draft.obj, currentFrom(pts))]);
       if (draft.kind === 'mass') fl.items.push({ id: draft.obj.id, type: 'mass', pts });
       sel = { kind: draft.kind === 'mass' ? 'item' : draft.kind, id: draft.obj.id };
-      draft = null; changed();
+      const opened = draft.kind === 'current' && !noSnap ? E.openFor(fl, fl.currents[fl.currents.length - 1]) : [];
+      draft = null; changed(); if (opened.length) { say(`The chamber has an exit there now.${opened.some((c) => E.groundOf(floor(), c).length) ? ' Fit its black ground again (in its panel) to clear the way.' : ''}`); render(); }
     } else { draft = null; render(); }
   }
   // take the picked point out of a wall or flow
@@ -518,8 +532,8 @@
         }
         drag = pl && !ev.shiftKey && g.seg != null ? { seg: g.seg, seg0: g.seg } : { move: g.obj }; drag.obj = g.obj;
       } else {
-        const to = world.on() && world.at(p); sel = null;                   // open ground in the frame of another level: go there
-        if (to) world.go(to);
+        const to = world.on() && (world.cur || dbl) && world.at(p); sel = null;      // open ground in the frame of another level: go there
+        if (to) { const all = bare(); world.go(to); if (all) fit(); }
         render(); return;
       }
       Object.assign(drag, { from: p, orig: JSON.parse(JSON.stringify(drag.obj)), before, f0, cursor: g.cursor });
@@ -536,6 +550,16 @@
       if (ev.detail >= 2) finishDraft(); else render();
       return;
     }
+    if (tool === 'checkpoint' && !noSnap) {                     // on a tunnel: it cuts the tunnel there
+      const before = JSON.stringify(level), r = E.cutTunnel(floor(), { id: uid('checkpoint'), d: 12, count: true }, p, Math.max(4, 12 / view.s));
+      if (r && r.why) { say(`No checkpoint here: ${r.why}. (Alt places one that cuts nothing.)`); render(); return; }
+      if (r) {
+        commit(before); const cp = r.cp, made = world.on() ? world.cut(cp.id, (r.before || {}).id, (r.after || {}).id) : [], beside = floor().flows.some((f) => f.pts.length > 1 && G.flowShape(f).some((q) => Math.hypot(q[0] - cp.x, q[1] - cp.y) < cp.d / 2 + 1) || G.distToPolyline([cp.x, cp.y], f.pts) < cp.d / 2 + 1); changed();
+        const c = floor().items.find((i) => i.type === 'checkpoint' && i.x === cp.x && i.y === cp.y); setTool('select'); sel = c && { kind: 'item', id: c.id };
+        say((beside ? 'A charge flow runs along the chamber: move it aside. ' : '') + (made.length ? `The level ends here now. What comes after it is a level too: ${made.join(', ')}.` : world.on() ? 'The tunnel is cut here. Click a stretch, on the line in its middle, to make it a level.' : '')); render(); return;
+      }
+    }
+    if (bare() && (tool === 'start' || tool === 'end')) { say('Start and End belong to a level: go to one first, or click a stretch of the route and make it a level.'); render(); return; }
     if (ITEM_DEFAULTS[tool]) {                                  // place an element
       commit(); const it = Object.assign({ id: uid(tool), type: tool, x: 0, y: 0 }, JSON.parse(JSON.stringify(ITEM_DEFAULTS[tool]))), at = placeItem(it, p, true); delete at.on; Object.assign(it, at);
       if (tool === 'start' || tool === 'end') for (const f of level.floors) f.items = f.items.filter((x) => x.type !== tool);   // one per level
@@ -704,7 +728,7 @@
   function doUndo() {
     const s = undo.pop(); if (!s) return; const was = [world.on(), level.id].join();
     world.restore(s.world); level = JSON.parse(s.level); fi = Math.min(fi, level.floors.length - 1); sel = null; draft = null; note = '';
-    world.saved(); save(); checkRoute(); if (was !== [world.on(), level.id].join()) fit(); else render();
+    world.saved(); save(); checkRoute(); if (was !== [world.on(), level.id].join()) fit(bare() ? world.whole() : undefined); else render();
   }
 
   // ------------------------------------------------------------------ header buttons
@@ -720,13 +744,13 @@
   $('play').onclick = () => { save(); window.open('index.html?play=1', 'quanta-play'); };
   $('propose').onclick = () => game.propose();
   $('export').onclick = () => {
-    const blob = new Blob([Q.levels.text(Object.assign({}, level, { id: undefined }))], { type: 'application/json' }), a = document.createElement('a');
-    a.href = URL.createObjectURL(blob); a.download = (level.name || 'level').replace(/[^A-Za-z0-9 _.-]/g, '').trim().replace(/\s+/g, '-') + '.json'; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+    const blob = new Blob([bare() ? Q.levels.worldText(world.world) : Q.levels.text(Object.assign({}, level, { id: undefined }))], { type: 'application/json' }), a = document.createElement('a');
+    a.href = URL.createObjectURL(blob); a.download = bare() ? 'world.json' : (level.name || 'level').replace(/[^A-Za-z0-9 _.-]/g, '').trim().replace(/\s+/g, '-') + '.json'; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 2000);
   };
   $('file').addEventListener('change', async (e) => {
     const f = e.target.files[0]; if (!f) return;
     try {
-      const j = JSON.parse(await f.text()), w = j.format === 'quanta-world/1' && Q.levels.world(j), l = !w && Q.levels.parse(j); if (w) for (const x of w.levels) Q.levels.view(w, x.id);
+      const j = JSON.parse(await f.text()), w = /^quanta-world\//.test(j.format) && Q.levels.world(j), l = !w && Q.levels.parse(j); if (w) for (const x of w.levels) Q.levels.view(w, x.id);
       if ($('dlg').open) $('dlg').close(); if (w) openWorld(() => world.use(w)); else openLevel(l);
     }
     catch (err) { alert('Could not import: ' + err.message); }
@@ -743,7 +767,7 @@
   game = G.editorGame({ level: () => level, world, open: openLevel, openWorld, commit, changed, render, el, num: fieldNum, select: fieldSel, text: fieldText });
 
   // expose for headless checks
-  window.QuantaEditor = { get level() { return level; }, set level(l) { mine = true; world.close(); level = l; fi = 0; sel = null; draft = null; undo.length = 0; changed(); }, get route() { return route; }, get sel() { return sel; }, set sel(v) { sel = v; render(); }, moveHandle: () => moveHandle(findObj(sel)), setTool, render, get world() { return world; } };
+  window.QuantaEditor = { get level() { return level; }, set level(l) { mine = true; world.close(); level = l; fi = 0; sel = null; draft = null; undo.length = 0; changed(); }, get route() { return route; }, get sel() { return sel; }, set sel(v) { sel = v; render(); }, moveHandle: () => moveHandle(findObj(sel)), setTool, render, look: (x, y, s) => { view = { x, y, s }; render(); }, get world() { return world; } };
   buildTools(); setTool('select'); checkRoute();
   requestAnimationFrame(() => fit());
   /* What opens first: the world as you left it, or the level on its own that you left. Without either, the world of the game. Without a web server there is no world: the sample stays. */

@@ -32,7 +32,7 @@ npm start                 # the game and the editor on localhost:8000
 npm run bump -- 0.13.0    # the version, everywhere it is written
 ```
 
-`npm run smoke` leaves screenshots in `/tmp/editor-*.png`: look at the one that shows your change.
+`npm run smoke` (parts: editor, world, route, game) leaves screenshots in `/tmp/editor-*.png`: look at the one that shows your change.
 
 ## Keep the work cheap
 

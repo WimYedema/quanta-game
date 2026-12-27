@@ -234,24 +234,99 @@
     return { pts, widths: widths.every((w) => w === widths[0]) ? [widths[0]] : widths };
   };
 
+  // ------------------------------------------------------------------ a chamber on a tunnel
+  /* Put checkpoint cp (an id and d; the rest is filled in) on the current that runs near p: on a straight part, in a bend, or at the current's
+   * end. The tunnel's walls stop at its ring, it gets an exit on each side as wide as the tunnel, and the current becomes two: one that ends in
+   * it, one that begins in it. The floor is changed in place. Returns { cp, before, after } (the two currents; null at an end), or { why } and
+   * the floor as it was, or null if no current runs there. */
+  E.cutTunnel = (floor, cp, p, tol = 4) => {
+    const r = (cp.d || 12) / 2, room = r + 1, places = [];
+    for (const c of floor.currents || []) {
+      const n = c.pts.length - 1, L = (i) => len(sub(c.pts[i + 1], c.pts[i])), D = (i) => unit(sub(c.pts[i + 1], c.pts[i])), put = (at, i, j) => { const d = len(sub(at, p)); if (d <= Math.max(tol, r)) places.push({ c, at: r6(at), i, j, d }); };
+      if (G.distToPolyline(p, c.pts) > tol) continue;
+      put(c.pts[0], null, 0); put(c.pts[n], n - 1, null);
+      for (let i = 0; i < n; i++) {
+        if (i && Math.min(L(i - 1), L(i)) >= room) put(c.pts[i], i - 1, i);
+        const st = Math.abs(D(i)[0] * D(i)[1]) > 1e-6 ? 0.5 * Math.SQRT2 : 0.5, lo = Math.ceil(room / st) * st, hi = Math.floor((L(i) - room) / st + 1e-6) * st;
+        if (hi >= lo) put(add(c.pts[i], mul(D(i), Math.max(lo, Math.min(hi, Math.round(dot(sub(p, c.pts[i]), D(i)) / st) * st)))), i, i);
+      }
+    }
+    if (!places.length) return (floor.currents || []).some((c) => G.distToPolyline(p, c.pts) <= tol) ? { why: 'the tunnel bends too much here' } : null;
+    let why = null; for (const q of places.sort((a, b) => a.d - b.d)) { const o = cutAt(floor, cp, q, r); if (!o.why) return o; why = why || o; } return why;
+  };
+  function cutAt(floor, cp, { c, at, i, j }, r) {
+    const way = (d) => (Math.round(Math.atan2(d[1], d[0]) * 180 / Math.PI) + 360) % 360, n = c.pts.length - 1, W = c.widths && c.widths.length ? c.widths : [6], shapes = solids(floor);
+    const exits = [i != null && [i, unit(sub(c.pts[i], c.pts[i + 1]))], j != null && [j, unit(sub(c.pts[j + 1], c.pts[j]))]].filter(Boolean).map(([k, u]) => { const a = add(at, mul(u, r)), t = E.tunnelAt(floor, a, add(at, mul(u, r + 3)), shapes); return { u, way: way(u), w: t ? t.w : W[Math.min(k, W.length - 1)], shift: t ? t.shift * dot(rnorm(u), rnorm(u)) : 0, open: !t }; });
+    if (exits.length > 1 && Math.abs(exits[0].w - exits[1].w) > 0.6) return { why: 'the tunnel changes its width here' };
+    const w = Math.max(...exits.map((e) => e.w)); if (w > r * 1.7) return { why: 'the tunnel is too wide for a chamber' };
+    // each wall is cut where a side of the tunnel meets the ring; what lies between goes
+    const walls = [];
+    for (const o of floor.walls || []) {
+      const cuts = [];
+      for (const e of exits) if (!e.open) for (let k = 0; k < o.pts.length - 1; k++) {
+        const s = slab(o, k); if (s.L < 1e-6 || Math.abs(cross(s.d, e.u)) > 1e-6) continue;
+        const across = (x) => dot(sub(x, at), rnorm(e.u)) - e.shift, side = across(s.a), back = across(add(s.a, mul(s.n, s.w))); if (Math.min(Math.abs(Math.abs(side) - e.w / 2), Math.abs(Math.abs(back) - e.w / 2)) > 0.3) continue;
+        const f = dot(s.d, e.u), al = (r - dot(sub(s.a, at), e.u)) * f; if (al < -1e-6 || al > s.L + 1e-6) continue;
+        const leg = (v) => (v > 0 && v < o.pts.length - 1 ? G.cornerLeg(G.turnAt(o.pts, v), (o.corners || [])[v - 1]) : 0); if (f > 0 ? s.L - al < leg(k + 1) - 1e-6 : al < leg(k) - 1e-6) return { why: 'the tunnel bends too close to this place' };
+        cuts.push({ k, al, x: r6(add(s.a, mul(s.d, al))), on: f > 0 });             // on: from here the wall leads away from the chamber
+      }
+      if (!cuts.length) { if (!o.pts.every((x) => len(sub(x, at)) < r + 0.5)) walls.push(o); continue; }
+      cuts.sort((a, b) => a.k - b.k || a.al - b.al); const parts = []; let from = cuts[0].on ? undefined : null;
+      const keep = (a, b) => { const lo = a ? a.k + 1 : 0, hi = b ? b.k : o.pts.length - 1, pts = [...(a ? [a.x] : []), ...o.pts.slice(lo, hi + 1), ...(b ? [b.x] : [])].filter((x, v, A) => !v || !same(x, A[v - 1])); if (pts.length < 2) return; const piece = Object.assign({}, o, { pts, corners: (o.corners || []).slice(a ? a.k : 0, b ? b.k : undefined).slice(0, Math.max(0, pts.length - 2)) }); if (a) delete piece.joinStart; if (b) delete piece.joinEnd; parts.push(piece); };
+      for (const x of cuts) { if (x.on) { if (from === undefined) from = x; } else if (from !== undefined) { keep(from, x); from = undefined; } }
+      if (from !== undefined) keep(from, null);
+      // what goes must lie in the chamber: else another tunnel begins here
+      const gone = []; let inside = cuts[0].on; o.pts.forEach((x, v) => { for (const q of cuts) if (q.k === v - 1) inside = !q.on; if (inside) gone.push(x); }); if (gone.some((x) => len(sub(x, at)) > r + 1.5)) return { why: 'another tunnel begins here' };
+      parts.forEach((x, v) => { if (v) { let m = 2; while ((floor.walls || []).concat(walls).some((y) => y.id === `${o.id}-${m}`)) m++; x.id = `${o.id}-${m}`; } walls.push(x); });
+    }
+    const near = (pts) => G.distToPolyline(at, pts) < r - 0.01;
+    if (walls.some((o) => o.pts.length > 1 && near(o.pts))) return { why: 'another wall runs through it' };
+    if ((floor.flows || []).some((f) => near(f.pts))) return { why: 'a charge flow runs through it' };
+    const items = floor.items || []; if (items.some((m) => m.type === 'mass' && m.pts.length > 2 && (G.inside(at, m.pts) || near(m.pts.concat([m.pts[0]]))))) return { why: 'black ground lies there: take that away first' };
+    if (items.some((x) => x.type === 'checkpoint' && x.id !== cp.id && len(sub([x.x, x.y], at)) < (x.d || 12) / 2 + r + 2)) return { why: 'it is too near another chamber' };
+    // the current: the first half slows down in the middle, the second begins behind it, so it takes everyone along
+    const half = (pts, a, b) => { const o = Object.assign({}, c, { pts: pts.map(r6) }), of = (L, m) => (L && L.length > 1 ? L.slice(a, a + m) : L); if (c.widths) o.widths = of(c.widths, pts.length - 1); if (c.corners) { o.corners = c.corners.slice(a, b); if (!o.corners.length) delete o.corners; } return o; };
+    const before = i == null ? null : half(c.pts.slice(0, i + 1).concat([add(at, mul(exits[0].u, 3))]), 0, i), after = j == null ? null : half([add(at, mul(exits[exits.length - 1].u, -5))].concat(c.pts.slice(j + 1)), j, n - 1);
+    if (before && after) { let m = 2; while (floor.currents.some((x) => x.id === `${c.id}-${m}`)) m++; after.id = `${c.id}-${m}`; }
+    Object.assign(cp, { type: 'checkpoint', x: at[0], y: at[1], entry: w, entries: [...new Set(exits.map((e) => e.way))] });
+    floor.walls = walls; floor.currents.splice(floor.currents.indexOf(c), 1, ...[before, after].filter(Boolean));
+    floor.items = items.filter((x) => !((x.type === 'grate' || x.type === 'observer') && len(sub([x.x, x.y], at)) < r + 1)).concat([cp]);
+    return { cp, before, after };
+  }
+
+  /* A current that begins or ends in a chamber, straight through its wall: the chamber gets an exit there, so another route can branch off.
+   * → the chambers that got one */
+  E.openFor = (floor, c) => (floor.items || []).filter((s) => {
+    if (s.type !== 'checkpoint') return false; const r = (s.d || 12) / 2, o = [s.x, s.y];
+    const ways = [c.pts, c.pts.slice().reverse()].flatMap((P) => {
+      if (len(sub(P[0], o)) >= r + 1) return []; const i = P.findIndex((x) => len(sub(x, o)) > r + 1); if (i < 1) return [];
+      const u = unit(sub(P[i], P[i - 1])), off = Math.abs(cross(sub(P[i], o), u)); return off < 0.6 ? [(Math.round(Math.atan2(u[1], u[0]) * 180 / Math.PI) + 360) % 360] : [];
+    }).filter((a, i, A) => A.indexOf(a) === i && !(s.entries || []).some((e) => Math.abs((((e - a) % 360) + 540) % 360 - 180) < 1));
+    if (ways.length) s.entries = (s.entries || []).concat(ways); return ways.length > 0;
+  });
+
   // ------------------------------------------------------------------ black ground round a checkpoint
   // the masses that lie against its ring
   E.groundOf = (floor, cp) => (floor.items || []).filter((it) => it.type === 'mass' && it.pts.filter((p) => Math.abs(len(sub(p, [cp.x, cp.y])) - (cp.d || 12) / 2 - 1) < 0.02).length > 4);
-  /* Black from the edges of the level up to the ring, on all sides but the one its tunnel arrives from: two masses that meet
-   * behind the chamber. Returns { left, right } (points) or { why }. */
+  /* Black from the edges of a frame up to the ring, everywhere but where its tunnels arrive: a mass between each two exits next to each other
+   * that leave room for one (more than a right angle). Between exits far apart there are two that overlap a little, so no seam shows. Returns { pieces: [points] } or { why }. */
   E.groundRound = (box, cp) => {
-    const es = cp.entries || []; if (es.length !== 1) return { why: 'it needs one opening' };
-    const r = (cp.d || 12) / 2, R = r + 1, T = r - 0.55, a = es[0] * Math.PI / 180, u = [Math.cos(a), Math.sin(a)], n = rnorm(u), c = [cp.x, cp.y], at = (s, t) => add(c, add(mul(u, s), mul(n, t)));
+    const r = (cp.d || 12) / 2, R = r + 1, T = r - 0.55, c = [cp.x, cp.y], rad = Math.PI / 180, turn = (a) => ((a % 360) + 360) % 360, es = [...new Set((cp.entries || []).map(turn))].sort((a, b) => a - b); if (!es.length) return { why: 'it has no opening' };
     if (T >= Math.sqrt(R * R - (cp.entry || 3) * (cp.entry || 3) / 4)) return { why: 'its opening is too narrow' };
-    for (const p of [at(-R, 0), at(0, R), at(0, -R), at(T, 0)]) if (p[0] < box[0] || p[1] < box[1] || p[0] > box[2] || p[1] > box[3]) return { why: 'the chamber is too near the edge of the level' };
-    const clip = (P, g) => P.flatMap((p, i) => { const q = P[(i + 1) % P.length], x = g(p), y = g(q); return (x >= 0 ? [p] : []).concat(x * y < 0 ? [add(p, mul(sub(q, p), x / (x - y)))] : []); });
-    const piece = (k, lap) => {                                  // lap: a little over the middle line, so no seam shows
-      const off = (p) => dot(sub(p, c), n) * k + lap, P = clip(clip([[box[0], box[1]], [box[2], box[1]], [box[2], box[3]], [box[0], box[3]]], off), (p) => T - dot(sub(p, c), u));
-      const i = P.reduce((m, p, j) => (len(sub(p, at(T, -k * lap))) < len(sub(P[m], at(T, -k * lap))) ? j : m), 0), Q = P.slice(i + 1).concat(P.slice(0, i));
-      const f0 = Math.acos(T / R), arc = Array.from({ length: 21 }, (_, j) => { const f = f0 + (Math.PI - f0) * j / 20; return at(R * Math.cos(f), k * R * Math.sin(f)); }); if (lap) arc.push(at(-R, -k * lap));
-      return (Math.abs(off(Q[0])) < 1e-6 ? Q.concat(arc) : Q.concat(arc.reverse())).map((p) => p.map((x) => Math.round(x * 1000) / 1000));
+    if (cp.x - R < box[0] || cp.y - R < box[1] || cp.x + R > box[2] || cp.y + R > box[3]) return { why: 'the chamber is too near the edge of the level' };
+    const u = (a) => [Math.cos(a * rad), Math.sin(a * rad)], clip = (P, g) => P.flatMap((p, i) => { const q = P[(i + 1) % P.length], x = g(p), y = g(q); return (x >= -1e-9 ? [p] : []).concat(x * y < -1e-12 ? [add(p, mul(sub(q, p), x / (x - y)))] : []); });
+    const f0 = Math.acos(T / R) / rad, pieces = [];
+    // from angle a to b (degrees, less than half a turn or just that): cutA, cutB: an exit lies there, and the black stops at its tunnel's end
+    const piece = (a, b, cutA, cutB) => {
+      let P = [[box[0], box[1]], [box[2], box[1]], [box[2], box[3]], [box[0], box[3]]]; const A = u(a), B = u(b);
+      P = clip(clip(P, (p) => cross(A, sub(p, c))), (p) => cross(sub(p, c), B)); if (cutA) P = clip(P, (p) => T - dot(sub(p, c), A)); if (cutB) P = clip(P, (p) => T - dot(sub(p, c), B));
+      const i = P.reduce((m, p, k) => (len(sub(p, c)) < len(sub(P[m], c)) ? k : m), 0); P = P.slice(i).concat(P.slice(0, i)).filter((p) => len(sub(p, c)) > R + 1e-6); if (!P.length) return;
+      const g0 = a + (cutA ? f0 : 0), g1 = b - (cutB ? f0 : 0), m = Math.max(4, Math.round((g1 - g0) / 7)); if (g1 - g0 < 1) return;
+      // the outline runs from a's side round to b's (y points down, so this is clockwise on screen); the ring's side goes back
+      pieces.push(P.concat(Array.from({ length: m + 1 }, (_, k) => add(c, mul(u(g1 + (g0 - g1) * k / m), R)))).map((p) => p.map((x) => Math.round(x * 1000) / 1000)));
     };
-    return { left: piece(-1, 0), right: piece(1, 0.5) };
+    es.forEach((a, k) => { const b = k + 1 < es.length ? es[k + 1] : es[0] + 360, mid = (a + b) / 2; if (b - a < 100) return; if (b - a <= 180) piece(a, b, true, true); else { piece(a, mid + 4, true, false); piece(mid, b, false, true); } });
+    return { pieces };
   };
 
   // make one wall of two that meet at an end. Returns { wall } (keeping a's id) or { why }
